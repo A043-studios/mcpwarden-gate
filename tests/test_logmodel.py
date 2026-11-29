@@ -804,7 +804,8 @@ def test_state_values_are_only_the_three_documented_ones():
 
 # =========================================================================== A3: anchors
 ANCHOR_S = re.compile(r"s-[0-9a-f]{16}")
-ANCHOR_E = re.compile(r"s-[0-9a-f]{16}-[0-9]+")
+# Review 4a (finding 8): a repeated seq gets "-2", "-3", ...; a row without a valid seq gets "i<row index>"
+ANCHOR_E = re.compile(r"s-[0-9a-f]{16}-(?:[0-9]+(?:-[0-9]+)?|i[0-9]+)")
 
 
 def test_anchors_have_the_documented_shape(two_sessions):
@@ -841,7 +842,10 @@ def test_events_with_odd_seq_never_get_a_forged_anchor(seq):
     for e in m["events"][SID1]:
         assert e["anchor"] is None or ANCHOR_E.fullmatch(e["anchor"]), e["anchor"]
         if isinstance(e["anchor"], str):
-            assert e["anchor"] == f"s-{SID1}-{e['seq']}"
+            if e["seq"] is None:
+                assert re.fullmatch(rf"s-{SID1}-i[0-9]+", e["anchor"])      # never an anchor built from the odd seq
+            else:
+                assert e["anchor"].startswith(f"s-{SID1}-{e['seq']}")
 
 
 # =========================================================================== A3: limits and truncation counters

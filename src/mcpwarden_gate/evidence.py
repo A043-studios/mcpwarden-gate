@@ -22,6 +22,8 @@ from pathlib import Path
 _GENESIS = "mcpgate-evidence-v1"
 INDEX_NAME = "index.jsonl"
 _SID = re.compile(r"[0-9a-f]{16}")
+MAX_DEPTH = 100          # deepest nesting of a log row (a row nested deeper is an unreadable line)
+MAX_FINDINGS = 10_000    # problems (and warnings) listed by a check; more are only counted
 
 # which audit events are decisions, and the verdict each carries
 _VERDICT = {
@@ -72,6 +74,41 @@ def verify(sealed: dict) -> tuple[bool, str]:
     if sealed.get("root") != (claimed[-1] if claimed else _GENESIS):
         return False, "root does not match the chain"
     return True, "intact"
+
+
+def _too_deep(obj, limit: int = MAX_DEPTH) -> bool:
+    """True if ``obj`` nests dicts and lists deeper than ``limit`` (the top level counts as 1).
+    Iterative: a hostile row can neither exhaust the stack here nor later in ``json.dumps``."""
+    stack = [(obj, 1)]
+    while stack:
+        cur, depth = stack.pop()
+        if isinstance(cur, dict):
+            kids = cur.values()
+        elif isinstance(cur, list):
+            kids = cur
+        else:
+            continue
+        if depth > limit:
+            return True
+        for kid in kids:
+            if isinstance(kid, (dict, list)):
+                stack.append((kid, depth + 1))
+    return False
+
+
+def parse_line(raw: bytes) -> dict | None:
+    """One log line (without its newline) as a record, or None if it is not one: not valid UTF-8,
+    not JSON, not an object, or nested deeper than ``MAX_DEPTH`` (such a row parses, but cannot be
+    hashed or shown safely). ``load_log`` and ``LogTail`` read lines through this one door."""
+    try:
+        rec = json.loads(raw.decode("utf-8"))
+    except (ValueError, RecursionError):          # ValueError includes UnicodeDecodeError
+        return None
+    if not isinstance(rec, dict):
+        return None
+    if raw.count(b"{") + raw.count(b"[") > MAX_DEPTH and _too_deep(rec):
+        return None
+    return rec
 
 
 def _finite_number(value) -> bool:
@@ -135,11 +172,8 @@ def _load_log(path: str | Path):
             raw = raw.rstrip(b"\r")
             if not raw.strip(b" \t"):
                 continue
-            try:
-                rec = json.loads(raw.decode("utf-8"))
-            except (ValueError, RecursionError):    # ValueError includes UnicodeDecodeError
-                rec = None
-            if isinstance(rec, dict):
+            rec = parse_line(raw)
+            if rec is not None:
                 records.append(rec)
                 origins.append((f.name, n))
             else:
@@ -194,45 +228,74 @@ def _count_sessions(records: list[dict]) -> int:
     return len(real) + (1 if any(k in ("v1", "v1_late") for k in kinds) else 0)
 
 
+class _Box:
+    """How many findings a checker may still list (the rest is only counted: a log of 200,000 broken
+    rows must not become 600,000 strings)."""
+
+    __slots__ = ("left", "dropped")
+
+    def __init__(self, limit: int):
+        self.left, self.dropped = limit, 0
+
+    def take(self) -> bool:
+        if self.left > 0:
+            self.left -= 1
+            return True
+        self.dropped += 1
+        return False
+
+
 class _Group:
     """The checks of one session's rows, one row at a time (what ``verify_log`` does per session)."""
 
-    __slots__ = ("sid", "prev_hash", "prev_seq", "ended", "n", "problems", "first_is_start")
+    __slots__ = ("sid", "prev_hash", "prev_seq", "ended", "n", "problems", "pos", "first_is_start", "box")
 
-    def __init__(self, sid: str):
+    def __init__(self, sid: str, box: "_Box | None" = None):
         self.sid, self.prev_hash, self.prev_seq, self.ended, self.n = sid, _GENESIS, -1, None, 0
-        self.problems: list[str] = []
+        self.problems: list[str] = []            # findings, in the order they arose
+        self.pos: list[int] = []                 # the row index (within the session) of each
         self.first_is_start = True
+        self.box = box if box is not None else _Box(MAX_FINDINGS)
+
+    def _add(self, text: str, index: int) -> None:
+        if self.box.take():
+            self.problems.append(text)
+            self.pos.append(index)
 
     def feed(self, rec: dict, origin=None) -> None:
-        sid, i, problems = self.sid, self.n, self.problems
+        sid, i = self.sid, self.n
+        add = self._add
         self.n += 1
         if i == 0:
             self.first_is_start = rec.get("event") == "session_start"
         seq = rec.get("seq")
         ok_seq = isinstance(seq, int) and not isinstance(seq, bool)
         if origin is not None and Path(origin[0]).stem != sid:
-            problems.append(f"foreign_session: session {sid} index {i} (file {origin[0]}, line {origin[1]})")
+            add(f"foreign_session: session {sid} index {i} (file {origin[0]}, line {origin[1]})", i)
         if not ok_seq or seq != self.prev_seq + 1:
-            problems.append(f"seq_gap: session {sid} index {i} (expected seq {self.prev_seq + 1}, got {seq!r})")
+            add(f"seq_gap: session {sid} index {i} (expected seq {self.prev_seq + 1}, got {seq!r})", i)
         self.prev_seq = seq if ok_seq else self.prev_seq + 1
         if self.ended is not None:
-            problems.append(f"after_session_end: session {sid} index {i}")
+            add(f"after_session_end: session {sid} index {i}", i)
         if rec.get("event") == "session_start" and (i > 0 or (ok_seq and seq > 0)):
-            problems.append(f"dup_session_start: session {sid} index {i}")
+            add(f"dup_session_start: session {sid} index {i}", i)
         if rec.get("event") == "session_end":
             if self.ended is None:
                 self.ended = i
             else:
-                problems.append(f"dup_session_end: session {sid} index {i}")
+                add(f"dup_session_end: session {sid} index {i}", i)
         body = {k: v for k, v in rec.items() if k not in ("hash", "prev_hash")}
         stated = rec.get("prev_hash")
-        want = _digest(f"{stated}", _canonical(body))
-        if rec.get("hash") != want:
-            problems.append(f"hash_mismatch: session {sid} index {i}")
+        try:
+            want = _digest(f"{stated}", _canonical(body))
+        except (RecursionError, ValueError, TypeError, OverflowError):   # a row that cannot be written out
+            want = None
+            add(f"unhashable_record: session {sid} index {i}", i)
+        if want is not None and rec.get("hash") != want:
+            add(f"hash_mismatch: session {sid} index {i}", i)
         if stated != self.prev_hash:
-            problems.append(f"chain_break: session {sid} index {i}")
-        self.prev_hash = rec["hash"] if isinstance(rec.get("hash"), str) else want
+            add(f"chain_break: session {sid} index {i}", i)
+        self.prev_hash = rec["hash"] if isinstance(rec.get("hash"), str) else (want or "")
 
     def closing_problems(self) -> list[str]:
         return [] if self.first_is_start else [f"no_session_start: session {self.sid} index 0"]
@@ -249,9 +312,10 @@ class LogChecker:
     """``verify_log`` one record at a time: ``feed`` the records in input order, ``result()`` is what
     ``verify_log`` returns for the records fed so far (``LogTail`` keeps one per file and never
     checks a record twice). ``origin`` of a record is ``(file name, line)``, used for
-    ``foreign_session`` in directory mode."""
+    ``foreign_session`` in directory mode. At most ``max_findings`` problems are listed, the rest is
+    counted (``box.dropped``)."""
 
-    def __init__(self, directory: bool = False):
+    def __init__(self, directory: bool = False, max_findings: int = MAX_FINDINGS):
         self.directory = bool(directory)
         self.n = 0                                   # records fed (= the next record's input index)
         self.first: list[tuple[str, int, str]] = []  # per-record problems: (text before, index, text after)
@@ -259,33 +323,38 @@ class LogChecker:
         self.valid: set[str] = set()                 # valid 16-hex session ids
         self.v1_rows = 0
         self.seen_v2 = False
+        self.box = _Box(max_findings)
+
+    def _first(self, before: str, n: int, after: str) -> None:
+        if self.box.take():
+            self.first.append((before, n, after))
 
     def feed(self, rec, origin=None) -> None:
         n = self.n
         self.n += 1
         if not isinstance(rec, dict):
-            self.first.append(("bad_record: index ", n, " is not an object"))
+            self._first("bad_record: index ", n, " is not an object")
             return
         if "v" not in rec:                           # v1 (v1_late when a v2 row came before)
             self.v1_rows += 1
             if self.directory:
-                self.first.append(("v1_in_directory: index ", n, ""))
+                self._first("v1_in_directory: index ", n, "")
             elif self.seen_v2:
-                self.first.append(("v1_after_v2: index ", n, ""))
+                self._first("v1_after_v2: index ", n, "")
             return
         self.seen_v2 = True
         v = rec["v"]
         if not isinstance(v, int) or isinstance(v, bool) or v < 2:
-            self.first.append(("bad_version: index ", n, f" (v={v!r})"))
+            self._first("bad_version: index ", n, f" (v={v!r})")
         sid = rec.get("session_id")
         if _valid_sid(sid):
             self.valid.add(sid)
         else:
-            self.first.append(("missing_session_id: index ", n, ""))
+            self._first("missing_session_id: index ", n, "")
         if isinstance(sid, str) and sid:             # an odd id is still checked like any session
             group = self.groups.get(sid)
             if group is None:
-                group = self.groups[sid] = _Group(sid)
+                group = self.groups[sid] = _Group(sid, self.box)
             group.feed(rec, origin if self.directory else None)
 
     def result(self) -> dict:
@@ -295,15 +364,16 @@ class LogChecker:
 def _combine(checkers: list, directory: bool) -> dict:
     """The ``verify_log`` result for the records of several checkers that were fed consecutive parts
     of the input (in input order). Raises ``_Overlap`` if one session id is in more than one."""
-    problems: list[str] = []
-    warnings: list[str] = []
+    problems: list[tuple[str, tuple[str, int]]] = []     # (text, (session, row index)) in arising order
+    warnings: list[tuple[str, tuple[str, int]]] = []
+    dropped = sum(c.box.dropped for c in checkers)
     offset = 0
     for c in checkers:
-        problems += [f"{a}{offset + i}{b}" for a, i, b in c.first]
+        problems += [(f"{a}{offset + i}{b}", ("", offset + i)) for a, i, b in c.first]
         offset += c.n
     v1_rows = sum(c.v1_rows for c in checkers)
     if v1_rows and not directory:
-        warnings.append(f"no chain (v1): {v1_rows} row(s) of schema v1 (no v field)")
+        warnings.append((f"no chain (v1): {v1_rows} row(s) of schema v1 (no v field)", ("", -1)))
     seen: set[str] = set()
     valid: set[str] = set()
     for c in checkers:
@@ -312,13 +382,22 @@ def _combine(checkers: list, directory: bool) -> dict:
             if sid in seen:
                 raise _Overlap(sid)
             seen.add(sid)
-            problems += g.problems + g.closing_problems()
-            warnings += g.closing_warnings()
+            problems += [(t, (sid, i)) for t, i in zip(g.problems, g.pos)]
+            problems += [(t, (sid, 0)) for t in g.closing_problems()]
+            warnings += [(t, ("", -1)) for t in g.closing_warnings()]
     sessions = len(valid) + (1 if v1_rows else 0)
     if sessions == 0:
-        warnings.append("empty_log: no sessions in the log")
-    return {"ok": not problems, "problems": problems, "warnings": warnings, "sessions": sessions,
-            "ordered": order_findings(problems, warnings)}
+        warnings.append(("empty_log: no sessions in the log", ("", -1)))
+    problems_total = len(problems) + dropped
+    warnings_total = len(warnings)
+    problems, warnings = problems[:MAX_FINDINGS], warnings[:MAX_FINDINGS]
+    out = {"ok": problems_total == 0, "problems": [t for t, _ in problems], "warnings": [t for t, _ in warnings],
+           "sessions": sessions, "ordered": _order(problems, warnings)}
+    if problems_total > len(problems):
+        out["problems_dropped"] = problems_total - len(problems)
+    if warnings_total > len(warnings):
+        out["warnings_dropped"] = warnings_total - len(warnings)
+    return out
 
 
 def verify_log(records: list[dict], directory: bool = False, origins: list | None = None) -> dict:
@@ -330,23 +409,29 @@ def verify_log(records: list[dict], directory: bool = False, origins: list | Non
     (a directory of v2 session files) every v1 row is a problem. A v2 row without a valid
     16-hex ``session_id`` is ``missing_session_id``. Problems and warnings are strings that start
     with a code followed by the session and the 0-based row index within it (``bad_record``,
-    ``missing_session_id``, ``v1_after_v2``, ``v1_in_directory``: the index in the input).
+    ``missing_session_id``, ``v1_after_v2``, ``v1_in_directory``: the index in the input). A row that
+    cannot be written out (nested too deeply, not JSON) is ``unhashable_record``; ``verify_log``
+    does not raise for the content of a row.
 
     ``origins`` (from ``load_log_ex``, one ``(file name, line)`` per record) together with
     ``directory=True`` switches on ``foreign_session``: in a directory the file ``<session_id>.jsonl``
     holds the rows of that session only, a row with another ``session_id`` is a problem that names
     the file and the line. In legacy mode (one file, several sessions allowed) there is no such check.
-    The result also has ``ordered``: every problem and warning as ``{code, severity, text, detail}``,
-    problems before warnings, then by code and position (``problems`` and ``warnings`` keep the
-    order in which they arose)."""
+    ``origins`` of another length than ``records`` (with ``directory=True``) is a ``ValueError``:
+    the check is never switched off quietly. The result also has ``ordered``: every problem and
+    warning as ``{code, severity, text, detail}``, problems before warnings, then by code and
+    position (``problems`` and ``warnings`` keep the order in which they arose). At most
+    ``MAX_FINDINGS`` problems are listed; ``problems_dropped`` says how many more there were."""
+    use_origins = bool(directory) and origins is not None
+    if use_origins and len(origins) != len(records):
+        raise ValueError(f"origins has {len(origins)} entries for {len(records)} records")
     checker = LogChecker(directory)
-    use_origins = bool(directory) and origins is not None and len(origins) == len(records)
     for n, rec in enumerate(records):
         checker.feed(rec, origins[n] if use_origins else None)
     return checker.result()
 
 
-_POSITION = re.compile(r"(?:session (\S+) )?index (\d+)")
+_POSITION = re.compile(r"^[^:]*: (?:session (.*?) )?index (\d+)(?: \(.*\))?$", re.S)
 
 
 def finding_code(text: str) -> str:
@@ -356,21 +441,35 @@ def finding_code(text: str) -> str:
     return "no_chain_v1" if code == "no chain (v1)" else code
 
 
-def order_findings(problems: list[str], warnings: list[str]) -> list[dict]:
-    """Problems and warnings as ``{code, severity, text, detail}``, most severe first: every
-    ``problem`` before any ``warning``, then by code, then by position (session, index), then in the
-    order they were found. ``text`` is the whole string, ``detail`` what follows the code."""
+def _order(problems: list, warnings: list) -> list[dict]:
+    """``problems`` and ``warnings`` as ``[(text, (session, index))]`` in the order they arose, as
+    ``{code, severity, text, detail}``, most severe first, then by code, position, arising order."""
     items = []
     for rank, severity, source in ((0, "problem", problems), (1, "warning", warnings)):
-        for n, text in enumerate(source):
+        for n, (text, pos) in enumerate(source):
             text = str(text)
-            m = _POSITION.search(text)
-            pos = (m.group(1) or "", int(m.group(2))) if m else ("", -1)
             items.append(((rank, finding_code(text), pos, n),
                           {"code": finding_code(text), "severity": severity, "text": text,
                            "detail": text.split(":", 1)[1].strip() if ":" in text else ""}))
     items.sort(key=lambda it: it[0])
     return [it[1] for it in items]
+
+
+def order_findings(problems: list[str], warnings: list[str]) -> list[dict]:
+    """Problems and warnings (plain strings) as ``{code, severity, text, detail}``, most severe
+    first: every ``problem`` before any ``warning``, then by code, then by position (session,
+    index), then in the order they were found. ``text`` is the whole string, ``detail`` what
+    follows the code. The position is read from the fixed shape the strings of this module end
+    in (``... session <id> index <n>`` with an optional ``(...)``), never from anywhere else in the
+    text; ``verify_log`` itself knows the positions and does not parse."""
+    def tag(source):
+        out = []
+        for text in source:
+            text = str(text)
+            m = _POSITION.match(text)
+            out.append((text, (m.group(1) or "", int(m.group(2))) if m else ("", -1)))
+        return out
+    return _order(tag(problems), tag(warnings))
 
 
 def decisions(records: list[dict]) -> list[dict]:

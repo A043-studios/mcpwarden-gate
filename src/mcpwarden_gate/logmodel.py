@@ -22,10 +22,10 @@ Properties the model keeps by construction:
 from __future__ import annotations
 
 import json
+import unicodedata
 from pathlib import Path
 
 from . import evidence as ev
-from .report import _visible
 
 MODEL_VERSION = 1
 MAX_EVENTS = 2000          # timeline events per session
@@ -84,6 +84,38 @@ _SID_PSEUDO = "n1"          # the pseudo-session of v1 rows (they have no sessio
 
 
 # ---------------------------------------------------------------------------------- text helpers
+_ESCAPED_CATEGORIES = {"Cc", "Cf", "Cs", "Zl", "Zp"}      # controls, format (bidi, zero width), separators, surrogates
+# blank-looking characters in other categories: Hangul fillers, braille blank, combining grapheme joiner
+_ESCAPED_EXTRA = frozenset("\u115f\u1160\u3164\u2800\u034f\uffa0")
+
+
+def _invisible_mark(cp: int) -> bool:
+    """Variation selectors and the Khmer inherent vowels: marks that draw nothing."""
+    return (0xFE00 <= cp <= 0xFE0F or 0xE0100 <= cp <= 0xE01EF or 0x180B <= cp <= 0x180F
+            or cp in (0x17B4, 0x17B5))
+
+
+def _visible(text: str) -> str:
+    """Control, bidi and other invisible characters and blank look-alikes become the text
+    ``\\uXXXX`` (``\\UXXXXXXXX`` above U+FFFF), and a real backslash becomes ``\\\\``: so a
+    value that holds the text ``\\u202e`` and a value that holds the character U+202E can never look
+    the same. (``report._visible`` is not used: the report keeps its own rule.)"""
+    if text.isascii() and text.isprintable() and "\\" not in text:
+        return text
+    out = []
+    for ch in text:
+        if ch == "\\":
+            out.append("\\\\")
+            continue
+        cat = unicodedata.category(ch)
+        cp = ord(ch)
+        if cat in _ESCAPED_CATEGORIES or ch in _ESCAPED_EXTRA or (cat == "Zs" and ch != " ") or _invisible_mark(cp):
+            out.append(f"\\u{cp:04x}" if cp <= 0xFFFF else f"\\U{cp:08x}")
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
 def _s(value) -> str:
     """A log value as plain text (never raises)."""
     if isinstance(value, str):
@@ -138,17 +170,33 @@ def _seq(value) -> int | None:
     return value if 0 <= value <= MAX_SEQ else None
 
 
-def _lab(value, trunc: dict | None = None) -> list[str] | None:
-    """A ``labels`` field as a sorted list of distinct, visible labels (at most ``MAX_LABELS``), or
-    None if the row does not carry one (older logs): never a guess."""
+def _lab_full(value) -> list[str] | None:
+    """A ``labels`` field as a sorted list of all distinct, visible labels, or None if the row does
+    not carry one (older logs): never a guess."""
     if not isinstance(value, list) or not all(isinstance(x, str) for x in value):
         return None
-    out = sorted({_vis(x, MAX_HASH) for x in value})
-    if len(out) > MAX_LABELS:
-        if trunc is not None:
-            trunc["labels"] = trunc.get("labels", 0) + 1
-        out = out[:MAX_LABELS]
-    return out
+    return sorted({_vis(x, MAX_HASH) for x in value})
+
+
+def _cap(labels: list[str]) -> list[str]:
+    """At most ``MAX_LABELS`` labels, sorted. ``U`` and ``D`` come first and are never the ones that
+    fall out (they are what the strip is about), then the rest in order."""
+    if len(labels) <= MAX_LABELS:
+        return labels
+    keep = [x for x in ("D", "U") if x in labels]
+    rest = [x for x in labels if x not in ("D", "U")][:MAX_LABELS - len(keep)]
+    return sorted(keep + rest)
+
+
+def _lab(value, trunc: dict | None = None) -> list[str] | None:
+    """``_lab_full`` cut to ``MAX_LABELS`` (``U`` and ``D`` first); a cut set is counted once in
+    ``trunc["labels"]`` when ``trunc`` is given."""
+    full = _lab_full(value)
+    if full is None:
+        return None
+    if len(full) > MAX_LABELS and trunc is not None:
+        trunc["labels"] = trunc.get("labels", 0) + 1
+    return _cap(full)
 
 
 def _state(labels: list[str]) -> str:
@@ -184,8 +232,8 @@ def _origin(origin) -> dict:
 
 
 # ---------------------------------------------------------------------------------- the check result
-def _matched_verify(records: list, verify, directory: bool, origins) -> tuple[list[str], list[str], int]:
-    """``(problems, warnings, unreadable)`` of a check result that was handed in, after making sure
+def _matched_verify(records: list, verify, directory: bool, origins) -> tuple[dict, int]:
+    """``(fresh check result, unreadable)`` of a check result that was handed in, after making sure
     it belongs to ``records``: it is recomputed and every problem, every warning and the session
     count must agree (a result for other records, or a hand-made one, is a ``ValueError``: a wrong
     banner is worse than none). Problems ``unparsable_line:`` (lines ``load_log`` could not read) are
@@ -200,16 +248,25 @@ def _matched_verify(records: list, verify, directory: bool, origins) -> tuple[li
         raise ValueError("verify is not a check result") from exc
     unreadable = [p for p in given_problems if p.startswith("unparsable_line:")]
     chain = [p for p in given_problems if not p.startswith("unparsable_line:")]
-    use_origins = directory and origins is not None and len(origins) == len(records)
+    use_origins = directory and origins is not None
     fresh = ev.verify_log(records, directory=directory, origins=origins if use_origins else None)
-    fresh_problems = fresh["problems"]
     if not use_origins:                  # foreign_session needs the origins; without them it cannot be judged
         chain = [p for p in chain if not p.startswith("foreign_session:")]
-    if (sorted(chain) != sorted(fresh_problems) or sorted(given_warnings) != sorted(fresh["warnings"])
+    if (sorted(chain) != sorted(fresh["problems"]) or sorted(given_warnings) != sorted(fresh["warnings"])
             or given_sessions != fresh["sessions"] or given_ok is not (not given_problems)):
         raise ValueError("the check result does not belong to these records "
                          "(compute it with evidence.verify_log(records), or pass verify=None)")
-    return fresh_problems, fresh["warnings"], len(unreadable)
+    return fresh, len(unreadable)
+
+
+def _finding(text, severity: str) -> dict:
+    text = _s(text)
+    return {"code": ev.finding_code(text), "severity": severity, "text": text,
+            "detail": text.split(":", 1)[1].strip() if ":" in text else ""}
+
+
+def _int(value, default: int = 0) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else default
 
 
 # ---------------------------------------------------------------------------------- the model
@@ -217,7 +274,8 @@ def build_model(records, *, verify: dict | None = None, policy=None, unparsable:
                 now: float | None = None, stale_after: float | None = None, origins: list | None = None,
                 directory: bool | None = None, extra_problems: list | None = None,
                 extra_warnings: list | None = None, unparsable_refs: list | None = None,
-                _verified: tuple | None = None) -> dict:
+                extra_truncated: dict | None = None, live: dict | None = None,
+                _verified: dict | None = None) -> dict:
     """The model (``model_version`` 1, see docs/SPEC-ui.md) of ``records`` as plain JSON data.
 
     ``verify`` is the result of ``evidence.verify_log`` for exactly these records; it is computed here
@@ -227,46 +285,66 @@ def build_model(records, *, verify: dict | None = None, policy=None, unparsable:
     ``{"kind": "file"|"directory"|"memory", "sha256": ...}``. ``now`` (seconds since the epoch) and
     ``stale_after`` together allow the state ``stale`` for a session without ``session_end`` whose last
     row is older. ``origins`` (``evidence.load_log_ex``) names the file of every record (``file``, and
-    ``foreign_session`` in a directory); ``directory`` says the log is a directory (default: the
-    ``origin`` kind). ``extra_problems`` and ``extra_warnings`` are findings of the reader (``LogTail``:
-    ``log_rewritten``, ``file_removed``, ...) and ``unparsable_refs`` says where unreadable lines are."""
+    ``foreign_session`` in a directory); it must have one entry per record (``ValueError``
+    otherwise); ``directory`` says the log is a directory (default: the ``origin`` kind).
+    ``extra_problems`` and ``extra_warnings`` are findings of the reader (``LogTail``: ``log_rewritten``,
+    ``file_removed``, ...), ``extra_truncated`` its counters (``files``, ``unread_bytes``, ...),
+    ``live`` what only a live reader knows (``live_check``, ``live_checked_at``, ``rewritten_files``,
+    ``reset_count``, ``loading``, ``stale_model``: they end up in ``chain``) and ``unparsable_refs`` says
+    where unreadable lines are."""
     records = list(records)
     origin_d = _origin(origin)
     if directory is None:
         directory = origin_d["kind"] == "directory"
     if origins is not None and len(origins) != len(records):
-        origins = None
+        raise ValueError(f"origins has {len(origins)} entries for {len(records)} records")
     if _verified is not None:                       # the caller (LogTail) checked as it read
-        problems, warnings, unreadable = _verified
+        res, unreadable = _verified, 0
     elif verify is None:
-        res = ev.verify_log(records, directory=directory, origins=origins if directory else None)
-        problems, warnings, unreadable = res["problems"], res["warnings"], 0
+        res, unreadable = ev.verify_log(records, directory=directory, origins=origins if directory else None), 0
     else:
-        problems, warnings, unreadable = _matched_verify(records, verify, directory, origins)
+        res, unreadable = _matched_verify(records, verify, directory, origins)
+    base_ordered = res.get("ordered")
+    if base_ordered is None:
+        base_ordered = ev.order_findings(res["problems"], res["warnings"])
+    dropped = _int(res.get("problems_dropped")) + _int(res.get("warnings_dropped"))
     unreadable += max(0, int(unparsable)) if isinstance(unparsable, int) and not isinstance(unparsable, bool) else 0
     allow = _allow_list(policy)
     stale_ok = _num(now) is not None and _num(stale_after) is not None
     trunc: dict[str, int] = {}
+    for key, n in (extra_truncated or {}).items():
+        if _int(n):
+            trunc[_vis(key, MAX_NAME)] = n
 
     # ----- which rows belong to which session
     kinds = ev._kinds(records)
     by_sid: dict[str, list[int]] = {}
     v1: list[int] = []
+    late_rows = nosid_rows = 0
+    nosid_keys: set[str] = set()
     for i, (rec, kind) in enumerate(zip(records, kinds)):
         if kind == "v2":
             by_sid.setdefault(rec["session_id"], []).append(i)
         elif kind == "v1":
             v1.append(i)
+        elif kind == "v1_late":
+            late_rows += 1
+        elif kind == "nosid":
+            nosid_rows += 1
+            nosid_keys.add(type(rec.get("session_id")).__name__ + ":" + _s(rec.get("session_id"))[:MAX_VALUE])
 
     def start_key(item):
         ts = [t for t in (_num(records[i].get("ts")) for i in item[1]) if t is not None]
         return (ts[0] if ts else float("inf"), item[0])
 
-    groups: list[tuple[str, str, bool, list[int]]] = []     # (sid, anchor, pseudo, row indexes)
+    groups: list[tuple[str, str, bool, list[int]]] = []     # (sid, anchor, pseudo, row indexes): oldest first
     if v1:
         groups.append((_SID_PSEUDO, "s-n1", True, v1))
     for sid, idxs in sorted(by_sid.items(), key=start_key):
         groups.append((sid, f"s-{sid}", False, idxs))        # a validated id: exactly 16 hex characters
+    hidden_sessions = max(0, len(groups) - MAX_ROWS)         # only the newest MAX_ROWS sessions are listed
+    if hidden_sessions:
+        trunc["sessions"] = hidden_sessions
 
     sessions: list[dict] = []
     events_out: dict[str, list[dict]] = {}
@@ -279,7 +357,8 @@ def build_model(records, *, verify: dict | None = None, policy=None, unparsable:
     quarantine_total = 0
     policy_hashes: set[str] = set()
 
-    for sid, anchor, pseudo, idxs in groups:
+    for gi, (sid, anchor, pseudo, idxs) in enumerate(groups):
+        shown = gi >= hidden_sessions
         rows = [records[i] for i in idxs]
         stamps = [t for t in (_num(r.get("ts")) for r in rows) if t is not None]
         t0 = stamps[0] if stamps else None
@@ -292,20 +371,21 @@ def build_model(records, *, verify: dict | None = None, policy=None, unparsable:
         last_ts = stamps[-1] if stamps else None
         if end is not None:
             state = "ended"
-        elif stale_ok and last_ts is not None and _num(now) - last_ts > _num(stale_after):
-            state = "stale"
+        elif not pseudo and stale_ok and last_ts is not None and _num(now) - last_ts > _num(stale_after):
+            state = "stale"                          # (the pseudo-session of v1 rows is never stale: it is no session)
         else:
             state = "open"
         file = None
-        if origins is not None:
+        if origins is not None and shown:
             file = _vis(origins[idxs[0]][0], MAX_NAME)
         counts = {"calls": 0, "blocked": 0, "asked": 0, "stamped": 0, "granted": 0}
         kinds_here: dict[str, int] = {}
         timeline: list[dict] = []
         labelled: list[tuple[int, int, list[str]]] = []       # (row index, x, labels): rows that carry labels
-        final_from_rows: list[str] | None = None
         r2: int | None = None
         r2_x: int | None = None
+        window = max(0, len(rows) - MAX_EVENTS)               # the timeline keeps the LAST MAX_EVENTS rows
+        seen_seq: dict[int, int] = {}
 
         def x_of(k: int) -> int:
             q = _seq(rows[k].get("seq"))
@@ -354,16 +434,22 @@ def build_model(records, *, verify: dict | None = None, policy=None, unparsable:
                         e = hosts[h] = {"count": 0, "sent": 0, "first": {"sid": sid, "seq": _seq(r.get("seq"))}}
                     e["count"] += 1
                     e["sent"] += name == "call_allowed"
-            labs = r.get("labels")
-            if name != "session_end":
-                parsed = _lab(labs, trunc)
-                if parsed is not None:
-                    full = sorted({_vis(x, MAX_HASH) for x in labs})
-                    labelled.append((k, x_of(k), full))
-            if r2 is None and r.get("control") == "rule_of_two":
+            if not pseudo and r2 is None and r.get("control") == "rule_of_two":
                 r2 = k
                 r2_x = x_of(k)
-            if k < MAX_EVENTS:
+            if not shown:
+                continue
+            labs = r.get("labels")
+            full = _lab_full(labs)
+            if full is not None:
+                if len(full) > MAX_LABELS:
+                    trunc["labels"] = trunc.get("labels", 0) + 1
+                if name != "session_end" and not pseudo:
+                    labelled.append((k, x_of(k), full))
+            seq = _seq(r.get("seq"))
+            if seq is not None:                               # an anchor names one row: a repeated seq gets -2, -3, ...
+                seen_seq[seq] = seen_seq.get(seq, 0) + 1
+            if k >= window:
                 cat = EVENT_CATALOG.get(name) if isinstance(name, str) else None
                 a, b2 = _num(r.get("ts")), t0
                 rel = None
@@ -371,20 +457,33 @@ def build_model(records, *, verify: dict | None = None, policy=None, unparsable:
                     d = (a - b2) * 1000
                     if d == d and abs(d) < 1e15:
                         rel = int(round(d))
-                seq = _seq(r.get("seq"))
+                if seq is None:
+                    row_anchor = f"s-{sid}-i{k}"
+                else:
+                    row_anchor = f"s-{sid}-{seq}" + ("" if seen_seq[seq] == 1 else f"-{seen_seq[seq]}")
+                before = _lab_full(r.get("labels_before"))
+                if before is not None and len(before) > MAX_LABELS:
+                    trunc["labels"] = trunc.get("labels", 0) + 1
                 timeline.append({
-                    "seq": seq, "anchor": f"s-{sid}-{seq}" if seq is not None else None,
+                    "seq": seq, "anchor": row_anchor,
                     "ts": _num(r.get("ts")), "rel_ms": rel, "kind": name_s,
                     "group": cat["group"] if cat else "other", "label": cat["label"] if cat else name_s,
                     "tool": _vis(r.get("tool", r.get("server", ""))),
                     "outcome": _OUTCOME.get(name, "") if isinstance(name, str) else "",
                     "control": _vis(r.get("control")), "reason": _vis(r.get("reason", r.get("status", ""))),
-                    "labels": _lab(labs, trunc), "labels_before": _lab(r.get("labels_before"), trunc),
+                    "labels": _cap(full) if full is not None else None,
+                    "labels_before": _cap(before) if before is not None else None,
                     "mode": _vis(r.get("mode"), MAX_NAME) if isinstance(r.get("mode"), str) else ""})
-        if end is not None and _lab(end.get("labels")) is not None:
-            labels_end = _lab(end.get("labels"), trunc)
+        for key in counts:
+            total[key] += counts[key]
+        total["allowed"] += sum(1 for r in rows if r.get("event") == "call_allowed")
+        if not shown:
+            continue
+        end_full = _lab_full(end.get("labels")) if end is not None else None
+        if end_full is not None:
+            labels_end = _cap(end_full)
         elif labelled:
-            labels_end = sorted(labelled[-1][2])[:MAX_LABELS]
+            labels_end = _cap(sorted(labelled[-1][2]))
         else:
             labels_end = None
         # label strip: x axis by seq, one segment per stretch with the same labels
@@ -401,11 +500,8 @@ def build_model(records, *, verify: dict | None = None, policy=None, unparsable:
                     runs.append([x, max(nxt, x), labs])
             hidden = max(0, len(runs) - MAX_SEGMENTS)
             runs = runs[:MAX_SEGMENTS]
-        segments = [{"from_seq": a, "to_seq": max(b - 1, a), "state": _state(labs), "labels": labs[:MAX_LABELS]}
+        segments = [{"from_seq": a, "to_seq": max(b - 1, a), "state": _state(labs), "labels": _cap(labs)}
                     for a, b, labs in runs]
-        for key in counts:
-            total[key] += counts[key]
-        total["allowed"] += sum(1 for r in rows if r.get("event") == "call_allowed")
         events_out[sid] = timeline
         sessions.append({
             "sid": sid, "anchor": anchor, "file": file, "state": state,
@@ -415,10 +511,13 @@ def build_model(records, *, verify: dict | None = None, policy=None, unparsable:
             "policy_sha256": policy_sha,
             "lock_sha256": _vis(start.get("lock_sha256"), MAX_HASH) if start else "",
             "gateway_version": _vis(start.get("gateway_version"), MAX_NAME) if start else "",
-            "events": len(rows), "events_truncated": max(0, len(rows) - MAX_EVENTS),
+            "events": len(rows), "events_truncated": window,
+            "first_kept_seq": timeline[0]["seq"] if timeline else None,
             "calls": counts["calls"], "blocked": counts["blocked"], "asked": counts["asked"],
             "stamped": counts["stamped"], "granted": counts["granted"],
-            "labels_end": labels_end, "rule_of_two_seq": r2_x, "kinds": kinds_here,
+            "labels_end": None if pseudo else labels_end,
+            "rule_of_two_seq": r2_x, "rule_of_two_in_view": r2 is not None and r2 >= window,
+            "kinds": kinds_here,
             "strip": {"known": bool(labelled), "segments": segments, "truncated": hidden}})
 
     # ----- the tables
@@ -449,28 +548,41 @@ def build_model(records, *, verify: dict | None = None, policy=None, unparsable:
             "rate_percent": 100 * granted // asked if asked else None,     # never rounded up
             "fatigue": asked >= 10 and granted * 100 >= 95 * asked, "unreviewed": stamped > 0})
 
-    # ----- the chain
-    problems_all = list(problems) + [_s(p) for p in (extra_problems or [])]
-    warnings_all = list(warnings) + [_s(w) for w in (extra_warnings or [])]
+    # ----- the chain: the findings of the check, then those of the reader, by severity and code
+    extra_p = [_finding(p, "problem") for p in (extra_problems or [])]
+    extra_w = [_finding(w, "warning") for w in (extra_warnings or [])]
     if unreadable:
         refs = ", ".join(_vis(x, MAX_NAME) for x in (unparsable_refs or [])[:10])
-        warnings_all.append(f"unparsable_line: {unreadable} line(s)" + (f" ({refs})" if refs else ""))
+        extra_w.append(_finding(f"unparsable_line: {unreadable} line(s)" + (f" ({refs})" if refs else ""), "warning"))
+    merged = sorted(list(base_ordered) + extra_p + extra_w, key=lambda f: (0 if f["severity"] == "problem" else 1, f["code"]))
     ordered = [{"code": _vis(f["code"], MAX_HASH), "severity": f["severity"], "text": _vis(f["text"], MAX_FINDING),
-                "detail": _vis(f["detail"], MAX_FINDING)} for f in ev.order_findings(problems_all, warnings_all)]
+                "detail": _vis(f["detail"], MAX_FINDING)} for f in merged[:MAX_ROWS]]
+    findings_cut = max(0, len(merged) - MAX_ROWS) + dropped
+    if findings_cut:
+        trunc["findings"] = findings_cut
     chain_hashes = sorted(policy_hashes)
     first_ts = last_ts_all = None
     stamps_all = [t for t in (_num(r.get("ts")) for r in records if isinstance(r, dict)) if t is not None]
     if stamps_all:
         first_ts, last_ts_all = min(stamps_all), max(stamps_all)
-    sessions_unvouched = max(0, ev._count_sessions(records) - len(sessions))
+    sessions_unvouched = (1 if late_rows else 0) + len(nosid_keys)
 
+    live = live if isinstance(live, dict) else {}
+    checked = _num(live.get("live_checked_at"))
+    rewritten_files = live.get("rewritten_files")
     summary = {
-        "sessions": len(sessions), "sessions_unvouched": sessions_unvouched, "calls": total["calls"],
-        "allowed": total["allowed"], "blocked": total["blocked"], "asked": total["asked"],
+        "sessions": len(groups), "sessions_unvouched": sessions_unvouched, "unvouched_rows": late_rows + nosid_rows,
+        "calls": total["calls"], "allowed": total["allowed"], "blocked": total["blocked"], "asked": total["asked"],
         "stamped": total["stamped"], "granted": total["granted"], "first_ts": first_ts, "last_ts": last_ts_all,
         "by_kind": by_kind, "truncated": trunc}
-    chain = {"ok": not problems and not (extra_problems or []), "ordered": cut(ordered, "findings"),
-             "unparsable": unreadable, "has_v1": bool(v1), "policy_hashes": cut(chain_hashes, "policy_hashes")}
+    chain = {"ok": not res["problems"] and not _int(res.get("problems_dropped")) and not extra_p,
+             "ordered": ordered, "unparsable": unreadable, "has_v1": bool(v1),
+             "policy_hashes": cut(chain_hashes, "policy_hashes"),
+             "live_check": live.get("live_check") if live.get("live_check") in ("full", "partial") else "full",
+             "live_checked_at": checked,
+             "rewritten_files": [_vis(x, MAX_NAME) for x in rewritten_files[:20]] if isinstance(rewritten_files, list) else [],
+             "reset_count": _int(live.get("reset_count")), "loading": live.get("loading") is True,
+             "stale_model": live.get("stale_model") is True}
     out = {
         "model_version": MODEL_VERSION, "origin": origin_d, "chain": chain, "summary": summary,
         "sessions": sessions, "events": events_out,

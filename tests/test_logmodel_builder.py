@@ -33,6 +33,14 @@ def _dump(model) -> str:
     return json.dumps(model, sort_keys=True)
 
 
+def _same(model) -> dict:
+    """The model without what differs between two readers of the same bytes: the origin digest and,
+    since Review 4a, the time of the last full check of a live reader (``chain.live_checked_at``)."""
+    m = json.loads(json.dumps({k: v for k, v in model.items() if k != "origin"}))
+    m["chain"].pop("live_checked_at", None)
+    return m
+
+
 def test_labels_before_is_the_state_the_call_was_decided_with(demo_dir):
     records, bad = ev.load_log(demo_dir)
     assert not bad
@@ -165,8 +173,7 @@ def test_tail_in_random_pieces_equals_verify_log(tmp_path, demo_dir, seed):
     want = ev.verify_log(records)
     assert m["chain"]["ordered"] == [{**f, "detail": f["detail"]} for f in want["ordered"]] and m["chain"]["ok"] == want["ok"]
     assert m["chain"]["unparsable"] == 0
-    assert _dump({k: v for k, v in m.items() if k != "origin"}) == \
-        _dump({k: v for k, v in logmodel.load_model(legacy).items() if k != "origin"})
+    assert _dump(_same(m)) == _dump(_same(logmodel.load_model(legacy)))
 
 
 def test_tail_holds_a_half_line_and_does_not_count_it(tmp_path):

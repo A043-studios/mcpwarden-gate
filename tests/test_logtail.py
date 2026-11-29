@@ -50,6 +50,7 @@ try:
     from mcpwarden_gate import logmodel
 except ImportError as _exc:
     logmodel = _Missing("mcpwarden_gate.logmodel", _exc)
+from mcpwarden_gate import logtail as logtail_mod
 try:
     from mcpwarden_gate.logtail import LogTail
 except ImportError as _exc:
@@ -128,6 +129,7 @@ def sid_set(model):
 def strip_volatile(m):
     m = json.loads(json.dumps(m))
     m.pop("origin", None)
+    m["chain"].pop("live_checked_at", None)      # Review 4a: the clock time of the last full check of a live reader
     return m
 
 
@@ -960,7 +962,8 @@ def test_a_line_over_one_megabyte_is_unparsable_and_reading_continues(tmp_path):
     assert sid_set(t.model()) == {SID1}
 
 
-def test_at_most_a_thousand_files_are_read(tmp_path):
+def test_at_most_a_thousand_files_are_read(tmp_path, monkeypatch):
+    monkeypatch.setattr(logtail_mod, "MAX_FILES", 1000)      # Review 4a: the default is 5000 now (the newest are read)
     d = tmp_path / "logs"
     d.mkdir()
     for i in range(1050):
@@ -970,8 +973,8 @@ def test_at_most_a_thousand_files_are_read(tmp_path):
     for _ in range(3):
         t.poll()
     m = t.model()
-    assert len(m["sessions"]) <= 1000
-    assert len(m["sessions"]) >= 900                                       # not silently almost nothing
+    assert m["summary"]["sessions"] <= 1000                                # (the table itself shows 500 at most)
+    assert m["summary"]["sessions"] >= 900                                 # not silently almost nothing
 
 
 @pytest.mark.xfail(strict=False, reason="spec unclear: how exceeding 1.000 files is made visible in the model "

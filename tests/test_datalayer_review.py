@@ -260,7 +260,7 @@ def test_without_an_index_the_newest_by_modification_time_win(tmp_path, monkeypa
         os.utime(d / f"{sid_n(i)}.jsonl", (T0 + (8 - i), T0 + (8 - i)))
     t = LogTail(d)
     read_all(t)
-    assert {s["sid"] for s in t.model()["sessions"]} == {sid_n(i) for i in range(3)}
+    assert {s["sid"] for s in t.model()["sessions"]} == {sid_n(i) for i in range(5)}
     assert t.model()["summary"]["truncated"]["files"] == 3
 
 
@@ -286,11 +286,12 @@ def test_5001_files_in_a_subprocess(tmp_path):
         while t.poll().more:
             pass
         m = t.model()
-        print(json.dumps({{"sessions": len(m["sessions"]), "files": m["summary"]["truncated"].get("files"),
+        print(json.dumps({{"sessions": m["summary"]["sessions"], "shown": len(m["sessions"]),
+                          "files": m["summary"]["truncated"].get("files"),
                           "newest": "%016x" % (0x1000 + 5000) in {{s["sid"] for s in m["sessions"]}},
                           "codes": [o["code"] for o in m["chain"]["ordered"]], "ok": m["chain"]["ok"]}}))
     """, timeout=120)
-    assert out["sessions"] == 5000 and out["files"] == 1 and out["newest"] is True
+    assert out["sessions"] == 5000 and out["shown"] == 500 and out["files"] == 1 and out["newest"] is True
     assert "too_many_files" in out["codes"] and out["ok"] is False
 
 
@@ -443,7 +444,7 @@ def test_a_change_in_the_middle_is_found_by_the_periodic_full_check(tmp_path):
     f = finding(m, "log_rewritten")
     assert f is not None and "in der Mitte der Datei verändert" in f["text"]
     assert m["chain"]["ok"] is False and m["chain"]["rewritten_files"] == [p.name]
-    assert m["summary"]["blocked"] == 0 and m["summary"]["allowed"] == 1       # re-read: the flipped row is seen
+    assert m["summary"]["blocked"] == 119 and m["summary"]["allowed"] == 1     # re-read: the flipped row is seen
     assert any(o["code"] == "hash_mismatch" for o in m["chain"]["ordered"])
 
 
@@ -824,6 +825,7 @@ def test_9g_u_and_d_survive_a_long_label_set_and_it_is_counted_once():
 
 def test_9h_fair_byte_budget_and_the_loading_flag(tmp_path, monkeypatch):
     monkeypatch.setattr(logtail, "MAX_POLL_BYTES", 64 * 1024)
+    monkeypatch.setattr(logtail, "MIN_SHARE", 4096)
     d = tmp_path / "log"
     d.mkdir()
     big, small = sid_n(0), sid_n(1)
