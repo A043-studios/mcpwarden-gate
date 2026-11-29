@@ -152,6 +152,23 @@ export function validatePage(p) {
   return null;
 }
 
+// null when the answer of /policy has the shape the policy view reads ({"known": false} is fine), else a reason
+export function validatePolicy(p) {
+  if (!isObj(p)) return "policy: no object";
+  if (p.known === false) return null;
+  if (p.known !== true) return "known";
+  for (const k of ["servers", "profiles", "egress_allow", "initial_labels"]) if (!Array.isArray(p[k])) return k;
+  if (!isObj(p.controls) || !isObj(p.limits)) return "controls/limits";
+  for (const k of ["max_calls", "max_calls_per_tool", "max_rejected", "approval_timeout"]) if (!isNum(p.limits[k])) return `limits.${k}`;
+  if (!p.egress_allow.every(isStr) || !p.initial_labels.every(isStr)) return "strings";
+  let why = allOf(p.servers, (s) => !isObj(s) || !isStr(s.name) || !isStr(s.trust) || !Array.isArray(s.start) || !Array.isArray(s.env_names)
+    || !Array.isArray(s.env_passthrough) || !Array.isArray(s.tools) ? "server"
+    : allOf(s.tools, (t) => !isObj(t) || !isStr(t.name) || !Array.isArray(t.recipient_args) ? "tool" : null, "tools"), "servers");
+  if (why) return why;
+  why = allOf(p.profiles, (r) => !isObj(r) || !isStr(r.name) || !Array.isArray(r.allow) ? "profile" : null, "profiles");
+  return why;
+}
+
 // ------------------------------------------------------------------ the banner
 // "ok" | "warn" | "broken" | "unknown". A model that lacks the fields is "unknown", never "ok".
 export function bannerNotes(model) {

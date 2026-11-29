@@ -2,9 +2,9 @@
 
 What is left out on purpose: values of ``env`` (only the names), the lock file and log paths (nothing
 outside the policy is named), and every secret in a start command that the masking of ``scan`` recognises
-(``split_command`` / ``resolve`` / ``protect_argv``). The masking is a heuristic: nicht alles Unmaskierbare
-ist verborgen (not everything that cannot be masked is hidden): a secret in a form nobody thought of is shown,
-so the view says so. If the masking itself fails, only the program is shown.
+(``split_command`` / ``resolve`` / ``protect_argv``). The masking is a heuristic, and
+nicht alles Unmaskierbare ist verborgen (not everything that cannot be masked is hidden): a secret in a
+form nobody thought of is shown, so the view says so. If the masking itself fails, only the program is shown.
 All text goes through ``logmodel.visible`` (control, bidi, invisible and non-characters become ``\\uXXXX``).
 
 Nothing is cut silently: every list that is shown shorter than the policy has comes with a counter of what

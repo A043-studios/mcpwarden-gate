@@ -6,7 +6,7 @@
 
 import { h, clear, validAnchor, validSid } from "./dom.js";
 import { takeCredential, redeemCode, hasToken, getJson, startStream, NetError } from "./net.js";
-import { validateModel, validatePage, pageStep } from "./logic.js";
+import { validateModel, validatePage, validatePolicy, pageStep } from "./logic.js";
 import { chainBanner, summaryBar, viewFeed, viewSessions, viewSession, viewBlocks, viewEgress,
   viewApprovals, viewQuarantine, viewPolicy } from "./views.js";
 
@@ -183,7 +183,7 @@ async function syncData() {
     }
   }
   if ((route.view === "policy" || route.view === "egress") && st.policy === undefined) {
-    jobs.push(getJson("/api/v1/policy").then((p) => { st.policy = p && typeof p === "object" ? p : { error: true }; }).catch((e) => { st.policy = { error: true }; if (e instanceof NetError && e.status === 401) throw e; }));
+    jobs.push(getJson("/api/v1/policy").then((p) => { st.policy = validatePolicy(p) === null ? p : { error: true }; }).catch((e) => { st.policy = { error: true }; if (e instanceof NetError && e.status === 401) throw e; }));
   }
   const results = await Promise.allSettled(jobs);
   for (const r of results) if (r.status === "rejected") throw r.reason;
@@ -256,7 +256,15 @@ function render() {
     if (sum.textContent !== lastSummary) { lastSummary = sum.textContent; els.summary.replaceChildren(sum); }
     updateTabs();
   }
-  if (view) view.refresh();
+  if (view) {
+    try {
+      view.refresh();
+    } catch (e) {                                              // a shape nobody checked: an error page, not a half-drawn view
+      st.loadError = BAD;
+      st.model = null;
+      badPage();
+    }
+  }
 }
 
 function scheduleRender() {

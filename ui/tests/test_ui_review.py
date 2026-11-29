@@ -680,6 +680,27 @@ def test_a12_the_banner_never_says_ok_for_a_model_that_lacks_fields(real_model):
     assert out["broken"] == "broken" and out["problem"] == "broken"
 
 
+@node_only
+def test_a12_the_policy_answer_is_validated_too(tmp_path, small, server_factory):
+    pol = write_policy(tmp_path, servers=2, egress=3, tools=2, profiles=1)
+    srv = server_factory(small, policy=pol)
+    good = srv.api("/policy").json()
+    unknown = {"known": False}
+    out = node_json(f"""
+        const good = {json.dumps(good)};
+        const c = () => JSON.parse(JSON.stringify(good));
+        const muts = {{ servers: (p) => p.servers = "x", server_item: (p) => p.servers[0] = 5, start: (p) => p.servers[0].start = "x",
+          tools: (p) => p.servers.find((x) => x.tools.length).tools[0].recipient_args = null, profiles: (p) => p.profiles = {{}}, egress: (p) => p.egress_allow = [1],
+          limits: (p) => p.limits.max_calls = "5", controls: (p) => p.controls = null, known: (p) => delete p.known }};
+        const res = {{ good: L.validatePolicy(good), unknown: L.validatePolicy({json.dumps(unknown)}), bad: {{}},
+                      str: L.validatePolicy("x") !== null, nul: L.validatePolicy(null) !== null }};
+        for (const [k, f] of Object.entries(muts)) {{ const p = c(); f(p); res.bad[k] = L.validatePolicy(p) !== null; }}
+        console.log(JSON.stringify(res));
+    """)
+    assert out["good"] is None and out["unknown"] is None and out["str"] and out["nul"]
+    assert all(out["bad"].values()), [k for k, v in out["bad"].items() if not v]
+
+
 def test_a12_the_page_has_an_unreadable_answer_page():
     text = "\n".join(p.read_text() for p in STATIC.glob("*.js"))
     assert "unlesbare Antwort" in text and "Version" in text and "validateModel(" in text and "validatePage(" in text
