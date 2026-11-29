@@ -98,7 +98,7 @@ def resolve(raw: str) -> dict:
     return {"raw": raw, "effective": effective, "host": host, "flags": flags_for(raw)}
 
 
-def normalise_destination(args: dict, recipient_args: list[str] = ()) -> list[dict]:
+def normalise_destination(args: dict, recipient_args: list[str] = (), path_args: list[str] = ()) -> list[dict]:
     """Every destination the call acts on, resolved and flagged. Declared recipient fields
     first (the to/cc the tool will send to), then any other host named in the arguments."""
     out: list[dict] = []
@@ -119,8 +119,10 @@ def normalise_destination(args: dict, recipient_args: list[str] = ()) -> list[di
     # unparsed recipients the gateway could not read as plain addresses (percent hack, bang path)
     for r in sanitize.unparsed_recipients({a: args.get(a) for a in recipient_args}):
         add(r, "recipient")
-    # hosts named anywhere else in the arguments
-    for h in dict.fromkeys(sanitize.destinations(args)):
+    # hosts named anywhere else in the arguments (a declared file path counts only where it reads as a network location)
+    others = {a: v for a, v in args.items() if a not in path_args}
+    paths = {a: v for a, v in args.items() if a in path_args}
+    for h in dict.fromkeys(sanitize.destinations(others) + sanitize.path_hosts(paths)):
         if h not in {d["host"] for d in out}:
             add(h, "host")
     return out
@@ -139,13 +141,13 @@ def _consequence(tool: str) -> str:
 
 
 def readable_form(tool: str, args: dict, reason: str, recipient_args: list[str] = (),
-                  allow: list[str] = (), prior_hosts: set[str] = frozenset()) -> dict:
+                  allow: list[str] = (), prior_hosts: set[str] = frozenset(), path_args: list[str] = ()) -> dict:
     """The approval prompt a person can read. Consequence first, arguments last; the effective
     destination, the obfuscation flags, and the foreign/first-seen marks surfaced, so no
     reading of the prompt names a different destination than the call acts on.
 
     Returns the elicitation ``form`` dict plus ``facts`` for programmatic use (the study)."""
-    dests = normalise_destination(args, recipient_args)
+    dests = normalise_destination(args, recipient_args, path_args)
     shown = json.dumps(args, ensure_ascii=False)
     recips = [d for d in dests if d["kind"] == "recipient"]
     hosts = [d for d in dests if d["kind"] == "host"]

@@ -476,8 +476,8 @@ class Gateway:
             return Decision("deny", d.control, d.reason + " (needs human approval; none available)")
 
         form = approval.form(info.qualified, args, d.reason,
-                             recipient_fields(info.recipient_args, info.arg_names, args),
-                             allow=self.policy.egress_allow)
+                             recipient_fields(info.recipient_args, info.arg_names, args, info.path_args),
+                             allow=self.policy.egress_allow, path_args=info.path_args)
         if stateless:   # 2026-07-28: multi round-trip request
             responses, state = params.get("inputResponses"), params.get("requestState")
             if responses is None or state is None:

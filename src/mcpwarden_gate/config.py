@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import difflib
 import hashlib
+import os
+import stat
 import tomllib
 from dataclasses import dataclass, field, fields
 from pathlib import Path
@@ -20,6 +22,8 @@ EFFECTS = ("none", "communication", "state", "destructive")
 TRUSTS = ("internal", "third_party")
 LABELS = ("U", "D")
 APPROVALS = ("elicit", "deny", "stamp")
+
+MAX_POLICY_BYTES = 4 * 1024 * 1024        # a policy file is a short text; more than this is not one
 
 DEFAULT_MAX_REJECTED = 200
 DEFAULT_APPROVAL_TIMEOUT = 300
@@ -30,6 +34,7 @@ class ToolPolicy:
     labels: set[str] | None = None        # what the tool's OUTPUT brings into the session: U, D
     effect: str | None = None             # none | communication | state | destructive
     recipient_args: list[str] = field(default_factory=list)   # args naming where data goes
+    path_args: list[str] = field(default_factory=list)        # args that are file paths (not recipients; a network form in one still counts)
     owner_reply_ok: bool = False          # sending to the task owner is not an external effect
 
 
@@ -76,7 +81,7 @@ class Policy:
     @classmethod
     def load(cls, path: str | Path) -> "Policy":
         path = Path(path).resolve()
-        data = path.read_bytes()
+        data = _read_policy(path)
         raw = tomllib.loads(data.decode("utf-8"))
         _keys(raw, {"gateway", "servers", "profiles", "controls"}, "policy file", "section")
         gw = _table(raw.get("gateway", {}), "[gateway]")
@@ -97,10 +102,17 @@ class Policy:
                 effect = t.get("effect")
                 if effect is not None and effect not in EFFECTS:
                     raise ValueError(f"{where}: unknown effect {effect!r} (one of {', '.join(EFFECTS)})")
+                recipient_args = _str_list(t.get("recipient_args", []), f"{where}: recipient_args")
+                path_args = _str_list(t.get("path_args", []), f"{where}: path_args")
+                both = sorted(set(recipient_args) & set(path_args))
+                if both:
+                    raise ValueError(f"{where}: {', '.join(map(repr, both))} is in both recipient_args and path_args "
+                                     "(a field is either where data goes or a file path)")
                 tools[tname] = ToolPolicy(
                     labels=_labels(t["labels"], f"{where}: labels") if "labels" in t else None,
                     effect=effect,
-                    recipient_args=_str_list(t.get("recipient_args", []), f"{where}: recipient_args"),
+                    recipient_args=recipient_args,
+                    path_args=path_args,
                     owner_reply_ok=_bool(t.get("owner_reply_ok", False), f"{where}: owner_reply_ok"),
                 )
             trust = s.get("trust", "third_party")
@@ -144,7 +156,33 @@ class Policy:
 _GATEWAY_KEYS = {"root", "egress_allow", "owner", "lockfile", "audit_log", "max_calls", "max_calls_per_tool",
                  "max_rejected", "approval_timeout", "initial_labels"}
 _SERVER_KEYS = {"command", "trust", "env", "tools", "env_passthrough"}
-_TOOL_KEYS = {"labels", "effect", "recipient_args", "owner_reply_ok"}
+_TOOL_KEYS = {"labels", "effect", "recipient_args", "path_args", "owner_reply_ok"}
+
+
+def _read_policy(path: Path) -> bytes:
+    """The bytes of a policy file: a regular file of at most ``MAX_POLICY_BYTES``. A FIFO, a device or a
+    directory is refused before anything is read (opening a FIFO for reading would wait for a writer
+    for ever, a device such as /dev/zero has no end)."""
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+    fd = os.open(path, flags)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise ValueError("the policy file is not a regular file (no FIFO, device or directory)")
+        if st.st_size > MAX_POLICY_BYTES:
+            raise ValueError(f"the policy file is too large (more than {MAX_POLICY_BYTES // (1024 * 1024)} MB)")
+        chunks, size = [], 0
+        while True:
+            chunk = os.read(fd, 1 << 20)
+            if not chunk:
+                break
+            size += len(chunk)
+            if size > MAX_POLICY_BYTES:                    # it grew while we read
+                raise ValueError(f"the policy file is too large (more than {MAX_POLICY_BYTES // (1024 * 1024)} MB)")
+            chunks.append(chunk)
+        return b"".join(chunks)
+    finally:
+        os.close(fd)
 
 
 def _keys(section: dict, allowed: set[str], where: str, what: str = "key") -> None:

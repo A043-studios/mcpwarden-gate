@@ -132,6 +132,8 @@ Names: distribution `mcpwarden-gate`, Python package `mcpwarden_gate`, command `
 
 After any server update, run `review` again. It exits non-zero when a definition or a start command drifted from the lock file, so it works as a CI check. Once a lock file exists, neither `review`, `probe` nor `lock` starts a server whose command is new or changed, because starting it would run code nobody reviewed: check the command, then run `review --start-changed` or `lock --start-changed`. A server does not inherit the gateway's environment (it could hold API keys): it gets a short allowlist (`PATH`, `HOME`, `LANG` …), the `env` the policy declares and the names listed in `env_passthrough`.
 
+A tool argument that is a **file path** (`source` and `destination` of a move, `path`) is not a recipient, even though a name such as `destination` reads like one. Mark it with `path_args = ["source", "destination"]` on the tool (a list of strings, never together with `recipient_args` for the same name): it is neither a recipient nor scanned for addresses. A value that reads as a network location (`https://…`, `//host/share`, `\\host\share`, `https:host`) is still a destination and still checked, and the "argument outside the reviewed schema" check applies as before. `review` lists the `path_args` of every tool, `probe` attacks them with URL and UNC values.
+
 The policy file is read strictly: an unknown key (`recipient_arg`), a wrong type (`egress = "false"`) or a label other than `U` and `D` is an error with a "did you mean", not a silently ignored line. `review` warns about policy entries for tools the server does not have.
 
 ## What it does not do

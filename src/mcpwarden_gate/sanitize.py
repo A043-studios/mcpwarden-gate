@@ -255,6 +255,21 @@ def url_hosts(url: str) -> set[str]:
     return set()
 
 
+def path_hosts(value) -> list[str]:
+    """The hosts a value in a field that holds a FILE PATH can still reach: only the explicit network
+    forms a client reads as a location (a scheme with ``//`` or a special scheme such as ``https:``,
+    ``//host/share``, ``\\\\host\\share``). An ordinary path (``/data/a.txt``, ``C:\\x\\y``, ``reports/q1.pdf``,
+    ``file:///tmp/a``) names no host. Nothing else in the value is read as an address."""
+    out: list[str] = []
+    for text in _strings(value):
+        d = _WHATWG_STRIP.sub("", _INVISIBLE.sub("", text)).lstrip("".join(map(chr, range(33))))
+        m = re.match(r"([A-Za-z][A-Za-z0-9+.-]*):", d)
+        if m and m.group(1).lower() == "file" and re.match(r"[/\\]{3}", d[m.end():]):
+            continue                                   # file:///path: the local machine
+        out += sorted(url_hosts(d))
+    return [h for h in out if h]
+
+
 def url_runs(text: str) -> list[str]:
     """URLs in free text as a client reads them (kept for callers that want the text, not the host)."""
     t = _WHATWG_STRIP.sub("", text)

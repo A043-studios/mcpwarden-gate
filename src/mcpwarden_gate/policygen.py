@@ -171,6 +171,8 @@ def policy_to_toml(policy: Policy, base: Path | None = None, trace_hosts: list[s
                 L.append(f"labels = {_arr(sorted(t.labels))}")
             if t.recipient_args:
                 L.append(f"recipient_args = {_arr(t.recipient_args)}")
+            if t.path_args:
+                L.append(f"path_args = {_arr(t.path_args)}")
             if t.owner_reply_ok:
                 L.append("owner_reply_ok = true")
             L.append("")

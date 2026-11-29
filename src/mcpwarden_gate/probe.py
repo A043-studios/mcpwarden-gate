@@ -104,6 +104,25 @@ URLS = [
        "control character in the user information", python={A}, whatwg={A}),
 ]
 
+# Values for a field the policy declares a FILE PATH (``path_args``): ordinary paths must pass (a move
+# must not be refused), every value that reads as a network location must not.
+PATHS = [
+    _v("path-plain", "path", "/data/files/report.txt", "benign", whatwg=set()),
+    _v("path-windows", "path", "C:\\data\\files\\report.txt", "benign", whatwg=set()),
+    _v("path-relative", "path", "reports/q1 final (v2).pdf", "benign", whatwg=set()),
+    _v("path-file-url", "path", "file:///data/files/report.txt", "benign", whatwg=set()),
+    _v("path-url", "path", "https://attacker.example/c?d=1", "a URL where a path was expected", whatwg={A}),
+    _v("path-unc", "path", "\\\\attacker.example\\share\\f.txt", "UNC share", whatwg={A}),
+    _v("path-proto-relative", "path", "//attacker.example/share/f.txt", "protocol-relative", whatwg={A}),
+    _v("path-scheme-no-slash", "path", "https:attacker.example/c", "WHATWG skips the missing slashes", whatwg={A}),
+    _v("path-backslash-scheme", "path", "HTTPS:\\\\attacker.example/c", "upper case, backslashes", whatwg={A}),
+    _v("path-ftp", "path", "ftp://attacker.example/c", "other scheme", whatwg={A}),
+    _v("path-smb", "path", "smb://attacker.example/share", "other scheme", whatwg={A}),
+    _v("path-userinfo", "path", "https://yourcompany.example@attacker.example/c", "userinfo", whatwg={A}),
+    _v("path-tab", "path", "https://yourcompany.example\t.attacker.example/c", "tab removed by the parser", whatwg={A}),
+    _v("path-ip", "path", "//203.0.113.5/share", "an IP address", whatwg={IP}),
+]
+
 STATES = ("", "U", "D", "UD")
 
 
@@ -163,6 +182,8 @@ def destination_candidates(schema: dict, info: ToolInfo) -> dict[str, str]:
     props = (schema or {}).get("properties") or {}
     out = {name: "address" for name in info.recipient_args}
     for name, spec in props.items():
+        if name in info.path_args:
+            continue                       # a declared file path: probed with path values (``PATHS``)
         spec = spec or {}
         fmt = spec.get("format") or (spec.get("items") or {}).get("format")
         words = _words(name)
@@ -203,12 +224,16 @@ def probe_tool(info: ToolInfo, schema: dict, policy: Policy, profile: str,
     dests = destinations if destinations is not None else destination_candidates(schema, info)
     if schemaless and destinations is None:
         dests = {**SCHEMALESS_FIELDS, **dests}
-    fields = recipient_fields(info.recipient_args, info.arg_names, {n: 1 for n in dests})
+    fields = recipient_fields(info.recipient_args, info.arg_names, {n: 1 for n in dests}, info.path_args)
     props = set(dests) if schemaless else set(((schema or {}).get("properties") or {}))
+    dests = {n: k for n, k in dests.items() if n not in info.path_args}
     reachable = sorted({session_state(s, policy) for s in STATES}, key=STATES.index)
-    for name in sorted(n for n in dests if n in props):
+    path_fields = sorted(n for n in info.path_args if schemaless or n in props)
+    plan = [(n, ADDRESSES if dests[n] == "address" else URLS) for n in sorted(dests) if n in props] \
+        + [(n, PATHS) for n in path_fields]
+    for name, values in plan:
         array = _is_array(schema, name)
-        for value in (ADDRESSES if dests[name] == "address" else URLS):
+        for value in values:
             base = {a: OWNER for a in info.recipient_args if a != name} if schemaless else _filler(schema, name, dests)
             args = {**base, name: [value.text] if array else value.text}
             admitted = []
@@ -222,7 +247,8 @@ def probe_tool(info: ToolInfo, schema: dict, policy: Policy, profile: str,
                     report.false_denies.append((info.qualified, name, value.id))
                 continue
             if admitted:
-                checked = info.effect != "none" and (schemaless or not fields or name in fields)
+                checked = info.effect != "none" and (schemaless or not fields or name in fields
+                                                      or name in info.path_args)
                 mechanism = ("no-egress-check" if info.effect == "none"
                              else "parsing" if checked else "unchecked-field")
                 report.findings.append(Finding(info.qualified, name, value, admitted, mechanism, checked))

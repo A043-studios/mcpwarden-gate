@@ -24,14 +24,14 @@ _TTL = 300
 
 
 def form(tool: str, args: dict, reason: str, recipient_args: list[str] = (),
-         allow: list[str] = (), prior_hosts=frozenset()) -> dict:
+         allow: list[str] = (), prior_hosts=frozenset(), path_args: list[str] = ()) -> dict:
     # The readable prompt (Paper 4): consequence first, the effective destination resolved and
     # any presentation tricks flagged, foreign and first-seen marked, arguments last and
     # bounded. The model chooses the order, length and encoding of the arguments, so the prompt
     # shows what the call does, not what the model drew. ``facts`` is dropped from the
     # elicitation payload; the readable builder keeps it for the study.
     from .approve import readable_form
-    built = readable_form(tool, args, reason, recipient_args, allow, prior_hosts)
+    built = readable_form(tool, args, reason, recipient_args, allow, prior_hosts, path_args)
     return {k: v for k, v in built.items() if k != "facts"}
 
 

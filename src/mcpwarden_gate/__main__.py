@@ -93,8 +93,15 @@ def review(policy: Policy, start_changed: bool = False) -> int:
             if not isinstance(props, dict):
                 hints.append("schema has no properties: every argument counts as a possible destination "
                              "(scanned as unclassified), nothing is known about the fields")
+            if cfg and cfg.path_args:
+                hints.append("path_args (file paths: not checked as recipients, a network location in one still is): "
+                             + ", ".join(cfg.path_args))
+                absent = [a for a in cfg.path_args if isinstance(props, dict) and a not in props]
+                if absent:
+                    hints.append("path_args not in the schema (a call that passes them is refused as an unknown "
+                                 "argument): " + ", ".join(absent))
             if cfg and cfg.recipient_args and isinstance(props, dict):
-                extra = recipient_fields(cfg.recipient_args, set(props))[len(cfg.recipient_args):]
+                extra = recipient_fields(cfg.recipient_args, set(props), None, cfg.path_args)[len(cfg.recipient_args):]
                 if extra:
                     hints.append("recipient-like fields not in recipient_args (checked as recipients): " + ", ".join(extra))
             print(f"  {state:8} {name}.{t['name']}" + (f"   ! {'; '.join(hints)}" if hints else ""))

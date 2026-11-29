@@ -134,3 +134,21 @@ Warum 2 MB für Ergebnisse (statt der im Review beispielhaft genannten 4 MB): di
 - `tests/test_policy.py::test_egress_checks_recipients_not_addresses_in_the_body`: der Test prüfte, dass eine fremde Adresse im `body` eines Tools mit `recipient_args` frei bleibt, setzte aber kein Schema (`arg_names=None`). Ohne Schema ist jedes Feld ein mögliches Ziel (Befund 1). Der Test gibt dem Tool jetzt ein geprüftes Schema (`arg_names`): der Inhalt des `body` bleibt frei, wo der Reviewer weiß, dass er Inhalt ist.
 
 Sonst blieb jeder bestehende Test unverändert grün.
+
+---
+
+## Nachtrag: E2E-Fund `path_args` (Review 4b)
+
+**Befund.** Der E2E-Test mit einem echten Fremdserver (`@modelcontextprotocol/server-filesystem`) zeigte: ein Tool wie `fs.move_file` mit den Argumenten `source` und `destination` (Dateipfade) wurde als Egress-Verstoß geblockt („recipient not understood“). `destination` gilt als empfängerartiger Name (`_RECIPIENT_NAMES`), und ein Dateipfad ist kein lesbarer Empfänger. Die Policy hatte keine Möglichkeit, das Feld als Pfad zu markieren. (Schritt 7 des E2E-Laufs, „move nach U+D“, sollte an Rule of Two / Integrity scheitern, also an der Freigabe, nicht an Egress.)
+
+**Entscheidung.** Neues optionales Tool-Feld `path_args = ["source", "destination", "path"]`:
+- **Form:** Liste von Strings, streng geprüft wie `recipient_args` (Typ, „did you mean“ bei Tippfehlern im Schlüssel). Derselbe Name in `recipient_args` und `path_args` desselben Tools ist ein `ValueError` (ein Feld ist entweder Ziel der Daten oder Dateipfad).
+- **Wirkung:** ein `path_args`-Feld ist **kein Empfänger** (auch nicht, wenn der Name so aussieht: `recipient_fields(..., path_args=...)` lässt es aus) und wird **vom generischen Adress-/URL-Scan nicht als Ziel gelesen** (`/tmp/a@b.txt` ist ein Dateiname, keine Adresse; `node.js/docs` ist ein Pfad, kein Link).
+- **Kein Schlupfloch:** ein Wert, der nach WHATWG-Lesart eine Netzwerk-Adresse ist, bleibt auch in einem Pfadfeld ein Ziel und wird gegen die Allowlist geprüft (`sanitize.path_hosts`): Schema mit `//` (`https://`, `ftp://`, `smb://`), besondere Schemata ohne Schrägstriche (`https:host`, auch `HTTPS:\\host`), `//host/share`, Backslash-UNC `\\host\share`, Tabs, Leerraum und unsichtbare Zeichen werden wie bei Links behandelt, Benutzerinfo (`https://erlaubt@fremd/…`) zählt den Host nach dem `@`. Gewöhnliche Pfade (`/data/a.txt`, `C:\\x\\y`, `reports/q1 final (v2).pdf`, `file:///data/a.txt`) nennen keinen Host. Grenze: `//tmp/x` (zwei Schrägstriche am Anfang) liest ein Browser als Host `tmp`; es wird als Ziel behandelt und blockiert.
+- **Bekannt-Prüfung:** die „unknown argument“-Prüfung gilt unverändert. `path_args`-Namen zählen nur dann als dem Schema bekannt, wenn das Schema sie führt; ein Aufruf mit einem Argument, das das geprüfte Schema nicht kennt, wird weiter abgelehnt. `review` weist auf `path_args`-Namen hin, die das Schema nicht führt.
+- **Andere Felder** desselben Tools werden wie vorher behandelt (ohne `recipient_args` gescannt, mit Schema und `recipient_args` ist der Rest Inhalt).
+- **`owner_reply`:** ein Pfadfeld, das wie ein Netzwerkziel liest, macht den Aufruf nie zu einer Antwort an den Besitzer.
+- **Sichtbarkeit:** `review` führt die `path_args` jedes Tools auf; `probe` greift sie mit eigenen Werten an (`probe.PATHS`: URL, UNC, protokoll-relativ, Schema ohne Schrägstriche, ftp, smb, Benutzerinfo, Tab, IP) und verlangt Blockierung; gewöhnliche Pfade müssen passieren. Die Freigabe-Rückfrage zeigt Pfadfelder als Argumente, nennt sie aber nicht als „andere Hosts“. `policygen` exportiert `path_args`.
+- **Policy-Datei lesen (A9, Review 4b):** `Policy.load` liest nur reguläre Dateien (kein FIFO, Gerät, Verzeichnis; `O_NONBLOCK`/`O_NOFOLLOW` wie bei `LogTail`) bis höchstens 4 MB, sonst `ValueError` mit Klartext. Normale Dateien und Verweise darauf (der Pfad wird vorher aufgelöst) verhalten sich unverändert.
+
+Tests: `tests/test_path_args.py`.

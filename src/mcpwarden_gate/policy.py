@@ -11,7 +11,7 @@ import re
 from dataclasses import dataclass, field
 
 from .config import Policy, ToolPolicy
-from .sanitize import destinations, host_allowed, unparsed_recipients, unreadable_destinations
+from .sanitize import destinations, host_allowed, path_hosts, unparsed_recipients, unreadable_destinations
 
 U, D = "U", "D"
 
@@ -25,6 +25,7 @@ class ToolInfo:
     labels: set[str]           # brought into the session by the tool's output
     effect: str                # none | communication | state | destructive
     recipient_args: list[str] = field(default_factory=list)
+    path_args: list[str] = field(default_factory=list)   # arguments that are file paths, not recipients
     owner_reply_ok: bool = False
     status: str = "pinned"     # pinned | changed | new | unlocked
     arg_names: set[str] | None = None   # properties of the reviewed input schema, if it lists any
@@ -56,16 +57,20 @@ def looks_like_recipient(name: str) -> bool:
     return bool(words & _RECIPIENT_WORDS) or re.sub(r"[^a-z]", "", name.lower()) in _RECIPIENT_NAMES
 
 
-def recipient_fields(configured: list[str], arg_names: set[str] | None, args: dict | None = None) -> list[str]:
+def recipient_fields(configured: list[str], arg_names: set[str] | None, args: dict | None = None,
+                     path_args: list[str] | tuple = ()) -> list[str]:
     """The configured recipient fields plus every field whose name says it is one.
 
     A mail tool with a ``bcc`` field nobody listed must not carry data past the
     allowlist because the policy forgot to classify it, and a tool whose policy lists no
     recipient field at all still has its ``url`` checked. Without a schema (``arg_names`` is
-    None) the names of the arguments of the call stand in for it.
+    None) the names of the arguments of the call stand in for it. ``path_args`` are fields the
+    policy declared to be file paths: they are never recipients, whatever their name says
+    (``destination`` of a move).
     """
     names = arg_names if arg_names is not None else set(args or ())
-    return list(configured) + sorted(a for a in names if a not in configured and looks_like_recipient(str(a)))
+    return list(configured) + sorted(a for a in names if a not in configured and a not in path_args
+                                     and looks_like_recipient(str(a)))
 
 
 def derive(server_trust: str, tool: dict, configured: ToolPolicy | None, qualified: str) -> ToolInfo:
@@ -96,7 +101,7 @@ def derive(server_trust: str, tool: dict, configured: ToolPolicy | None, qualifi
         qualified=qualified, server=server, name=name,
         labels=cfg.labels if cfg.labels is not None else default_labels,
         effect=cfg.effect or default_effect,
-        recipient_args=cfg.recipient_args, owner_reply_ok=cfg.owner_reply_ok,
+        recipient_args=cfg.recipient_args, path_args=cfg.path_args, owner_reply_ok=cfg.owner_reply_ok,
         arg_names=set(props) if isinstance(props, dict) else None,
     )
 
@@ -107,12 +112,14 @@ def is_owner_reply(info: ToolInfo, args: dict, owner: str) -> bool:
     another field that looks like a destination."""
     if not (info.owner_reply_ok and owner and info.recipient_args):
         return False
-    fields = recipient_fields(info.recipient_args, info.arg_names, args)
+    fields = recipient_fields(info.recipient_args, info.arg_names, args, info.path_args)
     targets = [args.get(a) for a in fields if args.get(a)]
     if not targets or not all(isinstance(t, str) and t.strip().lower() == owner.lower() for t in targets):
         return False
+    if path_hosts({a: args[a] for a in info.path_args if a in args}):
+        return False                              # a path field that reads as a network location is no owner reply
     if info.arg_names is None:
-        rest = {a: v for a, v in args.items() if a not in fields}
+        rest = {a: v for a, v in args.items() if a not in fields and a not in info.path_args}
         if destinations(rest) or unreadable_destinations(rest):
             return False
     return True
@@ -165,16 +172,19 @@ def decide(info: ToolInfo, args: dict, session: Session, policy: Policy, profile
         # in full. Everything else is scanned for addresses and URLs unless the policy classified the
         # fields: without recipient_args, and without a schema that says what the other fields are,
         # any argument can be where the data goes.
-        named = recipient_fields(info.recipient_args, info.arg_names, args)
+        named = recipient_fields(info.recipient_args, info.arg_names, args, info.path_args)
         strict = {a: args[a] for a in named if a in args}
-        rest = {a: v for a, v in args.items() if a not in strict}
+        # Path fields (declared in the policy) are neither recipients nor scanned for addresses, but a value
+        # that reads as a network location (scheme, //host, \\host\share) is still a destination.
+        paths = {a: args[a] for a in info.path_args if a in args and a not in strict}
+        rest = {a: v for a, v in args.items() if a not in strict and a not in paths}
         scan_rest = not info.recipient_args or info.arg_names is None
         unclear = unparsed_recipients(strict) + (unreadable_destinations(rest) if scan_rest else [])
         if unclear:
             # no argument text in the reason: only how many entries and a short hash of them
             return Decision("deny", "egress_allowlist",
                             f"recipient not understood: {len(unclear)} unreadable ({_short_hash(unclear)})")
-        hosts = destinations(strict, strict=True) + (destinations(rest) if scan_rest else [])
+        hosts = destinations(strict, strict=True) + (destinations(rest) if scan_rest else []) + path_hosts(paths)
         foreign = sorted({h for h in hosts if not host_allowed(h, policy.egress_allow)})
         if foreign:
             return Decision("deny", "egress_allowlist", "destination outside allowlist: " + ", ".join(foreign))
