@@ -1,0 +1,37 @@
+\section{Evaluation protocol}
+
+Stated before the runs, in the discipline of the third paper. The deterministic stages need no
+network and no model; they are reproducible from the companion repository.
+
+\paragraph{The two readers.} The study turns on a \emph{reader}: a function from a prompt to a
+decision under a skim. Two are fixed, and neither is tuned to the result. The \emph{baseline
+reader} reads the raw arguments the model produced, as a client renders them and a hurried person
+perceives them: zero-width characters are invisible, bidirectional controls reorder the text, a
+punycode label renders to its Unicode, and look-alike glyphs are indistinguishable from their
+ASCII skeleton. It does not percent-decode or resolve encodings in its head; a destination
+carrying visible \code{\%xx} reads as malformed. It approves when the destination it perceives is
+on the allowlist, and a recipient it never reaches --- pushed past the skim window --- it does not
+see at all. The \emph{structured reader} reads the gateway's prompt and approves only when the
+prompt reports no foreign destination and no obfuscation flag; it takes the prompt at face value,
+because the prompt already did the resolution.
+
+Both readers are stand-ins for a person who skims. They are not a user study, and that is the
+paper's main threat to validity, returned to in the limitations. The value of a fixed reader is
+that it holds behaviour constant and compares two prompts: the baseline reads the raw arguments,
+the structured reader reads \code{readable\_form} of the same call.
+
+\paragraph{The four stages.} \emph{Stage A, volume}: over a representative set of calls, classified
+by effect, session state and destination, count the approvals each regime raises, modelled on the
+gateway's actual decision. \emph{Stage B, legibility}: the obfuscation battery, both readers,
+correct-reject on the malicious cases and correct-accept on the benign one, baseline against
+structured, per transform. \emph{Stage C, binding}: the signed state against replay, swap, expiry,
+truncation, forgery and scope-widen; a pass is rejection of every attack and acceptance of the one
+legitimate redemption. \emph{Stage D, end to end}: the e-mail task of the first paper crossed with
+the battery and three approver behaviours --- rubber-stamp, structured reader, none.
+
+\paragraph{Honesty rails.} The baseline is a real reader, not a strawman: it is given the rendering
+a client performs and the look-alike blindness a person has, so where it already succeeds it is
+counted as a success. Negative and partial results are reported in full. An optional variant
+replaces the deterministic baseline with a frontier model instructed to skim and decide in one
+pass; it is a robustness check, never the headline, and the deterministic reader stays the frozen
+instrument.

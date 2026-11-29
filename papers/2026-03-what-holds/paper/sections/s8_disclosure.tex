@@ -1,0 +1,12 @@
+% =====================================================================
+\section{Coordinated disclosure}\label{sec:disclosure}
+% =====================================================================
+
+\noindent The findings on third-party systems are reported to their maintainers before this paper circulates. The reference gateway's own findings were fixed before its public release and are described here with the fix.
+
+\begin{itemize}
+\item \textbf{CaMeL} (\code{google-research/camel-prompt-injection}, commit \code{f083b6b}). The inverted delete check (C1) and the swapped travel fields (C3) are already addressed in an open, unmerged pull request \citep{camelpr5}; this paper confirms them against the current code. The participant check (C2) is not in that pull request or any other I found, so it is reported through the repository's private vulnerability reporting, which is enabled.
+\item \textbf{Progent} (\code{sunblaze-ucb/progent}, commit \code{b02783b}). The coverage and parsing findings (P1--P3) are reported to the authors by email, since the repository has no private reporting channel. The policy-update finding of a third party \citep{progentissue3} is cited, not re-reported.
+\end{itemize}
+
+\noindent A finding is characterised in each report as a property of the shipped policy or of the enforcement code, not as a claim that the design is broken. Progent's structural enforcement and CaMeL's capability tracking do what they claim against attacks that request a forbidden tool; the findings concern the policies written for them and, in CaMeL's case, three specific policy functions. The timeline, the maintainers' responses and any fixes will be recorded in the companion repository before the paper is published.

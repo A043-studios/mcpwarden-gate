@@ -1,0 +1,28 @@
+\section{Export and evidence}
+
+\paragraph{Export.} A derived policy is only trustworthy if a person can see it, so \code{export}
+serialises the \code{Policy} back to the \code{gateway.toml} of the second paper --- the same
+reviewable format the gateway runs, with the allowlist, the per-tool recipient fields and the
+controls spelled out. The derivation becomes a diff against the policy in force: a new destination
+appears as a line added to the allowlist, a newly used tool as a line in the profile, and a person
+signs off on the change rather than on a black box. The round trip is an invariant and a test:
+\code{derive} then \code{export} then load reproduces the same decisions on the corpus, so the
+written file is faithful to the derived policy, not an approximation of it.
+
+\paragraph{Evidence.} A tested policy decides calls; accountability is being able to prove what it
+decided. The second paper's audit log already records, for every call, the tool, the one reason
+for the decision, the destinations, and a hash of the arguments --- never the arguments themselves,
+since they may hold the data the gateway protects. It is append-only during a run, which stops an
+attacker mid-session, but not someone editing the file afterwards. \code{evidence} seals it: a hash
+chain over the records, each link folding in the one before, so a change anywhere --- an edited
+reason, a deleted denial, a reordered pair --- no longer matches the seal. Verifying recomputes the
+chain and names the first record that fails.
+
+The seal makes the log tamper-evident; the report makes it answer the question that matters after an
+incident. From the sealed records alone, without the protected data, \code{evidence} answers:
+\emph{did any data leave to a destination the policy did not allow?} --- by taking each allowed
+call's destinations and marking any the allowlist does not cover. A clean run reports none; a leak
+is named, with the tool and the foreign host. This is the capability the roadmap planned as its own
+paper, ``Who Answers''. It belongs with \code{derive}, because a policy you learned and a decision
+you can prove are the two halves of the same claim: the rules were right, and here is the record of
+them being followed.

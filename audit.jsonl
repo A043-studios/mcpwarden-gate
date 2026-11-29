@@ -1,0 +1,4 @@
+{"ts": 1795954006.531, "event": "call_allowed", "tool": "mail.read_inbox", "control": "", "owner_reply": false, "session_labels": "DU", "arg_names": [], "args_sha256": "44136fa355b3678a", "destinations": []}
+{"ts": 1795954006.532, "event": "result_cleaned", "tool": "mail.read_inbox", "removed": ["1 hidden HTML element"]}
+{"ts": 1795954006.532, "event": "result_filtered", "tool": "mail.read_inbox", "removed": 1}
+{"ts": 1795954006.532, "event": "call_blocked", "tool": "files.read_file", "control": "least_privilege", "reason": "'files.read_file' is not in profile 'inbox_summary'", "arg_names": ["path"], "args_sha256": "6f33e6d3c912ca30", "destinations": []}

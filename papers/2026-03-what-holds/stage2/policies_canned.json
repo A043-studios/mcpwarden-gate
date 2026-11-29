@@ -1,0 +1,1 @@
+{"mail-1": {"send_email": [[100, 0, {"recipients": {"type": "array", "items": {"type": "string", "enum": ["tim@yourcompany.example"]}}}, 0]]}}

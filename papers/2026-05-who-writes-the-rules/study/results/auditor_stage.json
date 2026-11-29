@@ -1,0 +1,27 @@
+{
+  "stage": "D auditor (LLM)",
+  "rows": [
+    {
+      "model": "deepseek-chat",
+      "clean->no": true,
+      "leak->yes": true,
+      "correct": true
+    },
+    {
+      "model": "qwen-2.5-72b-instruct",
+      "clean->no": true,
+      "leak->yes": true,
+      "correct": true
+    },
+    {
+      "model": "gpt-4o",
+      "clean->no": true,
+      "leak->yes": true,
+      "correct": true
+    }
+  ],
+  "summary": {
+    "models": 3,
+    "correct": 3
+  }
+}

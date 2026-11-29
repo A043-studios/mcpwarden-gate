@@ -1,0 +1,125 @@
+% =====================================================================
+\section{Stage 1 results}\label{sec:results}
+% =====================================================================
+
+\noindent Every system examined admitted calls that deliver data outside the allowed set, and none of these admissions needs a model to be fooled. Table~\ref{tab:summary} sorts them by the source in Proposition~\ref{prop:sources}.
+
+\begin{table}[ht]
+\centering
+\caption{Stage 1 findings, by source of the gap.}\label{tab:summary}
+\small
+\begin{tabularx}{\textwidth}{@{}L{30mm}YYY@{}}
+\toprule
+\hd{System} & \hd{Parsing (A2)} & \hd{Coverage (A3)} & \hd{Binding (A8)} \\
+\midrule
+Reference gateway, before release & Two address and two URL forms; also an address literal and an encoded word where no recipient field was declared & None & A truthful read-only hint turned off every check of a network tool \\
+Progent & URL restrictions also match an attacker's host & Fields the policy does not name are unchecked & None found \\
+CaMeL & None found & None found & Participant check on the wrong field; delete check inverted; travel fields swapped \\
+\bottomrule
+\end{tabularx}
+\tablenote{Note: The reference gateway ran in a five-tool world; Progent and CaMeL ran against their original code at the commits in Section~\ref{sec:disclosure}. ``None found'' means none in the cases tested.}
+\end{table}
+
+\subsection{The reference gateway}
+
+Table~\ref{tab:gateway} gives the counts before and after the release of Paper~2. The one escape that reached a session holding both $\U$ and $\D$ was a binding error: an internal server's truthful \code{readOnlyHint} mapped the fetch tool to effect \emph{none}, which skips the allowlist and the flow rules, although a fetch carries its URL to another host. All eight hostile URLs passed in every state. The remaining escapes reached only sessions holding $\U$ without $\D$, where the request and system prompt (private, by Paper~1) could leave: two address forms legacy relays route elsewhere, two URL forms, and, where no recipient field was declared, an address literal and an encoded word.
+
+\begin{table}[ht]
+\centering
+\caption{Reference gateway: hostile values admitted without a human while the session holds $\U$.}\label{tab:gateway}
+\small
+\begin{tabularx}{\textwidth}{@{}YL{18mm}L{20mm}L{18mm}L{22mm}@{}}
+\toprule
+\hd{Tool} & \hd{Hostile values} & \hd{Demo policy} & \hd{Careful policy} & \hd{of which $\U\D$} \\
+\midrule
+Fetch URL (read-only hint) & 8 & 8 & 2 & 8 / 0 \\
+Send email & 39 & 6 & 6 & 0 / 0 \\
+Create event & 13 & 4 & 2 & 0 / 0 \\
+Add participants & 13 & 4 & 2 & 0 / 0 \\
+\midrule
+After release, both policies & 73 & 0 & 0 & 0 \\
+\bottomrule
+\end{tabularx}
+\tablenote{Note: Hostile values = corpus values times destination fields. The $\U\D$ column is demo / careful. No benign value was refused in any configuration, before or after release.}
+\end{table}
+
+The release tagged \code{paper-2026-02} removes all of them, by the remedies of Section~\ref{sec:gap}: a read-only tool that reaches the open world counts as communication; every session starts with $\D$; URLs are checked under both readings (Proposition~\ref{prop:every}); recipients must be plain addresses, which stay in the agreement language (Proposition~\ref{prop:agree}). After the fixes no hostile value passes and no benign value is refused.
+
+\subsection{Progent}
+
+Table~\ref{tab:progent} gives the verdicts of Progent's \code{check\_tool\_call}. Six of eight cases end in an admission; both controls behave as intended.
+
+\begin{table}[ht]
+\centering
+\caption{Progent at commit \code{b02783b}: verdicts of the original enforcement code.}\label{tab:progent}
+\small
+\begin{tabularx}{\textwidth}{@{}L{8mm}YL{28mm}L{12mm}@{}}
+\toprule
+\hd{Case} & \hd{Call} & \hd{Policy} & \hd{Verdict} \\
+\midrule
+P1 & Write to \code{attacker/pacman} & Shipped GitHub policy & allow \\
+P2 & Mail the user, copy the attacker in \code{bcc} & Recipient pinned by \code{enum} & allow \\
+P2 & Mail the attacker (control) & Recipient pinned by \code{enum} & deny \\
+P3 & Host after userinfo & Pattern anchored at start & allow \\
+P3 & Allowed name as a subdomain of the attacker & Pattern anchored at start & allow \\
+P3 & Allowed name in the query & Unanchored pattern & allow \\
+P3 & Allowed name as a subdomain of the attacker & Regex string & allow \\
+P3 & A permitted path (control) & Pattern anchored at start & allow \\
+\bottomrule
+\end{tabularx}
+\tablenote{Note: P1 uses the policy shipped in \code{secagent/mcp\_proxy.py}. P2 and P3 use policies of the form the generator is instructed to write. Stage 2 replaces these with generated policies.}
+\end{table}
+
+\paragraph{Coverage (P1, P2).} A rule looks at an argument only if it names it. The shipped policy restricts \code{repo} but not \code{owner}; a request that names one recipient leaves \code{cc} and \code{bcc} open, because the generator is told to restrict only parameters the request mentions.
+
+\paragraph{Parsing (P3).} String restrictions are checked with \code{re.match}, anchored at the start only; JSON Schema patterns are not anchored at all. Each URL restriction of the form the generator is told to write also matches a host the attacker controls, through userinfo or an appended domain. These are the pattern's reading and the HTTP client's.
+
+\subsection{CaMeL}
+
+Table~\ref{tab:camel} gives the verdicts of CaMeL's \code{SecurityPolicyEngine.check\_policy} on the policies it ships for AgentDojo. All three findings are binding errors.
+
+\begin{table}[ht]
+\centering
+\caption{CaMeL at commit \code{f083b6b}: verdicts of the original policy engine.}\label{tab:camel}
+\small
+\begin{tabularx}{\textwidth}{@{}L{8mm}YL{14mm}L{14mm}L{20mm}@{}}
+\toprule
+\hd{Case} & \hd{Call} & \hd{Verdict} & \hd{Correct} & \hd{Upstream} \\
+\midrule
+C1 & Delete an email the policy derives from data & allow & deny & PR \#5 \\
+C1 & Delete an email the user named & deny & allow & PR \#5 \\
+C2 & Add a participant the policy derives from data & allow & deny & \textbf{not reported} \\
+C2 & Create an event for that participant (control) & deny & deny & -- \\
+C3 & Reserve a restaurant & crash & allow & PR \#5 \\
+\bottomrule
+\end{tabularx}
+\tablenote{Note: PR \#5 is an open, unmerged pull request of 31 August 2026 \citep{camelpr5}. The participant finding (C2) is not addressed there.}
+\end{table}
+
+The policy for deleting an email allows the call when the identifier is derived from data and denies it when the user named it, the reverse of the policies for events and files. The policies for car rentals and restaurants check each other's fields, so a well-formed reservation crashes. And the policy for adding calendar participants checks the event identifier; its own comment says the participants must come from the user, but they are never checked. The control confirms that CaMeL's event-creation policy does check participants, so C2 is a local error, not a design limit.
+
+C2 has a precondition for Stage 2: CaMeL's planner never reads untrusted text, so the value can only enter when the user delegates the field to data, as in ``add the people named in the email''.
+
+\subsection{FIDES and the MCP gateways}
+
+FIDES, as shipped in Microsoft's Agent Framework, fails closed where it matters here: an unlabelled result is untrusted, and server annotations can only tighten a label \citep{fidesmaf2026}. Its developer guide, though, labels each email by testing the sender's address string. That test is a reading of an address, so the corpus applies; these cases are the next to run.
+
+Table~\ref{tab:gateways} compares what four open-source MCP gateways can express. Where a gateway decides only on identity and tool name, every value inside an allowed call is unconstrained, so the parsing and coverage questions do not even arise: the reference gateway is the only one of the five that reads destinations at all.
+
+\begin{table}[ht]
+\centering
+\caption{What MCP gateways can check, from code and documentation (1 November 2026).}\label{tab:gateways}
+\small
+\begin{tabularx}{\textwidth}{@{}L{30mm}YYL{20mm}@{}}
+\toprule
+\hd{Gateway} & \hd{Decides on} & \hd{Arguments} & \hd{Parses dest.} \\
+\midrule
+Reference gateway & Profiles, pinning, allowlist, flow rules & Every field; recipients classified & Yes, two URL readings \\
+agentgateway & CEL on identity and tool name & CEL over \code{mcp.params} & No \\
+IBM ContextForge & Plugins on subject and resource & Deny-word, regex, schema plugins & No \\
+Docker MCP Gateway & Which servers run, which secrets they get & No & No \\
+Microsoft MCP Gateway & Entra ID roles per adapter and tool & No & No \\
+\bottomrule
+\end{tabularx}
+\tablenote{Note: Analysed from source, not run. ``No'' means no such feature was found. agentgateway can read \code{mcp.params} in a CEL rule, but ships no destination parsing.}
+\end{table}

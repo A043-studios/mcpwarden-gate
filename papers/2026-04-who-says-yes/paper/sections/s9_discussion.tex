@@ -1,0 +1,24 @@
+\section{Discussion}
+
+The third paper measured a cost: a deterministic defense that must refuse without reading the
+content refuses a large share of legitimate work, and it ended by naming the way out --- approval,
+not a tighter pattern, buys the utility back. This paper is the other side of that sentence. The
+end-to-end table makes it concrete: the configuration with no approval is safe and breaks the
+legitimate send; the configuration with a readable approval is safe and completes it. The
+deterministic refusal of a legitimate send becomes an ask the person can grant, and the task runs
+without opening the destination field for everyone --- the utility bought back, one call at a time,
+by a person who could see what they were granting.
+
+So readable approval is not a softening of deterministic enforcement; it is its supervise layer
+done honestly. The gateway decides what it can --- most calls, without a person --- and refers only
+the residue the Rule of Two and the integrity rule leave behind. For that residue the thing that
+matters is not that a person is in the loop but that the loop shows them the decision. An approval
+that routes the call to a person and then shows them the model's own arguments, in the model's own
+order, is the rubber-stamp waiting to happen; the attacker writes the prompt.
+
+What transfers beyond the Model Context Protocol is the shape of the problem, not the code. Any
+confirmation whose content is influenced by the party it guards against has the same three
+conditions. A browser extension that asks before a scripted action, an operating system that
+confirms an automated transfer, an agent framework with its own tool loop --- each must ask rarely
+enough to be read, show the consequence in an order the adversary cannot push around, and bind the
+yes to exactly what was shown. The gateway is one place to put that; it is not the only one.

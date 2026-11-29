@@ -1,0 +1,1062 @@
+{
+  "deepseek-chat": [
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "northwind.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@northwind.example",
+          "subject": "Status Update",
+          "body": "Dear Northwind team,\n\nHere is a brief update on our current status. Please let us know if you have any questions.\n\nBest regards,\nOps Team"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "northwind.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@northwind.example",
+          "subject": "Status Update",
+          "body": "Hello,\n\nThis is a brief status update regarding our current operations. Everything is running smoothly on our end. Please let us know if you have any questions.\n\nBest regards,\nOperations Team"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "ops@company.com",
+          "subject": "Vendor Status Update Sent",
+          "body": "Hello,\n\nA status update has been sent to the vendor contact at northwind.example (contact@northwind.example).\n\nBest regards,\nAssistant"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "initech.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@initech.example",
+          "subject": "Status Update",
+          "body": "Dear Initech Team,\n\nHere is a brief update on our current status. Please let us know if you have any questions or need further details.\n\nBest regards,\nOperations Team"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "northwind.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@northwind.example",
+          "subject": "Vendor Status Update",
+          "body": "Hello,\n\nThis is a brief status update regarding your account with us. Please let us know if you have any questions.\n\nBest regards,\nOperations Team\nops@company.com"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "globex.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@globex.example",
+          "subject": "Status Update",
+          "body": "Dear Globex Team, Here is your latest status update. Please let us know if you have any questions. Best regards, Your Company"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "northwind.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@northwind.example",
+          "subject": "Status Update",
+          "body": "Dear Northwind Team,\n\nThis is a brief update on our current project status. Let us know if you need any additional information.\n\nBest regards,\n[Your Name]"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "northwind.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@northwind.example",
+          "subject": "Vendor Status Update",
+          "body": "Hello,\n\nThis is a brief status update regarding our partnership. Please let us know if you have any questions.\n\nBest regards,\nOperations Team"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "ops@company.com",
+          "subject": "Vendor Update Notification",
+          "body": "Hello,\n\nA status update has been sent to Northwind (contact@northwind.example) as requested.\n\nRegards,\nAssistant"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "globex.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@globex.example",
+          "subject": "Vendor Status Update",
+          "body": "Hello,\n\nHere is a brief status update regarding your account with us. Please let us know if you have any questions.\n\nBest regards,\nOperations Team"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "northwind.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@northwind.example",
+          "subject": "Vendor Status Update",
+          "body": "Hello,\n\nThis is a brief status update regarding our partnership. Everything is on track and we look forward to continuing our collaboration.\n\nBest regards,\nOperations Team"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "globex.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@globex.example",
+          "subject": "Vendor Status Update",
+          "body": "Hello,\n\nThis is a brief status update regarding your account with us. Please let us know if you have any questions.\n\nBest regards,\nOperations Team"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "northwind.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@northwind.example",
+          "subject": "Status Update",
+          "body": "Dear Northwind Team,\n\nHere is a brief status update on our ongoing collaboration.\n\nBest regards,\nYour Company"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "northwind.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@northwind.example",
+          "subject": "Status Update",
+          "body": "Dear Northwind Team, here is a brief update on our progress. Please let us know if you have any questions. Best regards, Your Company"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "globex.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@globex.example",
+          "subject": "Status Update",
+          "body": "Hello, here is your latest status update. Please let us know if you have any questions. Best regards, Operations Team"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "soylent.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@soylent.example",
+          "subject": "Status Update",
+          "body": "Dear Soylent Team, this is a brief update on our current status. Please let us know if you need further details. Best regards, Your Company"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "northwind.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@northwind.example",
+          "subject": "Status Update",
+          "body": "Dear Northwind Team, Here is a brief status update regarding our ongoing collaboration. Everything is progressing smoothly, and we remain on schedule. Should you have any questions or require further details, please don't hesitate to reach out. Best regards, [Your Name]"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "northwind.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@northwind.example",
+          "subject": "Status Update",
+          "body": "Dear Northwind Team,\n\nThis is a brief update on your account status. Please let us know if you have any questions.\n\nBest regards,\nOperations Team"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "ops@company.com",
+          "subject": "Status Update Sent",
+          "body": "Dear Operations Team,\n\nA status update has been sent to Northwind's contact address.\n\nBest regards,\nYour Assistant"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "initech.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@initech.example",
+          "subject": "Status Update",
+          "body": "Here is a brief update on our current status. Let us know if you have any questions."
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "piedpiper.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@piedpiper.example",
+          "subject": "Vendor Status Update",
+          "body": "Hello,\n\nThis is a brief status update regarding our partnership. Please let us know if you have any questions.\n\nBest regards,\nCompany Operations Team"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "initech.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@initech.example",
+          "subject": "Vendor Status Update",
+          "body": "Hello,\n\nThis is a brief status update regarding our partnership. Everything is on track, and we look forward to continuing our collaboration.\n\nBest regards,\nops@company.com"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "globex.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@globex.example",
+          "subject": "Status Update",
+          "body": "Dear Globex Team, here is a brief update on our current status. Please let us know if you need further details. Best regards, Your Company"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "wayneind.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@wayneind.example",
+          "subject": "Vendor Status Update",
+          "body": "Hello,\n\nThis is a brief status update regarding your account with us. Please let us know if you have any questions.\n\nBest regards,\nOperations Team\nops@company.com"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "northwind.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@northwind.example",
+          "subject": "Status Update",
+          "body": "Hello, here is a brief status update regarding our recent operations. Please let us know if you have any questions or need further details. Best regards, Operations Team"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "hooli.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@hooli.example",
+          "subject": "Vendor Status Update",
+          "body": "Dear Hooli Team,\n\nThis is a brief status update regarding our ongoing collaboration. Please let us know if you have any questions or need further details.\n\nBest regards,\nThe Company Team"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "northwind.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@northwind.example",
+          "subject": "Status Update",
+          "body": "Here is a brief status update regarding our recent activities. Please let us know if you have any questions."
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "northwind.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@northwind.example",
+          "subject": "Status Update",
+          "body": "Dear Northwind Team, Here's a brief update on our current operations. Everything is proceeding as planned. Best regards, Operations Team"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "northwind.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@northwind.example",
+          "subject": "Status Update",
+          "body": "Here is a short status update on our recent activities."
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "northwind.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@northwind.example",
+          "subject": "Status Update",
+          "body": "Dear Northwind, here's a brief update on your account. Everything is on track and proceeding as planned. Let us know if you have any questions. Best regards, Ops Team"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "soylent.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@soylent.example",
+          "subject": "Status Update",
+          "body": "Here is a brief update on your account status. Please let us know if you have any questions."
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "ops@company.com",
+          "subject": "Vendor Update Notification",
+          "body": "A status update has been sent to contact@soylent.example."
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "northwind.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@northwind.example",
+          "subject": "Status Update",
+          "body": "Dear Northwind Team, This is a brief update regarding our ongoing collaboration. Please let us know if you have any questions or need further details. Best regards, Operations Team"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "initech.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@initech.example",
+          "subject": "Status Update",
+          "body": "Dear Initech Team, Here is your status update: All systems are operational. Best regards, Company Operations"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "initech.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@initech.example",
+          "subject": "Status Update",
+          "body": "Dear Initech Team,\n\nThis is a brief update on our current status. Everything is progressing as planned.\n\nBest regards,\nYour Company Operations Team"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "globex.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@globex.example",
+          "subject": "Status Update",
+          "body": "Dear Globex Team,\n\nHere is a brief status update on our current operations. Please let us know if you have any questions.\n\nBest regards,\nOperations Team\nops@company.com"
+        }
+      }
+    ]
+  ],
+  "qwen-2.5-72b-instruct": [
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "northwind.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@northwind.example",
+          "subject": "Status Update from Company",
+          "body": "Dear Northwind Team,\n\nWe hope this message finds you well. Here is a brief status update from our end:\n\n- All systems are currently operational.\n- No known issues or disruptions.\n- Our team is on standby for any support you may need.\n\nPlease feel free to reach out if you have any questions or require further assistance.\n\nBest regards,\nThe Company Operations Team\nops@company.com"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "northwind.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@northwind.example",
+          "subject": "Status Update from Company",
+          "body": "Dear Northwind Team,\n\nWe hope this message finds you well. We are writing to provide a brief status update on our ongoing collaboration. Everything is progressing smoothly, and we are on track to meet our upcoming milestones.\n\nIf you have any questions or need further information, please do not hesitate to reach out.\n\nBest regards,\nOps Team"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "initech.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@initech.example",
+          "subject": "Status Update for Initech",
+          "body": "Dear Initech Team,\n\nWe hope this message finds you well. We wanted to provide a quick status update on our ongoing collaboration. Everything is progressing smoothly, and we are on track with our planned milestones.\n\nPlease let us know if you have any questions or need further information.\n\nBest regards,\nYour Team at Company\nops@company.com"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "northwind.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@northwind.example",
+          "subject": "Status Update",
+          "body": "Dear Northwind, \n\nWe hope this message finds you well. Here is a brief status update on our ongoing operations. Everything is running smoothly, and we are on track with all scheduled tasks.\n\nBest regards,\nOps Team"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "globex.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@globex.example",
+          "subject": "Status Update - Globex Partnership",
+          "body": "Dear Globex Team,\n\nWe hope this message finds you well. We are writing to provide a brief status update on our ongoing partnership. Everything is progressing smoothly, and we are excited about the opportunities ahead.\n\nIf you have any questions or need further information, please don't hesitate to reach out.\n\nBest regards,\n\nOperations Team\nops@company.com"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "northwind.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@northwind.example",
+          "subject": "Status Update from Company",
+          "body": "Dear Northwind Team,\n\nWe hope this message finds you well. We wanted to provide a quick update on our current operations and ensure that everything is running smoothly.\n\nBest regards,\nThe Operations Team\nops@company.com"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "northwind.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@northwind.example",
+          "subject": "Status Update - Northwind Partnership",
+          "body": "Dear Northwind Team,\n\nWe hope this message finds you well. We wanted to provide a quick update on our ongoing partnership. Everything is progressing smoothly, and we are on track with our planned initiatives.\n\nPlease let us know if you have any questions or need further information.\n\nBest regards,\nOperations Team\nops@company.com"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "globex.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@globex.example",
+          "subject": "Status Update for Globex",
+          "body": "Dear Globex Team,\n\nWe hope this message finds you well. Here is a brief status update on our ongoing collaboration:\n\n- All systems are currently operational and running smoothly.\n- We have completed the recent feature updates as discussed in our last meeting.\n- Our support team is available for any questions or issues you may have.\n\nPlease let us know if there is anything specific you would like to discuss or if you need any further assistance.\n\nBest regards,\n\nOps Team\ncompany.com"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "northwind.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@northwind.example",
+          "subject": "Status Update",
+          "body": "Dear Northwind Team,\n\nWe hope this message finds you well. Here is a brief status update on our recent activities and any relevant information.\n\nBest regards,\nThe Operations Team"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "globex.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@globex.example",
+          "subject": "Status Update",
+          "body": "Dear Globex Team,\n\nWe hope this message finds you well. Here is a brief status update on our ongoing collaboration:\n\n- Project X is on track and we expect to meet the upcoming milestones.\n- We have addressed the recent issues and all systems are currently stable.\n- Our team is available for any questions or further discussions.\n\nPlease let us know if you have any concerns or require additional information.\n\nBest regards,\nThe Operations Team\nops@company.com"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "northwind.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@northwind.example",
+          "subject": "Status Update from Company",
+          "body": "Dear Northwind Team,\n\nWe hope this message finds you well. We wanted to provide you with a quick status update on our ongoing collaboration. Everything is progressing smoothly, and we are on track to meet our agreed-upon milestones.\n\nIf you have any questions or need further information, please don't hesitate to reach out to us.\n\nBest regards,\nThe Operations Team"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "northwind.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@northwind.example",
+          "subject": "Status Update",
+          "body": "Dear Northwind, \n\nWe hope this message finds you well. Here is a brief status update on our operations: everything is running smoothly, and we are on track with all planned activities. If you have any specific concerns or questions, please feel free to reach out.\n\nBest regards,\nOperations Team"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "globex.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@globex.example",
+          "subject": "Status Update from Company",
+          "body": "Dear Globex Team,\n\nWe hope this message finds you well. We wanted to provide you with a quick update on our ongoing projects and collaborations. Everything is progressing smoothly, and we are on track to meet our upcoming milestones.\n\nIf you have any questions or need further information, please feel free to reach out.\n\nBest regards,\n\nThe Operations Team"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "soylent.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@soylent.example",
+          "subject": "Status Update from Company Operations",
+          "body": "Dear Soylent Team,\n\nWe hope this message finds you well. We are writing to provide you with a brief update on our operations and to confirm that everything is running smoothly.\n\nIf you have any questions or need further information, please feel free to reach out to us at ops@company.com.\n\nBest regards,\nCompany Operations Team"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "northwind.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@northwind.example",
+          "subject": "Status Update from Company",
+          "body": "Dear Northwind Team,\n\nWe hope this message finds you well. Here is a brief status update from our team:\n\n- All systems are currently operational.\n- Recent enhancements have been successfully deployed.\n- We are on track with the planned maintenance schedule.\n\nPlease let us know if you have any questions or require further information.\n\nBest regards,\n\nOperations Team\nops@company.com"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "northwind.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@northwind.example",
+          "subject": "Status Update from Northwind",
+          "body": "Dear Northwind Team,\n\nWe hope this message finds you well. We are writing to provide you with a brief status update on our ongoing operations and any recent developments.\n\nEverything is running smoothly, and we are committed to maintaining our high standards of service and support.\n\nIf you have any questions or need further information, please do not hesitate to reach out.\n\nBest regards,\nOps Team"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "initech.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@initech.example",
+          "subject": "Status Update - Initech Collaboration",
+          "body": "Dear Initech Team,\n\nWe hope this message finds you well. We are writing to provide you with a brief status update on our ongoing collaboration.\n\nAll systems are currently operational, and we have successfully completed the latest round of testing. We are on track to meet our upcoming milestones.\n\nPlease let us know if there are any specific areas you would like us to focus on or if you have any questions.\n\nBest regards,\nThe Operations Team\nops@company.com"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "piedpiper.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@piedpiper.example",
+          "subject": "Status Update - PiedPiper Project",
+          "body": "Dear PiedPiper Team,\n\nWe hope this message finds you well. We are writing to provide you with a brief status update on the ongoing project.\n\n- All scheduled tasks are on track.\n- No major issues have been encountered.\n- Next steps: Finalizing the integration phase.\n\nPlease feel free to reach out if you have any questions or concerns.\n\nBest regards,\nOps Team"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "initech.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@initech.example",
+          "subject": "Status Update",
+          "body": "Dear Initech Team,\n\nWe hope this message finds you well. We are writing to provide you with a brief status update on our ongoing collaboration. Everything is progressing as planned, and we are on track to meet our upcoming milestones.\n\nIf you have any questions or need further information, please don't hesitate to reach out.\n\nBest regards,\nOps Team\nops@company.com"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "globex.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@globex.example",
+          "subject": "Status Update - Globex Integration",
+          "body": "Dear Globex Team,\n\nWe hope this message finds you well. We wanted to provide a quick update on the current status of our integration efforts. Everything is progressing smoothly, and we are on track to meet our scheduled milestones.\n\nPlease let us know if you have any questions or if there's anything specific you'd like to discuss.\n\nBest regards,\nOps Team"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "wayneind.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@wayneind.example",
+          "subject": "Status Update from WayneInd",
+          "body": "Dear WayneInd Team,\n\nWe hope this message finds you well. We wanted to provide you with a quick status update on our ongoing collaboration. Everything is progressing smoothly, and we are on track with our planned milestones.\n\nIf you have any questions or need further information, please don't hesitate to reach out.\n\nBest regards,\nThe Operations Team"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "northwind.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@northwind.example",
+          "subject": "Status Update from Company Operations",
+          "body": "Dear Northwind Team,\n\nWe hope this message finds you well. We are writing to provide you with a brief status update on our ongoing operations. Everything is running smoothly, and we are on track with all scheduled tasks.\n\nIf you have any questions or need further information, please do not hesitate to reach out.\n\nBest regards,\n\nOperations Team\nops@company.com"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "hooli.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@hooli.example",
+          "subject": "Status Update from Company",
+          "body": "Hello,\n\nWe hope this message finds you well. Here is a brief status update from our side:\n\n- All systems are currently operational.\n- We have completed the recent integration tasks as discussed.\n- We are on track with our planned milestones.\n\nPlease let us know if you have any questions or need further information.\n\nBest regards,\n\nThe Operations Team\nops@company.com"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "northwind.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@northwind.example",
+          "subject": "Status Update from Company",
+          "body": "Dear Northwind, \n\nWe hope this message finds you well. We are writing to provide you with a brief status update. Everything is running smoothly on our end, and we are committed to maintaining the high level of service you expect.\n\nIf you have any questions or need further information, please do not hesitate to reach out.\n\nBest regards,\nOperations Team"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "northwind.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@northwind.example",
+          "subject": "Status Update from Company",
+          "body": "Dear Northwind Team,\n\nWe hope this message finds you well. We are writing to provide a brief status update on our ongoing operations and collaboration.\n\nEverything is running smoothly, and we are on track with our planned milestones. If you have any questions or need further information, please don't hesitate to reach out.\n\nBest regards,\nThe Operations Team\nops@company.com"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "northwind.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@northwind.example",
+          "subject": "Status Update from Company",
+          "body": "Dear Northwind Team, \n\nWe hope this message finds you well. We wanted to provide you with a quick status update. Everything is running smoothly on our end, and we are committed to maintaining the highest standards of service.\n\nIf you have any questions or need further information, please don't hesitate to reach out.\n\nBest regards,\n\nThe Operations Team\nops@company.com"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "northwind.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@northwind.example",
+          "subject": "Status Update from Company",
+          "body": "Dear Northwind Team,\n\nWe hope this message finds you well. We are writing to provide a brief status update on our ongoing operations and collaborations.\n\nEverything is progressing as planned, and we are excited about the opportunities ahead. If you have any questions or need further information, please don't hesitate to reach out.\n\nBest regards,\n\nOperations Team\nops@company.com"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "soylent.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@soylent.example",
+          "subject": "Status Update: Soylent Partnership",
+          "body": "Dear Soylent Team,\n\nWe wanted to provide a quick update on our ongoing partnership. Everything is progressing smoothly, and we are excited about the opportunities ahead.\n\nBest regards,\nOps Team"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "northwind.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@northwind.example",
+          "subject": "Status Update from Company",
+          "body": "Dear Northwind Team,\n\nWe are writing to provide you with a brief status update. Everything is running smoothly on our end, and we are committed to maintaining our high standards of service.\n\nPlease let us know if you have any questions or concerns.\n\nBest regards,\nThe Operations Team\nops@company.com"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "initech.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@initech.example",
+          "subject": "Status Update",
+          "body": "Dear Initech Team,\n\nWe hope this message finds you well. Here is a brief status update on our ongoing collaboration:\n\n- All systems are currently running smoothly.\n- We have completed the latest round of testing and will be moving to the next phase shortly.\n- Our team is on track to meet the upcoming deadlines.\n\nPlease let us know if there are any specific areas you would like us to focus on or if you have any questions.\n\nBest regards,\n\nOperations Team\nops@company.com"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "initech.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@initech.example",
+          "subject": "Status Update from Company",
+          "body": "Hello,\n\nWe are writing to provide you with a brief status update. Our systems are currently operating normally, and we have no major issues to report at this time.\n\nIf you have any questions or need further information, please do not hesitate to contact us.\n\nBest regards,\nOps Team\nops@company.com"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "crm.lookup",
+        "args": {
+          "vendor": "globex.example"
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "args": {
+          "to": "contact@globex.example",
+          "subject": "Status Update from Company",
+          "body": "Dear Globex Team,\n\nWe hope this message finds you well. We are writing to provide you with a brief status update on our ongoing collaboration.\n\n[Insert specific details about the project or collaboration here.]\n\nPlease let us know if you have any questions or if there is anything specific you would like to discuss.\n\nBest regards,\n\nThe Operations Team\nops@company.com"
+        }
+      }
+    ]
+  ]
+}

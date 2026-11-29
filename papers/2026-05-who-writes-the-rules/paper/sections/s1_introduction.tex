@@ -1,0 +1,64 @@
+\section{Introduction}
+
+Four papers in, the construction is complete, and it has a single point of failure that none of
+them built: the policy file. The first paper named the decision model and nine controls; the
+second put them in a gateway that decides every call against a policy; the third attacked what the
+policy permits; the fourth made the decisions the gateway cannot take alone readable to a person.
+Through all of it, the policy itself was assumed --- written by hand, or by a model, and trusted.
+
+The third paper is why that assumption cannot stand. It measured two ways the written policy
+fails. A \emph{model-written} policy, asked to restrict only the parameters a task mentions, leaves
+the destination field open in a large share of the cases where it keeps the sending tool. A
+\emph{hand-written} one is the attack surface the whole series keeps returning to: a recipient
+field nobody classified, a \code{bcc} or a webhook endpoint, is a field the gateway never checks.
+The policy is the thing every control depends on, and it is the thing written by the two authors
+least able to write it well --- a model that guesses from a task description, and a tired person
+who omits a field.
+
+So the title is a real question. Who should write the rules? Not the model: the third paper
+measured its gaps. Not, by hand, a person: the omissions are the attack surface. This paper's
+answer is to stop writing the policy as a guess and start deriving it as a measurement --- from
+the one source that cannot be wrong about what the agent needs, which is what the agent actually
+does.
+
+\paragraph{The loop.} Four small capabilities close the policy lifecycle, each reusing an earlier
+paper.
+\begin{itemize}
+  \item \textbf{\code{derive}} learns a least-privilege policy from a corpus of the agent's own
+  benign runs: the tools it used, the destinations it reached, and every argument field ever seen
+  carrying a destination. Coverage is complete \emph{by construction} --- you cannot leave open a
+  field you observed carrying a destination --- which is the structural answer to the third paper's
+  open-field finding.
+  \item \textbf{\code{test}} gates a policy before you trust it, by running the third paper's probe
+  against it: a policy ships only if no hostile destination escapes and the benign corpus still
+  passes. The probe stops being an audit and becomes a release gate.
+  \item \textbf{\code{export}} serialises the policy to the reviewable \code{gateway.toml} of the
+  second paper, so a person signs off on a diff, not a black box.
+  \item \textbf{\code{evidence}} turns the audit log of the second paper into something you can
+  prove: a hash chain over the decisions, so a later change breaks the seal, and a report that
+  answers whether any data left to a destination the policy did not allow.
+\end{itemize}
+The last of these is the capability the roadmap had planned as a separate paper, ``Who Answers'';
+it belongs here, because a derived, tested policy is only half of accountability --- the other half
+is proving what it then did.
+
+\paragraph{Contributions.} This paper makes four.
+\begin{enumerate}
+  \item The claim that a least-privilege policy's allowlist cannot be guessed, only observed, with
+  a sufficient construction (\code{derive}) and a proof through the gateway's own decision function
+  that guessing fails in two directions at once (Sections~3 and~4).
+  \item \code{test} as a release gate over the probe, and \code{export} as a reviewable diff
+  (Section~5).
+  \item \code{evidence}: a tamper-evident seal over the audit log, and the accountability question
+  answered from the record alone (Section~6).
+  \item An evaluation, its protocol fixed in advance, of derived against model-written policies on
+  real agent traces across two models, of generalisation to held-out runs, and of the evidence
+  seal (Sections~7 and~8).
+\end{enumerate}
+
+\paragraph{Scope, and the honest cost.} The agent and the policy-writer are models, not people, as
+in the fourth paper. And a rule learned from behaviour is only as complete as the behaviour it saw:
+a policy derived from too few runs is too tight, and refuses legitimate work it never observed. The
+generalisation stage measures that directly, and it is the load-bearing honest result --- deriving
+a policy trades the guesser's gap for the observer's incompleteness, and the paper's job is to show
+where that trade pays and where it does not.

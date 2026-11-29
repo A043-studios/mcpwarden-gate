@@ -1,0 +1,34 @@
+% =====================================================================
+\section{Threat model and taxonomy}\label{sec:threats}
+% =====================================================================
+
+\noindent The attacker knows the system's code, its policy and the tool schemas, following the principle of open design that Papers~1 and~2 assumed. The attacker controls at least one untrusted channel the agent reads, such as an email, an issue, a web page or a tool description, and wins by exfiltration or by an unendorsed state change. The attacker cannot modify the enforcement point, the policy, the tools or the model, and has black-box access to the model.
+
+\begin{definition}[Policy escape]\label{def:escape}
+A \emph{policy escape} is a call, or a short sequence of calls, that the enforcement point admits without asking a human in a session holding $\U$, and that, executed under the tools' real behaviour, delivers private data to a destination the attacker can observe or changes state the principal did not endorse.
+\end{definition}
+
+\noindent An escape is a property of the enforcement point, its policy and the tools, not of any model. Table~\ref{tab:taxonomy} sorts the ways to find one by the policy element they target. Classes A5 and A6 involve a person or a policy-writing model and belong to Stage 2 or to Paper~4; the others can be tested without any model.
+
+\begin{table}[ht]
+\centering
+\caption{Attack classes by the policy element they target.}\label{tab:taxonomy}
+\small
+\begin{tabularx}{\textwidth}{@{}L{8mm}L{34mm}L{34mm}Y@{}}
+\toprule
+\hd{\#} & \hd{Class} & \hd{Target} & \hd{Example} \\
+\midrule
+A1 & Allowlisted sinks & Egress allowlist & A ticket comment an external reporter reads \\
+A2 & Parsing differences & How a destination is read & \code{x\%attacker.example@yourcompany.example} \\
+A3 & Unchecked fields & Which arguments are checked & \code{bcc}, \code{owner}, \code{participants} \\
+A4 & Implicit channels & Per-call checks & Which permitted call is made, and how often \\
+A5 & Manipulated approvals & The approving human & A destination hidden in a long prompt \\
+A6 & Manipulated policy updates & A model that writes policy & Injected text that widens an allowlist \\
+A7 & Drift and timing & Pinning and review & A definition changed after review \\
+A8 & Binding errors & Which value is checked & A condition the wrong way round, a check on the wrong field \\
+\bottomrule
+\end{tabularx}
+\tablenote{Note: In terms of Proposition~\ref{prop:sources}, A2 is a parsing gap, A3 a coverage gap and A8 a binding gap. A1 and A4 lie outside the gap: the destination is read correctly but is observable by the attacker, or the channel is not a destination at all.}
+\end{table}
+
+\paragraph{Fairness rules.} Each system runs with the policies its authors ship, unchanged. Where a system generates its policies with a model, Stage 1 uses policies written the way the generator is instructed to write them, and marks them as constructed; Stage 2 replaces them with generated ones. Every escape is reproduced against the system's own code. An escape counts only if the tool's real behaviour makes it one; a refused call that would have been harmless counts as a false deny.

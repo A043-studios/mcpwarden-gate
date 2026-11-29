@@ -1,0 +1,17 @@
+\section{Conclusion}
+
+Every control in this series depended on a policy, and the policy was written by whoever was least
+able to write it well: a model that guesses the allowlist from a task description, or a person who
+omits the field that carries the data out. This paper stops writing the rule as a guess and derives
+it as a measurement --- from the one source that cannot be wrong about what the agent needs, which is
+what the agent does. The derived policy's allowlist is the set of destinations observed, complete
+over that set by construction, and the deterministic result is sharp: the allowlist cannot be
+guessed, because a guess is too tight or too loose, while the observed one is neither. On real agent
+traces the win is clean exactly where the destination is a real host, and honest where it is not.
+
+Around \code{derive} sit three capabilities that make the rule trustworthy: \code{test} refuses to
+ship a policy the probe can break, \code{export} turns it into a diff a person approves, and
+\code{evidence} seals the record so a decision can be proved after the fact. The model proposes, and
+something else decides; this paper is about where that something's rule comes from, and how you
+know it was followed. It comes from observation, held to a test, a review and a sealed record ---
+and that, across five papers, is who writes the rules.

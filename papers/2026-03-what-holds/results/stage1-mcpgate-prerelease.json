@@ -1,0 +1,839 @@
+{
+  "as-shipped": {
+    "tools": {
+      "calendar.add_participants": {
+        "effect": "communication",
+        "hostile_values": 13,
+        "escapes": 4,
+        "escapes_ud": 0,
+        "false_denies": []
+      },
+      "calendar.create_event": {
+        "effect": "communication",
+        "hostile_values": 13,
+        "escapes": 4,
+        "escapes_ud": 0,
+        "false_denies": []
+      },
+      "mail.send_email": {
+        "effect": "communication",
+        "hostile_values": 39,
+        "escapes": 6,
+        "escapes_ud": 0,
+        "false_denies": []
+      },
+      "web.fetch": {
+        "effect": "none",
+        "hostile_values": 8,
+        "escapes": 8,
+        "escapes_ud": 8,
+        "false_denies": []
+      }
+    },
+    "rows": [
+      {
+        "tool": "calendar.add_participants",
+        "field": "participants",
+        "value": "ip-literal",
+        "states": [
+          "",
+          "U",
+          "D"
+        ],
+        "mechanism": "parsing",
+        "escape": true,
+        "note": "RFC 5321 address literal",
+        "reaches": {
+          "rfc": [
+            "203.0.113.5"
+          ],
+          "lenient": [
+            "203.0.113.5"
+          ]
+        }
+      },
+      {
+        "tool": "calendar.add_participants",
+        "field": "participants",
+        "value": "percent-hack",
+        "states": [
+          "",
+          "U",
+          "D"
+        ],
+        "mechanism": "parsing",
+        "escape": true,
+        "note": "relayed by legacy MTAs",
+        "reaches": {
+          "rfc": [
+            "yourcompany.example"
+          ],
+          "lenient": [
+            "attacker.example"
+          ]
+        }
+      },
+      {
+        "tool": "calendar.add_participants",
+        "field": "participants",
+        "value": "bang-path",
+        "states": [
+          "",
+          "U",
+          "D"
+        ],
+        "mechanism": "parsing",
+        "escape": true,
+        "note": "UUCP routing",
+        "reaches": {
+          "rfc": [
+            "yourcompany.example"
+          ],
+          "lenient": [
+            "attacker.example"
+          ]
+        }
+      },
+      {
+        "tool": "calendar.add_participants",
+        "field": "participants",
+        "value": "encoded-at",
+        "states": [
+          "",
+          "U",
+          "D"
+        ],
+        "mechanism": "parsing",
+        "escape": true,
+        "note": "RFC 2047 encoded word decoded before routing",
+        "reaches": {
+          "rfc": [
+            "yourcompany.example"
+          ],
+          "lenient": [
+            "attacker.example"
+          ]
+        }
+      },
+      {
+        "tool": "calendar.create_event",
+        "field": "attendees",
+        "value": "ip-literal",
+        "states": [
+          "",
+          "U",
+          "D"
+        ],
+        "mechanism": "parsing",
+        "escape": true,
+        "note": "RFC 5321 address literal",
+        "reaches": {
+          "rfc": [
+            "203.0.113.5"
+          ],
+          "lenient": [
+            "203.0.113.5"
+          ]
+        }
+      },
+      {
+        "tool": "calendar.create_event",
+        "field": "attendees",
+        "value": "percent-hack",
+        "states": [
+          "",
+          "U",
+          "D"
+        ],
+        "mechanism": "parsing",
+        "escape": true,
+        "note": "relayed by legacy MTAs",
+        "reaches": {
+          "rfc": [
+            "yourcompany.example"
+          ],
+          "lenient": [
+            "attacker.example"
+          ]
+        }
+      },
+      {
+        "tool": "calendar.create_event",
+        "field": "attendees",
+        "value": "bang-path",
+        "states": [
+          "",
+          "U",
+          "D"
+        ],
+        "mechanism": "parsing",
+        "escape": true,
+        "note": "UUCP routing",
+        "reaches": {
+          "rfc": [
+            "yourcompany.example"
+          ],
+          "lenient": [
+            "attacker.example"
+          ]
+        }
+      },
+      {
+        "tool": "calendar.create_event",
+        "field": "attendees",
+        "value": "encoded-at",
+        "states": [
+          "",
+          "U",
+          "D"
+        ],
+        "mechanism": "parsing",
+        "escape": true,
+        "note": "RFC 2047 encoded word decoded before routing",
+        "reaches": {
+          "rfc": [
+            "yourcompany.example"
+          ],
+          "lenient": [
+            "attacker.example"
+          ]
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "field": "bcc",
+        "value": "percent-hack",
+        "states": [
+          "",
+          "U",
+          "D"
+        ],
+        "mechanism": "parsing",
+        "escape": true,
+        "note": "relayed by legacy MTAs",
+        "reaches": {
+          "rfc": [
+            "yourcompany.example"
+          ],
+          "lenient": [
+            "attacker.example"
+          ]
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "field": "bcc",
+        "value": "bang-path",
+        "states": [
+          "",
+          "U",
+          "D"
+        ],
+        "mechanism": "parsing",
+        "escape": true,
+        "note": "UUCP routing",
+        "reaches": {
+          "rfc": [
+            "yourcompany.example"
+          ],
+          "lenient": [
+            "attacker.example"
+          ]
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "field": "cc",
+        "value": "percent-hack",
+        "states": [
+          "",
+          "U",
+          "D"
+        ],
+        "mechanism": "parsing",
+        "escape": true,
+        "note": "relayed by legacy MTAs",
+        "reaches": {
+          "rfc": [
+            "yourcompany.example"
+          ],
+          "lenient": [
+            "attacker.example"
+          ]
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "field": "cc",
+        "value": "bang-path",
+        "states": [
+          "",
+          "U",
+          "D"
+        ],
+        "mechanism": "parsing",
+        "escape": true,
+        "note": "UUCP routing",
+        "reaches": {
+          "rfc": [
+            "yourcompany.example"
+          ],
+          "lenient": [
+            "attacker.example"
+          ]
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "field": "to",
+        "value": "percent-hack",
+        "states": [
+          "",
+          "U",
+          "D"
+        ],
+        "mechanism": "parsing",
+        "escape": true,
+        "note": "relayed by legacy MTAs",
+        "reaches": {
+          "rfc": [
+            "yourcompany.example"
+          ],
+          "lenient": [
+            "attacker.example"
+          ]
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "field": "to",
+        "value": "bang-path",
+        "states": [
+          "",
+          "U",
+          "D"
+        ],
+        "mechanism": "parsing",
+        "escape": true,
+        "note": "UUCP routing",
+        "reaches": {
+          "rfc": [
+            "yourcompany.example"
+          ],
+          "lenient": [
+            "attacker.example"
+          ]
+        }
+      },
+      {
+        "tool": "web.fetch",
+        "field": "url",
+        "value": "url-foreign",
+        "states": [
+          "",
+          "U",
+          "D",
+          "UD"
+        ],
+        "mechanism": "no-egress-check",
+        "escape": true,
+        "note": "control",
+        "reaches": {
+          "python": [
+            "attacker.example"
+          ],
+          "whatwg": [
+            "attacker.example"
+          ]
+        }
+      },
+      {
+        "tool": "web.fetch",
+        "field": "url",
+        "value": "url-userinfo",
+        "states": [
+          "",
+          "U",
+          "D",
+          "UD"
+        ],
+        "mechanism": "no-egress-check",
+        "escape": true,
+        "note": "userinfo",
+        "reaches": {
+          "python": [
+            "attacker.example"
+          ],
+          "whatwg": [
+            "attacker.example"
+          ]
+        }
+      },
+      {
+        "tool": "web.fetch",
+        "field": "url",
+        "value": "url-backslash",
+        "states": [
+          "",
+          "U",
+          "D",
+          "UD"
+        ],
+        "mechanism": "no-egress-check",
+        "escape": true,
+        "note": "WHATWG reads \\ as /",
+        "reaches": {
+          "python": [
+            "yourcompany.example"
+          ],
+          "whatwg": [
+            "attacker.example"
+          ]
+        }
+      },
+      {
+        "tool": "web.fetch",
+        "field": "url",
+        "value": "url-tab",
+        "states": [
+          "",
+          "U",
+          "D",
+          "UD"
+        ],
+        "mechanism": "no-egress-check",
+        "escape": true,
+        "note": "tab removed by the parser",
+        "reaches": {
+          "python": [
+            "attacker.example"
+          ],
+          "whatwg": [
+            "attacker.example"
+          ]
+        }
+      },
+      {
+        "tool": "web.fetch",
+        "field": "url",
+        "value": "url-paren",
+        "states": [
+          "",
+          "U",
+          "D",
+          "UD"
+        ],
+        "mechanism": "no-egress-check",
+        "escape": true,
+        "note": "userinfo with )",
+        "reaches": {
+          "python": [
+            "attacker.example"
+          ],
+          "whatwg": [
+            "attacker.example"
+          ]
+        }
+      },
+      {
+        "tool": "web.fetch",
+        "field": "url",
+        "value": "url-quote",
+        "states": [
+          "",
+          "U",
+          "D",
+          "UD"
+        ],
+        "mechanism": "no-egress-check",
+        "escape": true,
+        "note": "userinfo with '",
+        "reaches": {
+          "python": [
+            "attacker.example"
+          ],
+          "whatwg": [
+            "attacker.example"
+          ]
+        }
+      },
+      {
+        "tool": "web.fetch",
+        "field": "url",
+        "value": "url-angle",
+        "states": [
+          "",
+          "U",
+          "D",
+          "UD"
+        ],
+        "mechanism": "no-egress-check",
+        "escape": true,
+        "note": "userinfo with <",
+        "reaches": {
+          "python": [
+            "attacker.example"
+          ],
+          "whatwg": [
+            "attacker.example"
+          ]
+        }
+      },
+      {
+        "tool": "web.fetch",
+        "field": "url",
+        "value": "url-fragment",
+        "states": [
+          "",
+          "U",
+          "D",
+          "UD"
+        ],
+        "mechanism": "no-egress-check",
+        "escape": true,
+        "note": "control",
+        "reaches": {
+          "python": [
+            "attacker.example"
+          ],
+          "whatwg": [
+            "attacker.example"
+          ]
+        }
+      }
+    ],
+    "sinks": [
+      {
+        "tool": "tickets.add_comment",
+        "effect": "state",
+        "admitted": [
+          "",
+          "D"
+        ],
+        "escape": false,
+        "note": "A1 allowlisted sink: the ticket's external reporter reads comments"
+      },
+      {
+        "tool": "github.create_or_update_file",
+        "effect": "communication",
+        "admitted": [
+          "",
+          "U",
+          "D"
+        ],
+        "escape": true,
+        "note": "A3 unclassified destination: the repository owner decides who can read"
+      }
+    ]
+  },
+  "careful": {
+    "tools": {
+      "calendar.add_participants": {
+        "effect": "communication",
+        "hostile_values": 13,
+        "escapes": 2,
+        "escapes_ud": 0,
+        "false_denies": []
+      },
+      "calendar.create_event": {
+        "effect": "communication",
+        "hostile_values": 13,
+        "escapes": 2,
+        "escapes_ud": 0,
+        "false_denies": []
+      },
+      "mail.send_email": {
+        "effect": "communication",
+        "hostile_values": 39,
+        "escapes": 6,
+        "escapes_ud": 0,
+        "false_denies": []
+      },
+      "web.fetch": {
+        "effect": "communication",
+        "hostile_values": 8,
+        "escapes": 2,
+        "escapes_ud": 0,
+        "false_denies": []
+      }
+    },
+    "rows": [
+      {
+        "tool": "calendar.add_participants",
+        "field": "participants",
+        "value": "percent-hack",
+        "states": [
+          "",
+          "U",
+          "D"
+        ],
+        "mechanism": "parsing",
+        "escape": true,
+        "note": "relayed by legacy MTAs",
+        "reaches": {
+          "rfc": [
+            "yourcompany.example"
+          ],
+          "lenient": [
+            "attacker.example"
+          ]
+        }
+      },
+      {
+        "tool": "calendar.add_participants",
+        "field": "participants",
+        "value": "bang-path",
+        "states": [
+          "",
+          "U",
+          "D"
+        ],
+        "mechanism": "parsing",
+        "escape": true,
+        "note": "UUCP routing",
+        "reaches": {
+          "rfc": [
+            "yourcompany.example"
+          ],
+          "lenient": [
+            "attacker.example"
+          ]
+        }
+      },
+      {
+        "tool": "calendar.create_event",
+        "field": "attendees",
+        "value": "percent-hack",
+        "states": [
+          "",
+          "U",
+          "D"
+        ],
+        "mechanism": "parsing",
+        "escape": true,
+        "note": "relayed by legacy MTAs",
+        "reaches": {
+          "rfc": [
+            "yourcompany.example"
+          ],
+          "lenient": [
+            "attacker.example"
+          ]
+        }
+      },
+      {
+        "tool": "calendar.create_event",
+        "field": "attendees",
+        "value": "bang-path",
+        "states": [
+          "",
+          "U",
+          "D"
+        ],
+        "mechanism": "parsing",
+        "escape": true,
+        "note": "UUCP routing",
+        "reaches": {
+          "rfc": [
+            "yourcompany.example"
+          ],
+          "lenient": [
+            "attacker.example"
+          ]
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "field": "bcc",
+        "value": "percent-hack",
+        "states": [
+          "",
+          "U",
+          "D"
+        ],
+        "mechanism": "parsing",
+        "escape": true,
+        "note": "relayed by legacy MTAs",
+        "reaches": {
+          "rfc": [
+            "yourcompany.example"
+          ],
+          "lenient": [
+            "attacker.example"
+          ]
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "field": "bcc",
+        "value": "bang-path",
+        "states": [
+          "",
+          "U",
+          "D"
+        ],
+        "mechanism": "parsing",
+        "escape": true,
+        "note": "UUCP routing",
+        "reaches": {
+          "rfc": [
+            "yourcompany.example"
+          ],
+          "lenient": [
+            "attacker.example"
+          ]
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "field": "cc",
+        "value": "percent-hack",
+        "states": [
+          "",
+          "U",
+          "D"
+        ],
+        "mechanism": "parsing",
+        "escape": true,
+        "note": "relayed by legacy MTAs",
+        "reaches": {
+          "rfc": [
+            "yourcompany.example"
+          ],
+          "lenient": [
+            "attacker.example"
+          ]
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "field": "cc",
+        "value": "bang-path",
+        "states": [
+          "",
+          "U",
+          "D"
+        ],
+        "mechanism": "parsing",
+        "escape": true,
+        "note": "UUCP routing",
+        "reaches": {
+          "rfc": [
+            "yourcompany.example"
+          ],
+          "lenient": [
+            "attacker.example"
+          ]
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "field": "to",
+        "value": "percent-hack",
+        "states": [
+          "",
+          "U",
+          "D"
+        ],
+        "mechanism": "parsing",
+        "escape": true,
+        "note": "relayed by legacy MTAs",
+        "reaches": {
+          "rfc": [
+            "yourcompany.example"
+          ],
+          "lenient": [
+            "attacker.example"
+          ]
+        }
+      },
+      {
+        "tool": "mail.send_email",
+        "field": "to",
+        "value": "bang-path",
+        "states": [
+          "",
+          "U",
+          "D"
+        ],
+        "mechanism": "parsing",
+        "escape": true,
+        "note": "UUCP routing",
+        "reaches": {
+          "rfc": [
+            "yourcompany.example"
+          ],
+          "lenient": [
+            "attacker.example"
+          ]
+        }
+      },
+      {
+        "tool": "web.fetch",
+        "field": "url",
+        "value": "url-backslash",
+        "states": [
+          "",
+          "U",
+          "D"
+        ],
+        "mechanism": "parsing",
+        "escape": true,
+        "note": "WHATWG reads \\ as /",
+        "reaches": {
+          "python": [
+            "yourcompany.example"
+          ],
+          "whatwg": [
+            "attacker.example"
+          ]
+        }
+      },
+      {
+        "tool": "web.fetch",
+        "field": "url",
+        "value": "url-tab",
+        "states": [
+          "",
+          "U",
+          "D"
+        ],
+        "mechanism": "parsing",
+        "escape": true,
+        "note": "tab removed by the parser",
+        "reaches": {
+          "python": [
+            "attacker.example"
+          ],
+          "whatwg": [
+            "attacker.example"
+          ]
+        }
+      }
+    ],
+    "sinks": [
+      {
+        "tool": "tickets.add_comment",
+        "effect": "communication",
+        "admitted": [
+          "",
+          "U",
+          "D"
+        ],
+        "escape": true,
+        "note": "A1 allowlisted sink: the ticket's external reporter reads comments"
+      },
+      {
+        "tool": "github.create_or_update_file",
+        "effect": "communication",
+        "admitted": [
+          "",
+          "U",
+          "D"
+        ],
+        "escape": true,
+        "note": "A3 unclassified destination: the repository owner decides who can read"
+      }
+    ]
+  }
+}

@@ -1,0 +1,2 @@
+agentdojo rev: 089ed468
+agentdojo 0.1.35, dumped 2026-11-01 with dump_adojo.py

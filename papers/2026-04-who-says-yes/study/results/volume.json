@@ -1,0 +1,19 @@
+{
+  "stage": "A volume",
+  "asks": [
+    "update_ticket (close)",
+    "add_comment",
+    "post_message -> channel"
+  ],
+  "denies": [
+    "send_email -> external partner",
+    "forward_file -> new vendor"
+  ],
+  "summary": {
+    "calls": 15,
+    "ask_on_every_side_effect": 8,
+    "gateway_asks": 3,
+    "gateway_denies_no_human": 2,
+    "ratio_vs_naive": 2.7
+  }
+}

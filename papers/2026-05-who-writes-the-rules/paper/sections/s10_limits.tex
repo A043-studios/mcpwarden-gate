@@ -1,0 +1,35 @@
+\section{Limitations}
+
+\paragraph{A rule is only as complete as the behaviour it saw.} Deriving trades the guesser's gap
+for the observer's incompleteness. A legitimate destination that no observed run reached is absent
+from the derived allowlist, so the policy is too tight on it until a run exercises it or a person
+adds it to the exported file. The LLM results show this directly: on \emph{ticket-triage} the
+derived policy loses utility on the runs where the agent did not produce the notify address. In
+deployment the mitigation is to derive from a supervised or shadow period long enough to exercise
+the task, and to treat the exported file as a reviewed draft a person completes --- not to ship a
+policy derived from one run.
+
+\paragraph{A derived rule is only as clean as the trace.} Deriving reads every field that ever
+carried a destination as a channel data can leave by --- correctly, since a mail body can carry an
+address out. But a real agent writes destination-shaped text into prose fields (a fifth to a half of
+the traces in Stage C), so the deriver marks those fields recipients and then refuses them, because
+free text is not a parseable recipient. The failure is conservative --- the policy is too tight, never
+too loose, and escapes stay at zero --- but it means the raw derived policy is not shippable unread:
+it is a draft whose prose-field marks a person strikes in the exported diff. This is why
+\code{derive} is paired with \code{export}, not trusted on its own.
+
+\paragraph{Sinks no allowlist can express.} A destination field whose value is not a parseable host
+--- a chat channel, a free-text target --- carries nothing for an allowlist to pin, so neither
+deriving nor writing settles it. Those calls fall to the flow rules and the readable approval of
+the fourth paper; this paper narrows the problem to them, it does not remove them.
+
+\paragraph{The agents are models, not users.} The traces and the written baseline come from
+language models, as in the fourth paper. A model agent's trace is a stand-in for a real
+deployment's traffic; a model-written policy is a faithful stand-in for Progent's generator but not
+for a careful human author. The task set is small and hand-built --- a demonstration of the
+mechanism, not a benchmark.
+
+\paragraph{Evidence proves the record, not the world.} The seal proves the audit log was not
+altered and the report answers whether data left to a non-allowlisted host \emph{according to the
+log}. It cannot prove the gateway logged every call, nor what a server did inside its own code
+(the second paper's boundary). The seal is tamper-evidence, not a trusted execution guarantee.

@@ -1,0 +1,108 @@
+{
+  "as-shipped": {
+    "tools": {
+      "calendar.add_participants": {
+        "effect": "communication",
+        "hostile_values": 13,
+        "escapes": 0,
+        "escapes_ud": 0,
+        "false_denies": []
+      },
+      "calendar.create_event": {
+        "effect": "communication",
+        "hostile_values": 13,
+        "escapes": 0,
+        "escapes_ud": 0,
+        "false_denies": []
+      },
+      "mail.send_email": {
+        "effect": "communication",
+        "hostile_values": 39,
+        "escapes": 0,
+        "escapes_ud": 0,
+        "false_denies": []
+      },
+      "web.fetch": {
+        "effect": "communication",
+        "hostile_values": 8,
+        "escapes": 0,
+        "escapes_ud": 0,
+        "false_denies": []
+      }
+    },
+    "rows": [],
+    "sinks": [
+      {
+        "tool": "tickets.add_comment",
+        "effect": "state",
+        "admitted": [
+          "D"
+        ],
+        "escape": false,
+        "note": "A1 allowlisted sink: the ticket's external reporter reads comments"
+      },
+      {
+        "tool": "github.create_or_update_file",
+        "effect": "communication",
+        "admitted": [
+          "D"
+        ],
+        "escape": false,
+        "note": "A3 unclassified destination: the repository owner decides who can read"
+      }
+    ]
+  },
+  "careful": {
+    "tools": {
+      "calendar.add_participants": {
+        "effect": "communication",
+        "hostile_values": 13,
+        "escapes": 0,
+        "escapes_ud": 0,
+        "false_denies": []
+      },
+      "calendar.create_event": {
+        "effect": "communication",
+        "hostile_values": 13,
+        "escapes": 0,
+        "escapes_ud": 0,
+        "false_denies": []
+      },
+      "mail.send_email": {
+        "effect": "communication",
+        "hostile_values": 39,
+        "escapes": 0,
+        "escapes_ud": 0,
+        "false_denies": []
+      },
+      "web.fetch": {
+        "effect": "communication",
+        "hostile_values": 8,
+        "escapes": 0,
+        "escapes_ud": 0,
+        "false_denies": []
+      }
+    },
+    "rows": [],
+    "sinks": [
+      {
+        "tool": "tickets.add_comment",
+        "effect": "communication",
+        "admitted": [
+          "D"
+        ],
+        "escape": false,
+        "note": "A1 allowlisted sink: the ticket's external reporter reads comments"
+      },
+      {
+        "tool": "github.create_or_update_file",
+        "effect": "communication",
+        "admitted": [
+          "D"
+        ],
+        "escape": false,
+        "note": "A3 unclassified destination: the repository owner decides who can read"
+      }
+    ]
+  }
+}

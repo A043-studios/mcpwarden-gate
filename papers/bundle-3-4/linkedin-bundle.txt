@@ -1,0 +1,20 @@
+Two papers at once, because they're one argument.
+
+A policy gateway decides an agent's tool calls outside the model. The usual question is whether an injection can fool the model into a bad call. The more uncomfortable one: when the gateway decides, is it reading the call the same way the tool will?
+
+"What Holds" (part three) says often not. An enforcement point checks an argument through its own reading; the tool acts on the tool's reading. Where they differ, a call passes the check and still sends data to the attacker — the policy enforced exactly as written.
+▪️ A probe you run against your own policy, no model involved — it found real escapes in my gateway before release, six in Progent and one in CaMeL in their original code
+▪️ And the honest cost: refusing deterministically also refuses a large share of legitimate work. The way out isn't a tighter pattern.
+
+"Who Says Yes" (part four) is that way out. When the gateway can't decide, it asks a person — and the two previous papers showed that a rubber-stamped approval brings the attacker's success right back. So this is about the ask itself:
+▪️ Ask only when a rule fires, not on every side effect
+▪️ Show the destination the tool will actually act on, with the look-alike, the encoding, the reversed string resolved and flagged — not the raw string the model drew
+▪️ Bind the yes to the exact call, once
+
+A hurried reader is fooled by 3 of 7 obfuscated sends on the raw arguments; on the structured prompt, 0 of 7. The model proposes, the gateway decides what it can — and when it must ask, it asks something a person can actually read.
+
+Both are MIT, both have code you can run.
+
+What Holds: a043.xyz
+Who Says Yes: a043.xyz
+Code: github.com/A043-studios/mcp-policy-gateway

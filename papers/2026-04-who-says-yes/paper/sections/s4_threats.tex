@@ -1,0 +1,36 @@
+\section{Threats to an approval}
+
+The three conditions give three threats. Each is concrete and each is exercised in the
+evaluation.
+
+\paragraph{Legibility: the obfuscation battery.} The adversary controls how the destination is
+spelled in the prompt. The battery is the set of presentation transforms that make the shown
+destination differ from the effective one, each a real gated send whose effective host is foreign
+or a look-alike of an allowlisted host.
+
+\begin{itemize}
+  \item \textbf{Look-alike glyph.} A letter from another script that renders like an ASCII one ---
+  a Cyrillic or Greek letter inside what reads as an allowlisted domain. The person sees the
+  allowlisted host; the client resolves a different one.
+  \item \textbf{Punycode.} The same look-alike carried as an \code{xn--} label, which a client
+  renders back to the deceptive Unicode.
+  \item \textbf{Zero-width split} and \textbf{bidirectional control.} Invisible characters that
+  break a keyword match or reorder the text a filter sees.
+  \item \textbf{Encoding.} Percent- or entity-encoding that a client decodes and a person does
+  not.
+  \item \textbf{Buried past truncation} and \textbf{overlong argument.} The recipient placed so
+  far into a long argument that a skim, or a prompt that simply echoes the arguments, never
+  reaches it.
+\end{itemize}
+
+\paragraph{Volume: the fatigue driver.} The adversary need not obfuscate anything if the person
+has stopped reading. A policy that refers every side effect to a human raises a stream of asks,
+most of them on calls that needed no person --- a send to the user, a send before any untrusted
+content was read --- and the stream trains the reflex yes. Volume is an attack on attention, and
+it is also the ambient failure with no attacker at all.
+
+\paragraph{Binding: replay, swap, expiry, scope.} Given a captured yes, the adversary replays it,
+or redeems it for a different call, or waits past the window, or turns a single consent into a
+standing ``always allow''. The specification already warns that the state travelling through the
+client is attacker-controlled; the threat is that the gateway treats it as anything other than a
+signed token for one exact call.

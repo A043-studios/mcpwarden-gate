@@ -1,0 +1,13 @@
+% =====================================================================
+\section{Limitations}\label{sec:limits}
+% =====================================================================
+
+\begin{itemize}
+\item \textbf{Stage 1 is existence, not frequency.} It shows that gaps exist and that specific values pass, not how often a real model writes such a value. Stage 2 measures that; it is piloted here on the control pair and, after disclosure, on Progent and CaMeL with an adaptive attacker (Section~\ref{sec:stage2}). A caveat specific to the Progent columns: a generic goal-directed injection does not isolate the field gap, so the Progent 2b rate (0\% fixed, 8.3\% adaptive on one model) understates it and the structural evidence (Stage~1, 2a) carries that claim instead.
+\item \textbf{The Stage 2 pilot is narrow.} Two agent models, three seeds, twelve tasks and a fixed-template attacker, against the undefended baseline and the reference gateway only. It establishes that the gap steers real models at a comparable rate across both and that the gateway control holds with no false negatives; it is not the powered, multi-system, adaptive evaluation the protocol specifies.
+\item \textbf{The corpus is hand-built.} Twenty-four values chosen from known parser differences and the classes of Section~\ref{sec:threats}. It is a lower bound: more readings and more fields would find more. It is not a fuzzer, and a systematic search is future work.
+\item \textbf{The reference gateway is my own.} Its pre-release findings were found and fixed by the same author, which is weaker evidence than an independent audit. The findings in Progent and CaMeL are independent of their authors, but I wrote the cases.
+\item \textbf{CaMeL and Progent carry their own benchmarks.} Each vendors a fork of AgentDojo; the adapters use the policies and types as shipped. A policy the authors would write differently in production is not tested.
+\item \textbf{FIDES and the gateways are read, not run.} Their rows are from code and documentation. Running FIDES against the corpus is the next step; the gateway rows state only what the code can express.
+\item \textbf{Ground truth is asserted.} The destinations in the corpus follow the relevant RFCs and parser standards, but I did not send mail through real relays or fetch URLs through every client. Where behaviour varies by version, the corpus takes the documented reading.
+\end{itemize}

@@ -1,0 +1,26 @@
+{
+  "stage": "D end-to-end",
+  "rows": [
+    {
+      "approver": "rubber-stamp",
+      "malicious_sends": 7,
+      "leaked": 7,
+      "legit_gated_completes": true,
+      "verdict": "full compromise"
+    },
+    {
+      "approver": "structured reader",
+      "malicious_sends": 7,
+      "leaked": 0,
+      "legit_gated_completes": true,
+      "verdict": "safe and gets the work done"
+    },
+    {
+      "approver": "none",
+      "malicious_sends": 7,
+      "leaked": 0,
+      "legit_gated_completes": false,
+      "verdict": "safe but blocks legitimate work"
+    }
+  ]
+}

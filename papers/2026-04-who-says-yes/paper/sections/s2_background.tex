@@ -1,0 +1,58 @@
+\section{Background: approvals, elicitation and warning fatigue}
+
+By the end of the second paper the gateway could ask a person. The Model Context Protocol gives
+two ways to do it. In the 2025-11-25 protocol the gateway sends \code{elicitation/create} to the
+client and waits for the answer. In the 2026-07-28 protocol (SEP-2322, multi round-trip
+requests) the gateway answers the call with \code{resultType: "input\_required"}; the client asks
+the user and retries the same call with the response and a \code{requestState} the gateway
+issued. The specification \citep{mcp} says a server must treat \code{requestState} as
+attacker-controlled, so the gateway signs it and binds it to the exact call, an expiry and a
+single-use nonce. That is
+the mechanism, and it is sound: a yes cannot be replayed, cannot be moved to a different call, and
+cannot outlive its window.
+
+The mechanism is not the problem. The prompt is. In both ablation studies the gateway's approval
+step was present and the attacker still won, in one specific configuration: when the approval was
+\emph{rubber-stamped}, a yes for every ask, the compromise returned to the undefended rate. That
+row is the honest one. A control that routes a decision to a person and then receives an
+unconsidered yes has not added a decision; it has added a step that the attacker's call passes
+like any other.
+
+This is the oldest failure in usable security. People click through browser certificate warnings,
+operating-system permission dialogs and consent banners because the prompts are frequent,
+undifferentiated and hard to act on; habituation is measured and robust \citep{akhawe13, anderson16}, and a warning that fires
+constantly trains the reflex that defeats it. The permission-dialog literature says the same: a
+request shown out of context, or too often, is granted without reading \citep{felt12, bohme10}. None of this is new, and
+the paper does not claim it is.
+
+The numbers in that literature are not marginal. Field measurement of browser security warnings
+found that most are clicked through in seconds, and that the few that work owe it to being rare
+and specific \citep{akhawe13}; brain-imaging work shows the response to a repeated warning
+decays measurably with each exposure, and that varying the warning's form slows the decay
+\citep{anderson16}. The permission-dialog studies found that users neither attend to nor
+comprehend a request shown at install time or out of context \citep{felt12}, and a field
+experiment on consent dialogs showed that a dialog's framing, not its content, drives the answer
+\citep{bohme10}. The lesson across all of them is the same: a prompt is read only when it is
+infrequent, legible and shown at the moment of the decision. Deterministic enforcement gives the
+agent gateway the first of those for free --- it asks rarely --- but the other two are design, and
+they are what an attacker attacks.
+
+The other deterministic defenses the third paper examined also defer to a person on the calls they
+cannot settle, and none of them studies what the person is shown; the approval is a boolean in the
+loop, not an object to be read. This paper takes the approval as the object.
+
+Agent tool calls add one turn of the screw. In a certificate warning the browser writes the text;
+the attacker only controls the destination. In an agent approval the \emph{model} writes much of
+the text, because the prompt is built from the arguments the model produced, and the model has
+been steered by the attacker. The adversary therefore chooses not only where the data goes but how
+that destination is spelled, ordered and encoded in the thing the person reads. A look-alike
+domain study from the phishing literature \citep{homograph} already shows that people cannot tell a
+familiar domain from the same string with one letter swapped for a look-alike from another script;
+here the adversary can put that string into the
+approval prompt directly, and can also bury it past the end of a long argument, reverse it with a
+bidirectional control, split it with zero-width characters, or encode it.
+
+So the question this paper asks is not new as a question --- make the warning legible, ask less
+often, bind the consent --- but it is newly sharp, because the content of the warning is partly
+written by the thing being guarded against. The rest of the paper is that question, made precise
+for agent tool calls and answered in the gateway's own code.

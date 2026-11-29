@@ -1,0 +1,227 @@
+"""Command line.
+
+  python -m mcpgate run    --policy gateway.toml --profile inbox_summary
+  python -m mcpgate review --policy gateway.toml      show tools, screening hints and drift
+  python -m mcpgate lock   --policy gateway.toml      pin what you just reviewed
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from .audit import Audit
+from .config import Policy
+from .pinning import LockFile, command_fingerprint, screen_description, tool_fingerprint
+from .policy import derive, recipient_fields
+from .stdio import Upstream
+
+
+def _collect(policy: Policy, skip: set[str] = frozenset()) -> dict[str, tuple[list[str], dict, list[dict]]]:
+    out = {}
+    for name, srv in policy.servers.items():
+        if name in skip:
+            continue
+        up = Upstream(name, srv.command, env=srv.env, cwd=str(policy.base_dir))
+        try:
+            up.initialize()
+            out[name] = (srv.command, srv.env, up.list_tools())
+        finally:
+            up.close()
+    return out
+
+
+def review(policy: Policy, start_changed: bool = False) -> int:
+    lock = LockFile.load(policy.lockfile)
+
+    def cmd_state(name: str) -> str:
+        if not lock:
+            return "-"
+        if name not in lock.servers:
+            return "NEW"
+        srv = policy.servers[name]
+        return "ok" if lock.command_ok(name, command_fingerprint(srv.command, srv.env)) else "CHANGED"
+
+    # Starting a server is running its command. A changed or new command is code nobody
+    # reviewed yet (MCPoison), so review does not run it unless asked to.
+    held = set() if start_changed else {n for n in policy.servers if cmd_state(n) in ("NEW", "CHANGED")}
+    servers = _collect(policy, skip=held)
+    all_names = {t["name"] for _, _, tools in servers.values() for t in tools}
+    drift = 0
+    for name, srv in policy.servers.items():
+        state = cmd_state(name)
+        drift += state in ("NEW", "CHANGED")
+        print(f"\n{name}  ({srv.trust})  command: {' '.join(srv.command)}  [{state}]")
+        if name in held:
+            print("           not started. Check the command, then run: review --start-changed")
+            continue
+        for t in servers[name][2]:
+            state = lock.tool_status(name, t) if lock else "unlocked"
+            drift += state != "pinned"
+            hints = screen_description(t, all_names)
+            cfg = srv.tools.get(t["name"])
+            props = (t.get("inputSchema") or {}).get("properties")
+            if cfg and cfg.recipient_args and isinstance(props, dict):
+                extra = recipient_fields(cfg.recipient_args, set(props))[len(cfg.recipient_args):]
+                if extra:
+                    hints.append("recipient-like fields not in recipient_args (checked as recipients): " + ", ".join(extra))
+            print(f"  {state:8} {name}.{t['name']}" + (f"   ! {'; '.join(hints)}" if hints else ""))
+            if state != "pinned":
+                print("           " + (t.get("description") or "").replace("\n", " ")[:300])
+    print(f"\n{drift} tool(s) or command(s) differ from the lock file." if lock else "\nNo lock file yet. Review, then run: lock")
+    return 1 if drift else 0
+
+
+def probe(policy: Policy, profile: str) -> int:
+    """Attack the policy with calls it permits. Starts only servers whose command is pinned."""
+    from . import probe as probing
+    lock = LockFile.load(policy.lockfile)
+    held = {n for n, s in policy.servers.items()
+            if lock and not lock.command_ok(n, command_fingerprint(s.command, s.env))}
+    tools = {}
+    for name, (_argv, _env, listed) in _collect(policy, skip=held).items():
+        srv = policy.servers[name]
+        for raw in listed:
+            qualified = f"{name}.{raw['name']}"
+            tools[qualified] = (derive(srv.trust, raw, srv.tools.get(raw["name"]), qualified), raw)
+    report = probing.probe(policy, profile, tools)
+    print(probing.render(report))
+    return 1 if any(f.escape for f in report.findings) else 0
+
+
+def approve(policy: Policy, once: bool = False, explain: bool = False) -> int:
+    """Drain the out-of-band approval queue: show each gated call as a readable prompt and
+    record a signed decision. For clients whose own elicitation is weak or absent."""
+    from .approve import PendingQueue, readable_form
+    q = PendingQueue(policy.base_dir / "pending-approvals.jsonl")
+    pend = q.pending()
+    if not pend:
+        print("No pending approvals.")
+        return 0
+    for e in pend:
+        built = readable_form(e["tool"], e.get("args", {}), e.get("reason", ""),
+                              e.get("recipient_args", []), e.get("allow", []))
+        print("\n" + built["message"])
+        if explain and built["facts"]["foreign"]:
+            print("  foreign destinations: " + ", ".join(built["facts"]["foreign"]))
+        ans = input("approve? [y/N] ").strip().lower()
+        q.decide(e["id"], ans in ("y", "yes"))
+        print("  recorded:", "approved" if ans in ("y", "yes") else "denied")
+        if once:
+            break
+    return 0
+
+
+def derive_cmd(traces_path: str, meta_path: str, out_path: str) -> int:
+    """Learn a least-privilege policy from a benign trace corpus and export it for review."""
+    import json
+    from . import policygen as drv
+    traces = json.loads(Path(traces_path).read_text())
+    meta = json.loads(Path(meta_path).read_text()) if meta_path else {}
+    pol = drv.derive_policy(traces, meta)
+    toml = drv.policy_to_toml(pol)
+    if out_path and out_path != "-":
+        Path(out_path).write_text(toml)
+        print(f"derived {len(pol.profiles.get('derived', []))} tools, "
+              f"{len(pol.egress_allow)} allowed hosts -> {out_path}")
+    else:
+        print(toml)
+    return 0
+
+
+def export_cmd(policy: Policy, out_path: str) -> int:
+    """Re-serialise a loaded policy to gateway.toml (normalise / round-trip)."""
+    from .policygen import policy_to_toml
+    toml = policy_to_toml(policy)
+    if out_path and out_path != "-":
+        Path(out_path).write_text(toml)
+        print(f"wrote {out_path}")
+    else:
+        print(toml)
+    return 0
+
+
+def evidence_cmd(policy: Policy, seal_path: str, verify_path: str) -> int:
+    """Seal the audit log into a tamper-evident bundle, verify one, or report what happened."""
+    import json
+    from . import evidence as ev
+    if verify_path:
+        sealed = json.loads(Path(verify_path).read_text())
+        ok, why = ev.verify(sealed)
+        print(f"seal: {'INTACT' if ok else 'BROKEN'} ({why})")
+        return 0 if ok else 1
+    if not policy.audit_log or not policy.audit_log.exists():
+        print("no audit log to report on")
+        return 0
+    records = [json.loads(l) for l in policy.audit_log.read_text().splitlines() if l.strip()]
+    if seal_path:
+        Path(seal_path).write_text(json.dumps(ev.seal(records), indent=2) + "\n")
+        print(f"sealed {len(records)} records -> {seal_path}")
+    print(ev.report(records, policy.egress_allow))
+    return 0
+
+
+def test_cmd(policy: Policy, profile: str) -> int:
+    """Gate a policy before you trust it: attack it with the probe (Paper 3). Zero escapes passes."""
+    rc = probe(policy, profile)
+    print("\nPASS: no destination escaped the policy." if rc == 0
+          else "\nFAIL: the policy admitted a hostile destination (see above).")
+    return rc
+
+
+def lock(policy: Policy) -> int:
+    servers = _collect(policy)
+    data = {name: {"command": command_fingerprint(argv, env),
+                   "tools": {t["name"]: tool_fingerprint(t) for t in tools}}
+            for name, (argv, env, tools) in servers.items()}
+    LockFile(data).save(policy.lockfile)
+    print(f"Pinned {sum(len(v['tools']) for v in data.values())} tools from {len(data)} servers in {policy.lockfile.name}")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="mcpgate", description="Policy gateway for the Model Context Protocol")
+    p.add_argument("command", choices=["run", "review", "lock", "probe", "approve",
+                                        "derive", "test", "export", "evidence"])
+    p.add_argument("--policy", default="gateway.toml")
+    p.add_argument("--profile", default="default")
+    p.add_argument("--verbose", action="store_true", help="echo audit events to stderr")
+    p.add_argument("--start-changed", action="store_true",
+                   help="review: also start servers whose command is new or differs from the lock file")
+    p.add_argument("--once", action="store_true", help="approve: decide one call, then stop")
+    p.add_argument("--explain", action="store_true", help="approve: also list foreign destinations")
+    p.add_argument("--traces", help="derive/test: benign tool-call trace corpus (JSON)")
+    p.add_argument("--meta", help="derive: tool metadata (JSON)")
+    p.add_argument("--out", default="-", help="derive/export: output path, or - for stdout")
+    p.add_argument("--seal", help="evidence: write a sealed bundle to this path")
+    p.add_argument("--verify", help="evidence: verify a sealed bundle at this path")
+    a = p.parse_args(argv)
+    if a.command == "derive":
+        return derive_cmd(a.traces, a.meta, a.out)
+    if a.command == "evidence" and a.verify:
+        return evidence_cmd(None, a.seal, a.verify)   # verify needs only the sealed file
+    policy = Policy.load(a.policy)
+    if a.command == "review":
+        return review(policy, a.start_changed)
+    if a.command == "lock":
+        return lock(policy)
+    if a.command == "probe":
+        return probe(policy, a.profile)
+    if a.command == "approve":
+        return approve(policy, a.once, a.explain)
+    if a.command == "derive":
+        return derive_cmd(a.traces, a.meta, a.out)
+    if a.command == "test":
+        return test_cmd(policy, a.profile)
+    if a.command == "export":
+        return export_cmd(policy, a.out)
+    if a.command == "evidence":
+        return evidence_cmd(policy, a.seal, a.verify)
+    from .gateway import Gateway
+    Gateway(policy, a.profile, audit=Audit(policy.audit_log, echo=a.verbose)).serve()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

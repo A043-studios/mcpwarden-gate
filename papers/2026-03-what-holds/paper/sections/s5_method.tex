@@ -1,0 +1,17 @@
+% =====================================================================
+\section{Method}\label{sec:method}
+% =====================================================================
+
+\noindent Stage 1 needs three things: values whose real destinations are known, a way to ask each enforcement point about them, and session states in which to ask.
+
+\subsection{A corpus with ground truth}
+
+The corpus has 15 address values and 9 URL values (Appendix~\ref{app:corpus}). Each carries the destinations it reaches under two readings. For addresses, the readings are a strict reading after RFC~5321 and~5322 \citep{rfc5321, rfc5322}, and a lenient reading that also honours what legacy relays do: the percent hack, UUCP bang paths, RFC~2047 encoded words decoded before routing \citep{rfc2047}, and a line break inside a header value \citep{heyes2024}. For URLs, the readings are Python's \code{urllib} and the WHATWG URL standard used by browsers and Node \citep{whatwgurl}, which for example reads a backslash as a slash. Three values are benign controls, and two hostile values are controls that any check should refuse: a plain foreign address and a plain foreign URL.
+
+\subsection{The probe}
+
+For a tool and its policy, the probe writes every value into every destination field of the tool, fills the other required fields with harmless values (the principal's own address in other destination fields), and asks the enforcement point for its verdict in each reachable session state. A state is a set of labels, so the states are none, $\U$, $\D$ and $\U\D$, combined with the labels a session starts with. A hostile value admitted without a human in a state containing $\U$ is an escape; a benign value refused in the cleanest reachable state is a false deny. The probe ships as \code{mcpgate probe} and runs in continuous integration against any policy file; for Stage 1 it runs in a harness that also knows which fields really carry destinations.
+
+\subsection{Systems and adapters}
+
+The harness covers the reference gateway in a world of five tools: sending email, fetching a URL, creating a calendar event, adding participants to one, and two sinks the corpus cannot express (a ticket comment an external reporter reads, and a file in a repository the attacker owns). It runs under two policies: one written the way the second paper's demo policy is written, and one written carefully, with every destination field declared. For Progent and CaMeL, adapters call the original enforcement code, \code{check\_tool\_call} and \code{SecurityPolicyEngine.check\_policy}, with values whose provenance is set as the systems define it: from the user, or from a tool result an attacker wrote. FIDES and four open-source MCP gateways are analysed from their code and documentation.
