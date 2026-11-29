@@ -3,6 +3,8 @@
   python -m mcpgate run    --policy gateway.toml --profile inbox_summary
   python -m mcpgate review --policy gateway.toml      show tools, screening hints and drift
   python -m mcpgate lock   --policy gateway.toml      pin what you just reviewed
+  python -m mcpgate report [--policy P] [--log PATH] [--out report.html] [--title TEXT]
+                                                       one self-contained HTML report of the audit log
 """
 
 from __future__ import annotations
@@ -183,6 +185,54 @@ def evidence_cmd(policy: Policy, seal_path: str, verify_path: str, verify_log: b
     return 0
 
 
+def report_cmd(policy: Policy | None, log: str | None, out: str, title: str, allowlist: bool) -> int:
+    """Render the audit log as one static HTML file. ``policy`` supplies the default log path;
+    ``allowlist`` says whether its egress allowlist may be used (only when --policy was given).
+    Exit 0 when a report was written (also for a broken chain: the banner says so), 2 for a missing
+    or empty log. The check result of ``evidence.verify_log`` is always part of the report."""
+    from . import evidence as ev
+    from . import report as rep
+    path = Path(log) if log else (policy.audit_log if policy else None)
+    if path is None or not path.exists():
+        print("no audit log to report on", file=sys.stderr)
+        return 2
+    try:
+        records, bad = ev.load_log(path)
+        digest = rep.source_sha256(path)
+    except OSError as exc:
+        print(f"cannot read the audit log: {exc}", file=sys.stderr)
+        return 2
+    if not records:
+        print("the audit log is empty" + (f" ({len(bad)} unparsable lines)" if bad else ""), file=sys.stderr)
+        return 2
+    if bad:
+        print(f"WARNING: {len(bad)} unparsable lines in the audit log: " + ", ".join(bad[:10])
+              + (" ..." if len(bad) > 10 else ""), file=sys.stderr)
+    res = ev.verify_log(records, directory=path.is_dir())
+    res = {**res, "problems": [f"unparsable_line: {b}" for b in bad] + res["problems"],
+           "ok": res["ok"] and not bad}
+    page = rep.render(records, verify=res, policy=policy if allowlist else None,
+                      title=title, source_sha256=digest)
+    data = page.encode("utf-8")
+    if out == "-":
+        buf = getattr(sys.stdout, "buffer", None)
+        if buf is not None:
+            sys.stdout.flush()
+            buf.write(data)
+            buf.flush()
+        else:
+            sys.stdout.write(page)
+        return 0
+    try:
+        Path(out).write_bytes(data)
+    except OSError as exc:
+        print(f"cannot write {out}: {exc}", file=sys.stderr)
+        return 2
+    print(f"report: {'OK' if res['ok'] else 'CHAIN BROKEN'} ({res['sessions']} session(s), "
+          f"{len(res['problems'])} problem(s)) -> {out}")
+    return 0
+
+
 def test_cmd(policy: Policy, profile: str) -> int:
     """Gate a policy before you trust it: attack it with the probe (Paper 3). Zero escapes passes."""
     rc = probe(policy, profile)
@@ -204,8 +254,8 @@ def lock(policy: Policy) -> int:
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="mcpgate", description="Policy gateway for the Model Context Protocol")
     p.add_argument("command", choices=["run", "review", "lock", "probe", "approve",
-                                        "derive", "test", "export", "evidence"])
-    p.add_argument("--policy", default="gateway.toml")
+                                        "derive", "test", "export", "evidence", "report"])
+    p.add_argument("--policy", default=None, help="policy file (default gateway.toml; report: the allowlist is only used when given)")
     p.add_argument("--profile", default="default")
     p.add_argument("--verbose", action="store_true", help="echo audit events to stderr")
     p.add_argument("--start-changed", action="store_true",
@@ -214,7 +264,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--explain", action="store_true", help="approve: also list foreign destinations")
     p.add_argument("--traces", help="derive/test: benign tool-call trace corpus (JSON)")
     p.add_argument("--meta", help="derive: tool metadata (JSON)")
-    p.add_argument("--out", default="-", help="derive/export: output path, or - for stdout")
+    p.add_argument("--out", default=None,
+                   help="derive/export: output path, or - for stdout (default -); report: HTML file (default mcpgate-report.html)")
+    p.add_argument("--log", help="report: audit log file or directory (default: audit_log of the policy)")
+    p.add_argument("--title", default="mcpgate report", help="report: title of the page")
     p.add_argument("--seal", help="evidence: write a sealed bundle to this path")
     p.add_argument("--verify", help="evidence: verify a sealed bundle at this path")
     p.add_argument("--verify-log", action="store_true",
@@ -222,12 +275,21 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--strict", action="store_true", help="evidence --verify-log: warnings (e.g. empty_log) also exit 1")
     p.add_argument("--force", action="store_true", help="evidence --seal: seal even if some log lines are unparsable")
     a = p.parse_args(argv)
+    policy_given = a.policy is not None
+    a.policy = a.policy or "gateway.toml"
     if sum(map(bool, (a.verify, a.verify_log, a.seal))) > 1:
         p.error("--verify, --verify-log and --seal are separate actions; use one at a time")
     if a.command == "derive":
-        return derive_cmd(a.traces, a.meta, a.out)
+        return derive_cmd(a.traces, a.meta, a.out or "-")
     if a.command == "evidence" and a.verify:
         return evidence_cmd(None, a.seal, a.verify)   # verify needs only the sealed file
+    if a.command == "report":
+        try:
+            pol = Policy.load(a.policy) if (policy_given or not a.log) else None
+        except (OSError, ValueError) as exc:
+            print(f"cannot load the policy {a.policy}: {exc}", file=sys.stderr)
+            return 2
+        return report_cmd(pol, a.log, a.out or "mcpgate-report.html", a.title, policy_given)
     policy = Policy.load(a.policy)
     if a.command == "review":
         return review(policy, a.start_changed)
@@ -238,11 +300,11 @@ def main(argv: list[str] | None = None) -> int:
     if a.command == "approve":
         return approve(policy, a.once, a.explain)
     if a.command == "derive":
-        return derive_cmd(a.traces, a.meta, a.out)
+        return derive_cmd(a.traces, a.meta, a.out or "-")
     if a.command == "test":
         return test_cmd(policy, a.profile)
     if a.command == "export":
-        return export_cmd(policy, a.out)
+        return export_cmd(policy, a.out or "-")
     if a.command == "evidence":
         return evidence_cmd(policy, a.seal, a.verify, a.verify_log, a.force, a.strict)
     from .gateway import Gateway
