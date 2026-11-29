@@ -568,6 +568,22 @@ def test_s2_directory_order_follows_the_index_not_the_file_names(tmp_path, monke
     assert s2["chain"][:len(s1["chain"])] == s1["chain"]
 
 
+def test_s2_equal_start_times_keep_the_order_the_index_lines_were_written_in(tmp_path, monkeypatch):
+    import mcpgate.audit as audit_mod
+    d = tmp_path / "logs"
+    monkeypatch.setattr(audit_mod.time, "time", lambda: 1234.5)      # the same millisecond for everything
+    for sid in ("ff" * 8, "00" * 8, "88" * 8):
+        a = Audit(str(d) + "/")
+        a.session_id = sid
+        _session(a)
+    recs, _ = ev.load_log(d)
+    order = []
+    for r in recs:
+        if r["session_id"] not in order:
+            order.append(r["session_id"])
+    assert order == ["ff" * 8, "00" * 8, "88" * 8]
+
+
 def test_s2_files_without_an_index_line_come_last_by_name(tmp_path, monkeypatch):
     d = tmp_path / "logs"
     d.mkdir()

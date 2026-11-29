@@ -68,14 +68,15 @@ def verify(sealed: dict) -> tuple[bool, str]:
 
 def _log_files(path: Path) -> list[Path]:
     """The files of a log. A directory is read in index order: ``index.jsonl`` lists the sessions
-    by start time; a session file without an index line comes after those, by file name."""
+    by start time (equal start times: the order of the index lines, which is the order they were
+    written in); a session file without an index line comes after those, by file name."""
     if not path.is_dir():
         return [path]
     files = [f for f in path.glob("*.jsonl") if f.name != INDEX_NAME]
-    start: dict[str, float] = {}
+    start: dict[str, tuple[float, int]] = {}
     index = path / INDEX_NAME
     if index.is_file():
-        for raw in index.read_bytes().split(b"\n"):
+        for pos, raw in enumerate(index.read_bytes().split(b"\n")):
             try:
                 entry = json.loads(raw.decode("utf-8"))
             except ValueError:
@@ -83,8 +84,8 @@ def _log_files(path: Path) -> list[Path]:
             ts = entry.get("start_ts") if isinstance(entry, dict) else None
             sid = entry.get("session_id") if isinstance(entry, dict) else None
             if isinstance(sid, str) and isinstance(ts, (int, float)) and not isinstance(ts, bool):
-                start.setdefault(sid, ts)
-    return sorted(files, key=lambda f: (0, start[f.stem], f.name) if f.stem in start else (1, 0, f.name))
+                start.setdefault(sid, (ts, pos))
+    return sorted(files, key=lambda f: (0, *start[f.stem], f.name) if f.stem in start else (1, 0, 0, f.name))
 
 
 def load_log(path: str | Path) -> tuple[list[dict], list[str]]:
