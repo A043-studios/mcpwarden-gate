@@ -26,5 +26,5 @@ mcpwarden-gate = "mcpwarden_gate.__main__:main"
 where = ["src"]
 
 [tool.pytest.ini_options]
-pythonpath = ["src"]
-testpaths = ["tests"]
+pythonpath = ["src", "ui/src"]
+testpaths = ["tests", "ui/tests"]

@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mcpwarden-ui"
+version = "1.1.0.dev0"
+description = "A local, read-only dashboard for the mcpwarden-gate audit log: what the gateway decided and why."
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Tim Gelzleichter, A+43 Studios" }]
+dependencies = ["mcpwarden-gate"]
+
+[project.scripts]
+mcpwarden-ui = "mcpwarden_ui.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+mcpwarden_ui = ["static/*.html", "static/*.js", "static/*.css", "static/*.svg"]

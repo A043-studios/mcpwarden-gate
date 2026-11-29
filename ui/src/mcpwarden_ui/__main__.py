@@ -1,0 +1,110 @@
+"""``mcpwarden-ui`` / ``python -m mcpwarden_ui``: start the local, read-only dashboard (docs/SPEC-ui.md, B1).
+
+    mcpwarden-ui [--policy gateway.toml] [--log PATH] [--port 8421] [--no-open] [--stale-after 300]
+
+Binds to 127.0.0.1 only (there is no option for another host). Prints one line with the URL; the token
+is in the fragment (``#t=``), so it never reaches a server log, a Referer header or a proxy.
+Exit codes: 0 normal end (Ctrl-C, SIGTERM), 2 for a missing log, a policy that cannot be loaded, a
+port that is taken or an unusable argument.
+"""
+
+from __future__ import annotations
+
+import argparse
+import secrets
+import signal
+import sys
+import threading
+from pathlib import Path
+
+from . import __version__
+
+
+def _safe(text) -> str:
+    """Text for a message on the terminal: control characters shown as escapes."""
+    return "".join(c if c.isprintable() else f"\\x{ord(c):02x}" for c in str(text))
+
+
+def _parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="mcpwarden-ui", description="Local, read-only dashboard for the mcpwarden-gate audit log.")
+    p.add_argument("--policy", help="policy file (allowlist comparison and the policy view; default log path)")
+    p.add_argument("--log", help="audit log: a file or a directory (default: audit_log of the policy)")
+    p.add_argument("--port", type=int, default=8421, help="port on 127.0.0.1 (default 8421; 0 picks a free one)")
+    p.add_argument("--no-open", action="store_true", help="do not open the browser")
+    p.add_argument("--stale-after", type=float, default=300.0, help="seconds after which a session without session_end counts as inactive (default 300)")
+    p.add_argument("--version", action="version", version=f"mcpwarden-ui {__version__}")
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
+    if not 0 <= args.port <= 65535:
+        print("mcpwarden-ui: --port must be between 0 and 65535", file=sys.stderr)
+        return 2
+    if not args.stale_after > 0:
+        print("mcpwarden-ui: --stale-after must be greater than 0", file=sys.stderr)
+        return 2
+    from mcpwarden_gate.config import Policy
+
+    from . import api, policyview
+    from .server import UIServer
+
+    policy = None
+    if args.policy:
+        try:
+            policy = Policy.load(args.policy)
+        except (OSError, ValueError, UnicodeDecodeError) as exc:
+            print(f"mcpwarden-ui: cannot load the policy: {_safe(exc)}", file=sys.stderr)
+            return 2
+        except Exception as exc:                                  # tomllib.TOMLDecodeError and the like
+            print(f"mcpwarden-ui: cannot load the policy: {type(exc).__name__}", file=sys.stderr)
+            return 2
+    log = Path(args.log) if args.log else (policy.audit_log if policy else None)
+    if log is None:
+        print("mcpwarden-ui: no audit log: give --log, or --policy with an audit_log", file=sys.stderr)
+        return 2
+    if not log.exists():
+        print(f"mcpwarden-ui: the audit log does not exist: {_safe(log)}", file=sys.stderr)
+        return 2
+    policy_json = api.dumps(policyview.summarize(policy) if policy else policyview.unknown())
+
+    token = secrets.token_urlsafe(32)
+    hub = api.Hub(log, stale_after=args.stale_after, allow=policy.egress_allow if policy else None)
+    try:
+        server = UIServer(args.port, hub, token, policy_json)
+    except OSError as exc:
+        print(f"mcpwarden-ui: cannot listen on 127.0.0.1:{args.port}: {_safe(exc.strerror or type(exc).__name__)}",
+              file=sys.stderr)
+        return 2
+    hub.start()                                                   # reads the log once before the first answer
+    url = f"http://127.0.0.1:{server.port}/#t={token}"
+    print(f"mcpwarden-ui listening on {url}", flush=True)
+
+    def stop(*_a) -> None:
+        threading.Thread(target=server.shutdown_all, daemon=True).start()
+
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        try:
+            signal.signal(sig, stop)
+        except (ValueError, OSError):
+            pass
+    if not args.no_open:
+        threading.Thread(target=_open, args=(url,), daemon=True).start()
+    try:
+        server.serve_forever(poll_interval=0.25)
+    finally:
+        hub.close()
+        server.server_close()
+    return 0
+
+
+def _open(url: str) -> None:
+    try:
+        import webbrowser
+        webbrowser.open(url)
+    except Exception:
+        pass
+
+
+if __name__ == "__main__":
+    sys.exit(main())

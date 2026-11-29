@@ -1,0 +1,353 @@
+"""The HTTP side of the dashboard (docs/SPEC-ui.md, B2): ``http.server.ThreadingHTTPServer``, loopback only.
+
+Rules the code keeps:
+
+* only ``GET`` and ``HEAD`` (anything else: 405); no request body is ever read; nothing is written
+  to disk anywhere;
+* every request is checked against DNS rebinding and cross-site use (``Host``, ``Origin``,
+  ``Sec-Fetch-Site``) before anything else; never a CORS header;
+* every ``/api/`` path needs ``Authorization: Bearer <token>`` (``hmac.compare_digest``); the static
+  files (a fixed list, read once at start) carry no data and need no token;
+* every answer carries the same security headers, the HTML a CSP without ``unsafe-*``;
+* errors are JSON ``{"error": "<code>"}``: never a traceback, a path or a part of the log;
+* limits: request line 2 KB, header block 16 KB, 10 s to send a request, 64 connections, 8 streams;
+* no access log (the server's own ``log_message`` is not used; nothing is printed per request).
+
+The request is parsed here (not by ``BaseHTTPRequestHandler``) so that the limits hold exactly.
+"""
+
+from __future__ import annotations
+
+import hmac
+import json
+import re
+import select
+import socket
+import threading
+import time
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from . import api
+
+MAX_REQUEST_LINE = 2048 + 32     # a path of 2 KB plus method and version
+MAX_HEADERS = 16 * 1024
+MAX_HEADER_COUNT = 100
+READ_TIMEOUT = 10.0              # seconds to receive one whole request
+MAX_CONNECTIONS = 64
+MAX_STREAMS = 8
+HEARTBEAT = 15.0                 # seconds between heartbeats on the stream
+WRITE_TIMEOUT = 10.0             # seconds a client may block a write (a stalled stream is dropped)
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+# the only files that are ever served: path -> (file name, content type)
+STATIC_FILES = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/index.html": ("index.html", "text/html; charset=utf-8"),
+    "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/dom.js": ("dom.js", "text/javascript; charset=utf-8"),
+    "/net.js": ("net.js", "text/javascript; charset=utf-8"),
+    "/views.js": ("views.js", "text/javascript; charset=utf-8"),
+    "/strip.js": ("strip.js", "text/javascript; charset=utf-8"),
+    "/style.css": ("style.css", "text/css; charset=utf-8"),
+    "/favicon.svg": ("favicon.svg", "image/svg+xml"),
+}
+CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
+       "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+SECURITY_HEADERS = (
+    ("Cache-Control", "no-store"),
+    ("X-Content-Type-Options", "nosniff"),
+    ("Referrer-Policy", "no-referrer"),
+    ("Cross-Origin-Resource-Policy", "same-origin"),
+    ("X-Frame-Options", "DENY"),
+)
+_TOKEN_CHARS = re.compile(rb"[\x21-\x7e]+\Z")
+_HEADER_NAME = re.compile(rb"[!#$%&'*+.^_`|~0-9A-Za-z-]+\Z")
+_METHOD = re.compile(rb"[A-Z]{1,16}\Z")
+
+
+def build_response(status: int, body: bytes = b"", *, content_type: str = "application/json",
+                   extra: tuple = (), head_only: bool = False) -> bytes:
+    """One complete HTTP/1.1 answer (the connection is closed after it)."""
+    try:
+        phrase = HTTPStatus(status).phrase
+    except ValueError:
+        phrase = "Error"
+    lines = [f"HTTP/1.1 {status} {phrase}", f"Content-Type: {content_type}", f"Content-Length: {len(body)}",
+             "Connection: close"]
+    lines += [f"{k}: {v}" for k, v in SECURITY_HEADERS]
+    if content_type.startswith("text/html"):
+        lines.append(f"Content-Security-Policy: {CSP}")
+    lines += [f"{k}: {v}" for k, v in extra]
+    head = ("\r\n".join(lines) + "\r\n\r\n").encode("latin-1")
+    return head if head_only else head + body
+
+
+def error_response(status: int, code: str, *, extra: tuple = (), head_only: bool = False) -> bytes:
+    return build_response(status, json.dumps({"error": code}).encode("ascii"), extra=extra, head_only=head_only)
+
+
+class UIServer(ThreadingHTTPServer):
+    """Loopback only, bounded, quiet. ``ctx`` is the shared state of the handlers."""
+    daemon_threads = True
+    block_on_close = False
+    request_queue_size = 64
+
+    def __init__(self, port: int, hub: api.Hub, token: str, policy_json: bytes):
+        self.hub = hub
+        self.token = token.encode("ascii")
+        self.policy_json = policy_json
+        self.static = self._load_static()
+        self._slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
+        self._stream_lock = threading.Lock()
+        self.streams = 0
+        self.counters = {"requests": 0, "errors": 0, "rejected": 0}
+        super().__init__(("127.0.0.1", port), Handler)          # nothing but loopback, no way to choose another host
+        self.port = self.server_address[1]
+        self.allowed_hosts = {f"127.0.0.1:{self.port}", f"localhost:{self.port}"}
+        self.allowed_origins = {f"http://127.0.0.1:{self.port}", f"http://localhost:{self.port}"}
+
+    @staticmethod
+    def _load_static() -> dict[str, tuple[bytes, str]]:
+        files: dict[str, tuple[bytes, str]] = {}
+        for url, (name, ctype) in STATIC_FILES.items():
+            try:
+                files[url] = ((STATIC_DIR / name).read_bytes(), ctype)
+            except OSError:
+                pass                                             # a missing optional module is a 404, not a crash
+        return files
+
+    def acquire_stream(self) -> bool:
+        with self._stream_lock:
+            if self.streams >= MAX_STREAMS:
+                return False
+            self.streams += 1
+            return True
+
+    def release_stream(self) -> None:
+        with self._stream_lock:
+            self.streams -= 1
+
+    # connection limit: over 64 open connections the newcomer gets a 503 and is closed at once
+    def process_request(self, request, client_address):
+        if not self._slots.acquire(blocking=False):
+            self.counters["rejected"] += 1
+            try:
+                request.settimeout(1.0)
+                request.sendall(error_response(503, "busy"))
+            except OSError:
+                pass
+            self.shutdown_request(request)
+            return
+        super().process_request(request, client_address)
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._slots.release()
+
+    def handle_error(self, request, client_address):             # no traceback, no address on stderr
+        self.counters["errors"] += 1
+
+    def shutdown_all(self) -> None:
+        self.hub.close()                                         # wakes the streams: they end by themselves
+        self.shutdown()
+
+
+class Handler(BaseHTTPRequestHandler):
+    """One request per connection (``Connection: close``)."""
+
+    def log_message(self, format, *args):                         # no access log
+        pass
+
+    def log_error(self, format, *args):
+        pass
+
+    # ------------------------------------------------------------------ reading the request
+    def _read_head(self) -> bytes | None:
+        """The request line and the headers (up to the empty line), or None when the client is gone
+        or too slow. Raises ``_Bad`` for an oversized or broken request."""
+        sock: socket.socket = self.request
+        deadline = time.monotonic() + READ_TIMEOUT
+        buf = b""
+        limit = MAX_REQUEST_LINE + MAX_HEADERS + 8
+        while True:
+            for sep in (b"\r\n\r\n", b"\n\n"):
+                cut = buf.find(sep)
+                if cut >= 0:
+                    return buf[:cut]
+            first = buf.find(b"\n")
+            if first < 0 and len(buf) > MAX_REQUEST_LINE:
+                raise _Bad(414, "uri_too_long")
+            if len(buf) > limit:
+                raise _Bad(431, "headers_too_large")
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return None
+            sock.settimeout(remaining)
+            try:
+                chunk = sock.recv(4096)
+            except (TimeoutError, OSError):
+                return None
+            if not chunk:
+                return None
+            buf += chunk
+
+    def _parse(self, head: bytes):
+        lines = head.replace(b"\r\n", b"\n").split(b"\n")
+        request_line = lines[0]
+        if len(request_line) > MAX_REQUEST_LINE:
+            raise _Bad(414, "uri_too_long")
+        if sum(len(x) + 2 for x in lines[1:]) > MAX_HEADERS or len(lines) - 1 > MAX_HEADER_COUNT:
+            raise _Bad(431, "headers_too_large")
+        parts = request_line.split(b" ")
+        if len(parts) != 3 or not _METHOD.match(parts[0]) or not parts[2].startswith(b"HTTP/1."):
+            raise _Bad(400, "bad_request")
+        method, target = parts[0].decode("ascii"), parts[1]
+        if len(target) > 2048:
+            raise _Bad(414, "uri_too_long")
+        if not target.startswith(b"/") or not _TOKEN_CHARS.match(target):
+            raise _Bad(400, "bad_request")
+        headers: dict[str, str] = {}
+        for raw in lines[1:]:
+            name, sep, value = raw.partition(b":")
+            if not sep or not _HEADER_NAME.match(name):
+                raise _Bad(400, "bad_request")
+            key = name.decode("ascii").lower()
+            if key in headers:
+                raise _Bad(400, "bad_request")                    # a repeated header is never needed here
+            headers[key] = value.strip().decode("latin-1")
+        return method, target.decode("ascii"), headers
+
+    # ------------------------------------------------------------------ handling
+    def handle(self) -> None:
+        srv: UIServer = self.server
+        srv.counters["requests"] += 1
+        sock: socket.socket = self.request
+        try:
+            try:
+                head = self._read_head()
+                if head is None:
+                    return
+                method, target, headers = self._parse(head)
+            except _Bad as bad:
+                sock.sendall(error_response(bad.status, bad.code))
+                return
+            self._dispatch(srv, sock, method, target, headers)
+        except (OSError, ValueError):
+            pass
+        except Exception:
+            srv.counters["errors"] += 1
+            try:
+                sock.sendall(error_response(500, "internal"))
+            except OSError:
+                pass
+        finally:
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+    def _dispatch(self, srv: UIServer, sock: socket.socket, method: str, target: str, headers: dict) -> None:
+        head_only = method == "HEAD"
+
+        def send(data: bytes) -> None:
+            sock.settimeout(WRITE_TIMEOUT)
+            sock.sendall(data)
+
+        # 1. who is asking, and from where (DNS rebinding, cross-site requests)
+        host = headers.get("host", "").lower()
+        if host not in srv.allowed_hosts:
+            return send(error_response(421, "misdirected", head_only=head_only))
+        if "origin" in headers and headers["origin"].lower() not in srv.allowed_origins:
+            return send(error_response(403, "forbidden", head_only=head_only))
+        if headers.get("sec-fetch-site", "").lower() == "cross-site":
+            return send(error_response(403, "forbidden", head_only=head_only))
+        # 2. the method
+        if method not in ("GET", "HEAD"):
+            return send(error_response(405, "method_not_allowed", extra=(("Allow", "GET, HEAD"),)))
+        path, _, query = target.partition("?")
+        # 3. the API (token) or a static file (no token, no data)
+        if path.startswith("/api/") or path == "/api":
+            sent = headers.get("authorization", "")
+            given = sent[7:] if sent[:7].lower() == "bearer " else ""
+            if not hmac.compare_digest(given.strip().encode("latin-1", "replace"), srv.token):
+                return send(error_response(401, "unauthorized", extra=(("WWW-Authenticate", "Bearer"),),
+                                           head_only=head_only))
+            if path == "/api/v1/stream":
+                return self._stream(srv, sock, head_only, send)
+            try:
+                body = api.route(srv.hub, srv.policy_json, path, query)
+            except api.ApiError as exc:
+                return send(error_response(exc.status, exc.code, head_only=head_only))
+            if len(body) > api.MAX_BODY:
+                return send(error_response(500, "too_large", head_only=head_only))
+            return send(build_response(200, body, head_only=head_only))
+        entry = srv.static.get(path)
+        if entry is None or query and path != "/":
+            return send(error_response(404, "not_found", head_only=head_only))
+        body, ctype = entry
+        return send(build_response(200, body, content_type=ctype, head_only=head_only))
+
+    # ------------------------------------------------------------------ the stream
+    def _stream(self, srv: UIServer, sock: socket.socket, head_only: bool, send) -> None:
+        if head_only:
+            return send(build_response(200, b"", content_type="text/event-stream; charset=utf-8", head_only=True))
+        if not srv.acquire_stream():
+            return send(error_response(503, "too_many_streams"))
+        try:
+            lines = ["HTTP/1.1 200 OK", "Content-Type: text/event-stream; charset=utf-8", "Connection: close",
+                     "X-Accel-Buffering: no"]
+            lines += [f"{k}: {v}" for k, v in SECURITY_HEADERS]
+            send(("\r\n".join(lines) + "\r\n\r\n").encode("latin-1"))
+            hub = srv.hub
+            version, rewrites, hint = hub.snapshot()
+            send(_event("update", hint))                          # the state now: the client may have missed some
+            last_beat = time.monotonic()
+            while not hub.closed:
+                new_version = hub.wait(version, 1.0)
+                now = time.monotonic()
+                if new_version != version:
+                    version, new_rewrites, hint = hub.snapshot()
+                    if new_rewrites != rewrites:
+                        rewrites = new_rewrites
+                        send(_event("rewritten", dict(hint, rewritten=True)))
+                    send(_event("update", hint))
+                    last_beat = now
+                elif now - last_beat >= HEARTBEAT:
+                    send(_event("heartbeat", {"ok": True}))
+                    last_beat = now
+                if _peer_closed(sock):
+                    break
+        finally:
+            srv.release_stream()
+
+
+class _Bad(Exception):
+    def __init__(self, status: int, code: str):
+        super().__init__(code)
+        self.status, self.code = status, code
+
+
+def _event(name: str, data: dict) -> bytes:
+    return f"event: {name}\ndata: {api.dumps(data).decode('ascii')}\n\n".encode("ascii")
+
+
+def _peer_closed(sock: socket.socket) -> bool:
+    """True when the client has hung up (the socket is readable and gives end-of-file). A client
+    that sends something while a stream runs is ignored: nothing is ever read as a request body."""
+    try:
+        readable, _, _ = select.select([sock], [], [], 0)
+        if not readable:
+            return False
+        sock.setblocking(False)
+        try:
+            return sock.recv(1, socket.MSG_PEEK) == b""
+        except BlockingIOError:
+            return False
+        finally:
+            sock.settimeout(WRITE_TIMEOUT)
+    except (OSError, ValueError):
+        return True
