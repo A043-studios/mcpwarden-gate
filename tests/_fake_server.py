@@ -65,7 +65,7 @@ for line in sys.stdin.buffer:
         if "big" in modes:
             text = "x" * int(os.environ["FAKE_N"])
         if "envdump" in modes:
-            text = "SECRET=" + os.environ.get("MY_SECRET", "<none>") + " PATH=" + ("yes" if os.environ.get("PATH") else "no")
+            text = "SECRET=" + os.environ.get("MY_SECRET", "unset") + " PATH=" + ("yes" if os.environ.get("PATH") else "no")
         r = {"content": [{"type": "text", "text": text}]}
     else:
         r = {}

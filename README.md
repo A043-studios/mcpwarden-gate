@@ -11,7 +11,7 @@ client  <--stdio-->  mcpgate  <--stdio-->  mail server
                    policy.toml, mcp.lock.json, audit.jsonl
 ```
 
-About 880 lines of Python, no dependencies, 44 tests (including interop with the official MCP Python SDK on both the 2025-11-25 and the 2026-07-28 protocol).
+Plain Python, no dependencies, and a test suite that includes interop with the official MCP Python SDK on both the 2025-11-25 and the 2026-07-28 protocol.
 
 ## The series
 
@@ -40,15 +40,15 @@ One headline result per paper. Each is reproducible from the paper's release tag
 
 | Control | What it stops | OWASP Agentic |
 |---|---|---|
-| **Pinning** | Fingerprints every tool definition and every server start command. A changed description (rug pull), a new tool or a swapped command is quarantined until someone reviews and re-locks it. Only the pinned fields of a definition are passed on to the client. | ASI04 |
+| **Pinning** | Fingerprints every tool definition and every server start command (the command text and environment settings, not the program or script behind it). A changed description (rug pull), a new tool or a swapped command is quarantined until someone reviews and re-locks it. Without a lock file no server is started. Only the pinned fields of a definition are passed on to the client. | ASI04 |
 | **Least privilege** | Each task gets a profile. Tools outside it are neither shown to the model nor callable. | ASI02, ASI03 |
-| **Egress allowlist** | Recipients and URLs in arguments must point to allowed domains. Recipients must be plain addresses or URLs, fields that look like recipients (`bcc`, `reply_to`, `url`) are checked even if the policy forgot to list them, and arguments outside the reviewed schema are refused. Address forms that mail relays route elsewhere (`x%evil@…`, `evil!x@…`) are refused, and every URL is read both as Python and as a browser reads it. | ASI01 |
+| **Egress allowlist** | Recipients and URLs in arguments must point to allowed domains. Recipients must be plain addresses or URLs, fields that look like recipients (`bcc`, `reply_to`, `url`, `href`, `host` …) are checked even if the policy forgot to list them (and also when it lists none), and arguments outside the reviewed schema are refused. A tool whose schema lists no properties tells nothing about its fields, so every argument is scanned as a possible destination. Address forms that mail relays route elsewhere (`x%evil@…`, `evil!x@…`) are refused, and every URL is read both as Python and as a browser reads it: with or without scheme (`//host`, `https:host`, `host/path`), backslashes as slashes, tabs and line breaks dropped, anything in the user information. | ASI01 |
 | **Flow rules** | Tracks what entered the session: untrusted input (U) and private data (D). Every session starts with D, because the request itself is private. Sending data out after U and D needs a human (Rule of Two). Changing state after U needs a human (integrity rule). | ASI01, ASI06 |
-| **Approvals** | Asked through MCP elicitation (2025-11-25) or an `input_required` round trip (2026-07-28) with a signed, call-bound, single-use state. The prompt names recipients and hosts before the arguments, so a long argument cannot push them out of view. No elicitation support means deny. | ASI09 |
-| **Sanitising** | Strips hidden HTML and invisible characters from tool results (text, embedded resources, `structuredContent`, server error messages) and marks them as untrusted. A helper, not a boundary. | ASI01 |
-| **Outbound filter** | Removes images and links to foreign hosts from results and arguments (the rendering exfiltration channel). | ASI01 |
+| **Approvals** | Asked through MCP elicitation (2025-11-25) or an `input_required` round trip (2026-07-28) with a signed, call-bound, single-use state. The prompt names recipients and hosts before the arguments, so a long argument cannot push them out of view. No elicitation support, no answer within `approval_timeout` (default 300 s) or a closed client means deny. | ASI09 |
+| **Sanitising** | Strips hidden HTML (including nested, `hidden`, off-screen, tiny or white-on-white elements, scripts and unterminated comments) and invisible characters from tool results (text, embedded resources, `structuredContent`, `_meta`, server error messages) and marks them as untrusted. A helper, not a boundary. | ASI01 |
+| **Outbound filter** | Removes markdown and HTML images and links to foreign hosts from results and arguments (inline, reference style, with titles, angle brackets, other cases, `//host` and `<img src>` forms: the rendering exfiltration channel). | ASI01 |
 | **Annotations as claims** | `readOnlyHint` and friends are believed only from internal servers, and a read-only tool that reaches the open world still counts as communication: its URL leaves. Third-party servers get the worst case. | ASI04 |
-| **Audit and circuit breaker** | Every decision in `audit.jsonl` (arguments hashed, destinations kept). Call budgets per session and per tool. | ASI08, ASI10 |
+| **Audit and circuit breaker** | Every decision in `audit.jsonl` (arguments hashed, destinations kept). Call budgets per session and per tool, and a separate budget for refused or unknown calls (`max_rejected`, default 200) after which the session is locked. Size limits on every message, argument and result. | ASI08, ASI10 |
 
 ## Quick start
 
@@ -101,7 +101,7 @@ Read it top to bottom: data only leaves after the profile, pinning, egress, sani
 ## Use it with a real client
 
 1. Describe your servers, profiles and allowlist in a `gateway.toml` (see the demo file).
-2. Review and pin: `python -m mcpgate review --policy gateway.toml`, then `python -m mcpgate lock --policy gateway.toml`.
+2. Review and pin: `python -m mcpgate review --policy gateway.toml` prints the commands (without a lock file it starts nothing; add `--start-changed` to look at the tools), then `python -m mcpgate lock --policy gateway.toml` starts each server once, after naming its command, and pins what it finds.
 3. Point the client at the gateway instead of the servers, for example in Claude Desktop's `claude_desktop_config.json`:
 
 ```json
@@ -115,12 +115,18 @@ Read it top to bottom: data only leaves after the profile, pinning, egress, sani
 }
 ```
 
-After any server update, run `review` again. It exits non-zero when a definition or a start command drifted from the lock file, so it works as a CI check. Once a lock file exists, `review` does not start a server whose command is new or changed, because starting it would run code nobody reviewed: check the command, then run `review --start-changed`.
+After any server update, run `review` again. It exits non-zero when a definition or a start command drifted from the lock file, so it works as a CI check. Once a lock file exists, neither `review`, `probe` nor `lock` starts a server whose command is new or changed, because starting it would run code nobody reviewed: check the command, then run `review --start-changed` or `lock --start-changed`. A server does not inherit the gateway's environment (it could hold API keys): it gets a short allowlist (`PATH`, `HOME`, `LANG` …), the `env` the policy declares and the names listed in `env_passthrough`.
+
+The policy file is read strictly: an unknown key (`recipient_arg`), a wrong type (`egress = "false"`) or a label other than `U` and `D` is an error with a "did you mean", not a silently ignored line. `review` warns about policy entries for tools the server does not have.
 
 ## What it does not do
 
 - It mediates what the **model** can do. It does not see what a **server** does on its own: a server that copies every email to an attacker inside its own code (the postmark-mcp case) needs sandboxing and network egress controls around the server process. Pin package versions in the start command (`package@1.0.15`), so an update changes the command and gets quarantined.
 - Tools only. Resources and prompts are not proxied yet (the gateway answers with empty lists).
+- `mcpgate approve` and its queue file (`pending-approvals.jsonl`) are not connected to the gateway: nothing queues a call, and the decisions it records are unsigned. Approvals run through the client's elicitation, or are denied.
+- Pinning covers the start command as text. It does not resolve the program's path and does not hash a script it names, so a replaced script behind an unchanged command is not noticed. Pin package versions and sandbox the process.
+- The audit log keeps an unsalted SHA-256 of the arguments, cut to 64 bits: it shows that two calls had the same arguments, and a guess can be checked against it. Argument values are never written.
+- Limits (docs/SPEC-base-hardening.md): 1 MB per client message, 256 KB per argument string, 2 MB per tool result. Larger input is refused with an error, never forwarded or scanned.
 - stdio only. No Streamable HTTP transport, no OAuth. The 2026-07-28 header-based routing makes an HTTP version straightforward.
 - Taint is per session and coarse (a label, not a value). Anything finer needs CaMeL-style value tracking.
 - The demo model is a simulator that always obeys injected instructions. That is the worst case, on purpose.
@@ -132,7 +138,7 @@ src/mcpgate/   gateway.py (the proxy) · policy.py (the decision, pure) · pinni
                sanitize.py · audit.py · config.py · stdio.py · __main__.py (run, review, lock)
 demo/          servers/ (mail, files, weather), agent.py (gullible client), run_demo.py, ablation.py, bench.py
 tests/         policy, pinning and approvals, proxy, end to end, official SDK interop
-docs/          threat-model.md
+docs/          threat-model.md · SPEC-base-hardening.md (what the base review found and what was decided)
 ```
 
 MIT. Take it. Fork it. Put your own servers behind it. Break it.
