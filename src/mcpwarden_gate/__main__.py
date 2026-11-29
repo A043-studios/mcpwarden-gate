@@ -291,8 +291,8 @@ def report_cmd(policy: Policy | None, log: str | None, out: str, title: str, all
             print(f"refusing to write {_safe(out)}: it {why}", file=sys.stderr)
             return 2
     try:
-        records, bad, origins = ev.load_log_ex(path)
-        digest = rep.source_sha256(path)
+        # one read: the records, the unreadable lines and the digest all come from the same bytes
+        records, bad, origins, digest = ev._load_log(path)
     except OSError as exc:
         print(f"cannot read the audit log: {_safe(exc)}", file=sys.stderr)
         return 2
