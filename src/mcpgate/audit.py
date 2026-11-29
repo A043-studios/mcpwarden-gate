@@ -33,15 +33,58 @@ def _canonical(body: dict) -> str:
     return json.dumps(body, sort_keys=True, ensure_ascii=False)
 
 
-def _append(path: Path, line: str) -> None:
-    """Append one line with a single write; new files are created 0600."""
-    data = line.encode("utf-8")
-    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+def _clean(value):
+    """Make every string (and dict key) encodable as UTF-8: a lone surrogate (``"\\ud800"``) becomes
+    the visible text ``\\ud800`` instead of an exception. Applied before hashing, so the hash is over
+    exactly what is written."""
+    if isinstance(value, str):
+        return value.encode("utf-8", "backslashreplace").decode("utf-8")
+    if isinstance(value, dict):
+        return {(_clean(k) if isinstance(k, str) else k): _clean(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_clean(v) for v in value]
+    return value
+
+
+def _ends_with_newline(path: Path) -> bool:
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
     try:
-        while data:
-            data = data[os.write(fd, data):]
+        size = os.fstat(fd).st_size
+        return size == 0 or os.pread(fd, 1, size - 1) == b"\n"
     finally:
         os.close(fd)
+
+
+def _append(path: Path, line: str, dirty: set) -> None:
+    """Append one line with a single write sequence. New files are created 0600 and a symbolic link
+    is never followed. If the write fails half way, the half line is cut off again (when nobody
+    else appended meanwhile); if that is not possible the file is remembered as ``dirty`` and the
+    next line starts on a fresh line, so a half line is never glued to a good one."""
+    key = str(path)
+    data = (b"\n" if key in dirty else b"") + line.encode("utf-8")
+    flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+    fd = os.open(path, flags, 0o600)
+    try:
+        before = os.fstat(fd).st_size
+        done = 0
+        try:
+            while done < len(data):
+                done += os.write(fd, data[done:])
+        except BaseException:
+            try:
+                grown = os.fstat(fd).st_size - before
+                # Ours if the byte count matches, or if the file now ends in a half line and nothing
+                # more than this write could have added. Anything else (another writer): do not cut.
+                if grown and (grown == done or (grown <= len(data) and not _ends_with_newline(path))):
+                    os.ftruncate(fd, before)
+                elif grown:
+                    dirty.add(key)
+            except OSError:
+                dirty.add(key)
+            raise
+    finally:
+        os.close(fd)
+    dirty.discard(key)
 
 
 class Audit:
@@ -65,6 +108,9 @@ class Audit:
         self._seq = 0
         self._prev = GENESIS
         self._lock = threading.Lock()
+        self._dirty: set = set()             # files that may end in a half line (see _append)
+        self._index_entry: dict | None = None
+        self._index_warned = False
 
     @classmethod
     def for_policy(cls, policy, echo: bool = False, keep_events: bool | None = None) -> "Audit":
@@ -86,14 +132,15 @@ class Audit:
             fields["destinations"] = sorted(set(destinations(args)))
         for key in _RESERVED:                # a caller cannot spoof the framing fields
             fields.pop(key, None)
+        event, fields = _clean(event), _clean(fields)
         with self._lock:
             body = {"v": SCHEMA_VERSION, "session_id": self.session_id, "seq": self._seq,
                     "ts": round(time.time(), 3), "event": event, **fields,
-                    "profile": self.profile, "identity": ""}
+                    "profile": _clean(self.profile), "identity": ""}
             digest = hashlib.sha256((self._prev + "\n" + _canonical(body)).encode()).hexdigest()
             record = {**body, "prev_hash": self._prev, "hash": digest}
             if self.path is not None:
-                self._write(record)
+                self._write(record)          # seq and chain move on only if this did not raise
             self._seq += 1
             self._prev = digest
             if self.keep_events:
@@ -104,11 +151,18 @@ class Audit:
     def _write(self, record: dict) -> None:
         line = json.dumps(record, ensure_ascii=False) + "\n"
         if not self.is_dir:
-            _append(self.path, line)
+            _append(self.path, line, self._dirty)
             return
-        self.path.mkdir(parents=True, exist_ok=True)
-        _append(self.path / f"{self.session_id}.jsonl", line)
+        self.path.mkdir(parents=True, exist_ok=True, mode=0o700)
         if record["seq"] == 0:               # first row of the session: one index line
-            entry = {"session_id": self.session_id, "start_ts": record["ts"], "profile": record["profile"],
-                     "policy_sha256": record.get("policy_sha256", "")}
-            _append(self.path / INDEX_NAME, json.dumps(entry, ensure_ascii=False) + "\n")
+            self._index_entry = {"session_id": self.session_id, "start_ts": record["ts"],
+                                 "profile": record["profile"], "policy_sha256": record.get("policy_sha256", "")}
+        _append(self.path / f"{self.session_id}.jsonl", line, self._dirty)
+        if self._index_entry is not None:    # the index is a reading aid: its failure never costs a row
+            try:
+                _append(self.path / INDEX_NAME, json.dumps(self._index_entry, ensure_ascii=False) + "\n", self._dirty)
+                self._index_entry = None
+            except OSError as exc:
+                if not self._index_warned:
+                    self._index_warned = True
+                    print(f"[mcpgate] audit: cannot write {INDEX_NAME}: {exc}", file=sys.stderr)
