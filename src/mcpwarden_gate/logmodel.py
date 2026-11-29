@@ -90,9 +90,10 @@ _ESCAPED_EXTRA = frozenset("\u115f\u1160\u3164\u2800\u034f\uffa0")
 
 
 def _invisible_mark(cp: int) -> bool:
-    """Variation selectors and the Khmer inherent vowels: marks that draw nothing."""
+    """Variation selectors, the Khmer inherent vowels, the Tifinagh joiner and the musical combining
+    marks: marks that draw nothing by themselves."""
     return (0xFE00 <= cp <= 0xFE0F or 0xE0100 <= cp <= 0xE01EF or 0x180B <= cp <= 0x180F
-            or cp in (0x17B4, 0x17B5))
+            or 0x1D167 <= cp <= 0x1D169 or cp in (0x17B4, 0x17B5, 0x2D7F))
 
 
 def _visible(text: str) -> str:

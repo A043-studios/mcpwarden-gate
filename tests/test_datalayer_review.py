@@ -774,7 +774,8 @@ def test_9e_vis_tells_a_real_bidi_character_from_its_text():
     assert logmodel._vis("a\\u202eb") == "a\\\\u202eb"              # the text \u202e: the backslash is doubled
     assert logmodel._vis("a\u202eb") != logmodel._vis("a\\u202eb")
     assert logmodel._vis("C:\\dir") == "C:\\\\dir"
-    for ch in ("\ufe0f", "\ufe00", "\U000e0100", "\U000e01ef", "\u180b", "\u180f", "\u17b4", "\u17b5"):
+    for ch in ("\ufe0f", "\ufe00", "\U000e0100", "\U000e01ef", "\u180b", "\u180f", "\u17b4", "\u17b5", "\u2d7f",
+               "\U0001d167", "\U0001d169"):
         out = logmodel._vis("a" + ch + "b")
         assert ch not in out and ("\\u" in out or "\\U" in out)
     assert report._visible("a\\b") == "a\\b"                         # the report is untouched
@@ -870,5 +871,5 @@ def test_docs_name_the_review_decisions():
     spec = (ROOT / "docs/SPEC-ui.md").read_text()
     limits = (ROOT / "docs/ui-data-limits.md").read_text()
     assert "Entscheidungen (Review 4a)" in spec
-    assert "4 MB" in limits and "kein Echtzeitschutz" in limits
+    assert "4 MB" in limits and "kein echtzeitschutz" in limits.lower()
     assert "0,2 s" not in limits

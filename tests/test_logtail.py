@@ -979,7 +979,8 @@ def test_at_most_a_thousand_files_are_read(tmp_path, monkeypatch):
 
 @pytest.mark.xfail(strict=False, reason="spec unclear: how exceeding 1.000 files is made visible in the model "
                                         "(code/counter is not specified); assumed: some problem or warning appears")
-def test_exceeding_the_file_limit_is_visible(tmp_path):
+def test_exceeding_the_file_limit_is_visible(tmp_path, monkeypatch):
+    monkeypatch.setattr(logtail_mod, "MAX_FILES", 1000)      # Review 4a: the default is 5000 now
     d = tmp_path / "logs"
     d.mkdir()
     for i in range(1010):
