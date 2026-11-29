@@ -23,6 +23,7 @@ import json
 import re
 import select
 import socket
+import socketserver
 import threading
 import time
 from http import HTTPStatus
@@ -107,6 +108,11 @@ class UIServer(ThreadingHTTPServer):
         self.port = self.server_address[1]
         self.allowed_hosts = {f"127.0.0.1:{self.port}", f"localhost:{self.port}"}
         self.allowed_origins = {f"http://127.0.0.1:{self.port}", f"http://localhost:{self.port}"}
+
+    def server_bind(self):
+        """Like ``HTTPServer.server_bind`` without ``getfqdn`` (a reverse DNS lookup that can take seconds)."""
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = "127.0.0.1", self.server_address[1]
 
     @staticmethod
     def _load_static() -> dict[str, tuple[bytes, str]]:

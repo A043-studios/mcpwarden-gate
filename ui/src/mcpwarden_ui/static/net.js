@@ -1,0 +1,131 @@
+// Talking to the server: the token (kept in memory only), the JSON calls and the event stream.
+// The stream is read with fetch and a ReadableStream because EventSource cannot send a header.
+// The stream carries hints only ("something changed"); every datum comes from the checked endpoints.
+
+let token = "";
+
+// The token comes in the fragment (#t=...), is kept in memory and removed from the address bar at once.
+export function takeToken() {
+  const m = /(?:^|&)t=([A-Za-z0-9_-]{16,128})(?:&|$)/.exec(location.hash.slice(1));
+  if (m) {
+    token = m[1];
+    history.replaceState(null, "", location.pathname + location.search);
+  }
+  return token !== "";
+}
+
+export class NetError extends Error {
+  constructor(status) {
+    super("net");
+    this.status = status;
+  }
+}
+
+function headers() {
+  return { Authorization: `Bearer ${token}`, Accept: "application/json" };
+}
+
+export async function getJson(path) {
+  let res;
+  try {
+    res = await fetch(path, { headers: headers(), cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer" });
+  } catch (e) {
+    throw new NetError(0);
+  }
+  if (!res.ok) throw new NetError(res.status);
+  try {
+    return await res.json();
+  } catch (e) {
+    throw new NetError(-1);                      // an answer that is not JSON: broken, not retried in a loop
+  }
+}
+
+const SID_KEY = /^(?:[0-9a-f]{16}|n1)$/;
+function cleanHint(raw) {
+  const out = { changed: true, chain_ok: true, rewritten: false, last_seq: {} };
+  if (!raw || typeof raw !== "object") return out;
+  out.chain_ok = raw.chain_ok !== false;
+  out.rewritten = raw.rewritten === true;
+  if (raw.last_seq && typeof raw.last_seq === "object") {
+    for (const k of Object.keys(raw.last_seq)) {
+      const v = raw.last_seq[k];
+      if (SID_KEY.test(k) && (v === null || (typeof v === "number" && Number.isFinite(v)))) out.last_seq[k] = v;
+    }
+  }
+  return out;
+}
+
+const WATCHDOG_MS = 45000;                       // the server sends a heartbeat every 15 s
+
+// handlers: state(name, retryInMs), hint(hintObject), rewritten()
+export function startStream(handlers) {
+  let stopped = false;
+  let attempt = 0;
+  let ctrl = null;
+  let dog = null;
+
+  function arm() {
+    if (dog !== null) clearTimeout(dog);
+    dog = setTimeout(() => { if (ctrl) ctrl.abort(); }, WATCHDOG_MS);
+  }
+
+  function block(text) {
+    let name = "";
+    let data = "";
+    for (const line of text.split("\n")) {
+      if (line.startsWith("event:")) name = line.slice(6).trim();
+      else if (line.startsWith("data:")) data += line.slice(5).trim();
+    }
+    if (name === "heartbeat") return;
+    if (name !== "update" && name !== "rewritten") return;
+    let parsed = null;
+    try { parsed = JSON.parse(data); } catch (e) { return; }
+    attempt = 0;
+    handlers.state("connected", 0);
+    const hint = cleanHint(parsed);
+    if (name === "rewritten") hint.rewritten = true;
+    handlers.hint(hint);
+  }
+
+  async function once() {
+    ctrl = new AbortController();
+    handlers.state("connecting", 0);
+    const res = await fetch("/api/v1/stream", { headers: { Authorization: `Bearer ${token}`, Accept: "text/event-stream" },
+      cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer", signal: ctrl.signal });
+    if (res.status === 401) { stopped = true; handlers.state("unauthorized", 0); return; }
+    if (!res.ok || !res.body) throw new Error("status");
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder("utf-8");
+    let buf = "";
+    arm();
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      arm();
+      buf += decoder.decode(value, { stream: true });
+      if (buf.length > 65536) throw new Error("too much");     // no end of event in sight: a broken stream
+      let i = buf.indexOf("\n\n");
+      while (i >= 0) {
+        block(buf.slice(0, i));
+        buf = buf.slice(i + 2);
+        i = buf.indexOf("\n\n");
+      }
+    }
+  }
+
+  async function loop() {
+    while (!stopped) {
+      try { await once(); } catch (e) { /* retried below */ }
+      if (dog !== null) { clearTimeout(dog); dog = null; }
+      if (stopped) return;
+      attempt += 1;
+      const base = Math.min(30000, 1000 * 2 ** Math.min(attempt, 5));      // 2, 4, 8, 16, 30 s
+      const wait = Math.round(base * (0.8 + Math.random() * 0.4));
+      handlers.state("disconnected", Math.min(wait, 30000));
+      await new Promise((resolve) => setTimeout(resolve, Math.min(wait, 30000)));
+    }
+  }
+
+  loop();
+  return { stop() { stopped = true; if (ctrl) ctrl.abort(); } };
+}
