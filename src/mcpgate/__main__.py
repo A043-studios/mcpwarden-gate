@@ -5,6 +5,9 @@
   python -m mcpgate lock   --policy gateway.toml      pin what you just reviewed
   python -m mcpgate report [--policy P] [--log PATH] [--out report.html] [--title TEXT]
                                                        one self-contained HTML report of the audit log
+  python -m mcpgate scan   [--root DIR] [--home DIR] [--path FILE ...] [--client NAME ...] [--format text|json|sarif]
+                           [--out FILE|-] [--fail-on LEVEL] [--policy P] [--suggest-policy FILE] [--force]
+                                       static check of MCP client configurations (never starts a server)
 """
 
 from __future__ import annotations
@@ -300,6 +303,104 @@ def report_cmd(policy: Policy | None, log: str | None, out: str, title: str, all
     return 0
 
 
+def _refuse_scan_target(out: str, protected: list[str]) -> str | None:
+    """Why ``out`` must not be written by ``scan`` (a symbolic link, or one of the configs read), or None."""
+    if os.path.islink(out):
+        return "is a symbolic link"
+    target = os.path.realpath(out)
+    for p in protected:
+        if os.path.realpath(p) == target:
+            return f"is a configuration that was read ({_safe(os.path.basename(p))})"
+        try:
+            if os.path.exists(out) and os.path.exists(p) and os.path.samefile(out, p):
+                return f"is a configuration that was read ({_safe(os.path.basename(p))})"
+        except OSError:
+            pass
+    return None
+
+
+def scan_cmd(a, policy_given: bool) -> int:
+    """Statically check MCP client configurations. Exit 0 fine, 1 a finding at or above ``--fail-on``,
+    2 a usage error (``--run``, an unreadable explicit path, a refused or unwritable output)."""
+    from . import scan as sc
+    if a.run:
+        print("--run is not implemented yet", file=sys.stderr)
+        return 2
+    pol = None
+    if policy_given:
+        try:
+            pol = Policy.load(a.policy)
+        except Exception as exc:     # a policy that does not load must not become a traceback
+            print(f"cannot load the policy {_safe(a.policy)}: {type(exc).__name__}"
+                  + (f": {_safe(exc)}" if isinstance(exc, (OSError, ValueError)) else ""), file=sys.stderr)
+            return 2
+    try:
+        root = a.root or os.getcwd()
+        home = a.home or os.path.expanduser("~")
+    except OSError as exc:
+        print(f"cannot determine the working directory: {_safe(exc)}", file=sys.stderr)
+        return 2
+    res = sc.scan(root, home, paths=a.path, clients=a.client, policy=pol)
+    if res.usage_errors:
+        for m in res.usage_errors:
+            print(m, file=sys.stderr)
+        return 2
+    out = a.out or "-"
+    if out != "-":
+        why = _refuse_scan_target(out, res.examined)
+        if why:
+            print(f"refusing to write {_safe(out)}: it {why}", file=sys.stderr)
+            return 2
+    suggestion = None
+    if a.suggest_policy:
+        sp = a.suggest_policy
+        why = _refuse_scan_target(sp, res.examined)
+        if why is None and out != "-" and os.path.abspath(out) == os.path.abspath(sp):
+            why = "is the report output"
+        if why is None and os.path.lexists(sp) and not a.force:
+            why = "exists (use --force to overwrite it)"
+        if why:
+            print(f"refusing to write {_safe(sp)}: it {why}", file=sys.stderr)
+            return 2
+        try:
+            suggestion = sc.suggest_policy(res)
+        except Exception as exc:
+            print(f"cannot build the policy: {type(exc).__name__}", file=sys.stderr)
+            return 2
+    if a.format == "json":
+        page = sc.render_json(res)
+    elif a.format == "sarif":
+        page = sc.render_sarif(res, root)
+    else:
+        page = sc.render_text(res, home)
+    data = page.encode("utf-8", "replace")
+    if a.suggest_policy:
+        try:
+            _write_atomic(a.suggest_policy, suggestion[0].encode("utf-8"))
+        except OSError as exc:
+            print(f"cannot write {_safe(a.suggest_policy)}: {_safe(exc)}", file=sys.stderr)
+            return 2
+        print(f"policy suggestion: {suggestion[1]} server(s) -> {_safe(a.suggest_policy)}", file=sys.stderr)
+    if out == "-":
+        buf = getattr(sys.stdout, "buffer", None)
+        if buf is not None:
+            sys.stdout.flush()
+            buf.write(data)
+            buf.flush()
+        else:
+            sys.stdout.write(page)
+    else:
+        try:
+            _write_atomic(out, data)
+        except OSError as exc:
+            print(f"cannot write {_safe(out)}: {_safe(exc)}", file=sys.stderr)
+            return 2
+        print(f"scan: {len(res.findings)} finding(s), {len(res.configs)} config(s) -> {_safe(out)}", file=sys.stderr)
+    if not res.configs and res.auto:
+        print("no client configuration found", file=sys.stderr)
+    return 1 if sc.fails(res, a.fail_on) else 0
+
+
 def test_cmd(policy: Policy, profile: str) -> int:
     """Gate a policy before you trust it: attack it with the probe (Paper 3). Zero escapes passes."""
     rc = probe(policy, profile)
@@ -321,7 +422,7 @@ def lock(policy: Policy) -> int:
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="mcpgate", description="Policy gateway for the Model Context Protocol")
     p.add_argument("command", choices=["run", "review", "lock", "probe", "approve",
-                                        "derive", "test", "export", "evidence", "report"])
+                                        "derive", "test", "export", "evidence", "report", "scan"])
     p.add_argument("--policy", default=None, help="policy file (default gateway.toml; report: the allowlist is only used when given)")
     p.add_argument("--profile", default="default")
     p.add_argument("--verbose", action="store_true", help="echo audit events to stderr")
@@ -332,7 +433,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--traces", help="derive/test: benign tool-call trace corpus (JSON)")
     p.add_argument("--meta", help="derive: tool metadata (JSON)")
     p.add_argument("--out", default=None,
-                   help="derive/export: output path, or - for stdout (default -); report: HTML file (default mcpgate-report.html)")
+                   help="derive/export: output path, or - for stdout (default -); report: HTML file (default mcpgate-report.html); scan: output file (default -)")
     p.add_argument("--log", help="report: audit log file or directory (default: audit_log of the policy)")
     p.add_argument("--title", default="mcpgate report", help="report: title of the page")
     p.add_argument("--seal", help="evidence: write a sealed bundle to this path")
@@ -340,7 +441,18 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--verify-log", action="store_true",
                    help="evidence: check the audit log's own hash chain (exit 1 on any problem, 2 if there is no log)")
     p.add_argument("--strict", action="store_true", help="evidence --verify-log: warnings (e.g. empty_log) also exit 1")
-    p.add_argument("--force", action="store_true", help="evidence --seal: seal even if some log lines are unparsable")
+    p.add_argument("--force", action="store_true",
+                   help="evidence --seal: seal even if some log lines are unparsable; scan: overwrite an existing --suggest-policy file")
+    p.add_argument("--root", help="scan: project directory (default: current directory)")
+    p.add_argument("--home", help="scan: user home directory (default: the real home)")
+    p.add_argument("--path", action="append", help="scan: read only this file (repeatable, no automatic search)")
+    p.add_argument("--client", action="append", choices=["claude-desktop", "claude-code", "cursor", "vscode", "generic"],
+                   help="scan: restrict the search to this client (repeatable)")
+    p.add_argument("--format", choices=["text", "json", "sarif"], default="text", help="scan: output format")
+    p.add_argument("--fail-on", choices=["critical", "high", "medium", "low", "info", "never"], default="high",
+                   help="scan: exit 1 when a finding has this level or higher (default high)")
+    p.add_argument("--suggest-policy", help="scan: write a starting gateway.toml (no tools, deny by default) to this path")
+    p.add_argument("--run", action="store_true", help="scan: dynamic checks (not implemented yet; exits 2)")
     a = p.parse_args(argv)
     policy_given = a.policy is not None
     a.policy = a.policy or "gateway.toml"
@@ -350,6 +462,8 @@ def main(argv: list[str] | None = None) -> int:
         return derive_cmd(a.traces, a.meta, a.out or "-")
     if a.command == "evidence" and a.verify:
         return evidence_cmd(None, a.seal, a.verify)   # verify needs only the sealed file
+    if a.command == "scan":
+        return scan_cmd(a, policy_given)
     if a.command == "report":
         try:
             pol = Policy.load(a.policy) if (policy_given or not a.log) else None

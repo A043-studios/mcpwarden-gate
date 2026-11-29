@@ -96,3 +96,41 @@ Schreibt eine Start-`gateway.toml` aus allen stdio-Servern der gefundenen Config
 6. Determinismus: zweimal scannen → bitgleich, in allen drei Formaten.
 7. Round-Trip: `--suggest-policy` → `Policy.load` ok; Server-`command` gleich dem Original (außer Geheimnis-Platzhalter).
 8. SARIF validiert gegen das Mindestschema (Schlüssel, Typen); `--fail-on` und Exit-Codes wie oben.
+
+## 8. Entscheidungen (Builder)
+Unklarheiten der Spec, wie sie in `src/mcpgate/scan.py` und `__main__.py` umgesetzt sind. Der Reviewer kann jede einzelne widersprechen.
+
+**CLI**
+1. `--client` mit `--path`: genau ein `--client` setzt den Client für alle `--path`-Dateien (statt Raten am Dateinamen); mehrere oder keine: Raten. Ohne `--path` beschränkt `--client` die Suche; `generic` hat keine Suchpfade.
+2. Ein fehlendes oder unlesbares `--path` (nicht vorhanden, kein reguläres File, kein Zugriff) ist Exit 2 ohne Bericht. Zu groß, zu tief, kein JSON bleiben S001 (Exit nach `--fail-on`).
+3. Meldungen über erfolgreich geschriebene Dateien (`--out`, `--suggest-policy`) gehen nach stderr, damit stdout bei `--out -` reines JSON/SARIF bleibt. Ohne gefundene Config in der automatischen Suche: Hinweis „no client configuration found“ auf stderr.
+4. `--fail-on` zählt auch S001/S002 (beide medium); ungeprüfte Pfade haben keinen eigenen Exit-Code, nur `summary.unchecked`.
+5. `--out` überschreibt eine vorhandene Datei (kein `--force` nötig), außer sie ist eine gelesene Config (auch hart verlinkt), ein Symlink oder gleich `--suggest-policy`. `--force` gilt nur für `--suggest-policy`. Wird ein Ziel abgelehnt, wird weder Bericht noch Policy geschrieben.
+6. `--policy` aktiviert P009/P010 nur, wenn es angegeben wurde; ein nicht ladbare Policy ist Exit 2.
+
+**Lesen**
+7. `NaN`/`Infinity`/`-Infinity` werden als `null` gelesen (die Config bleibt prüfbar), rohe Steuerzeichen in Strings werden toleriert. Ein offener Block-Kommentar ist `invalid`.
+8. Doppelte Schlüssel: in Serverlisten (`mcpServers` mit zwei gleichen Namen) wird jedes Vorkommen als eigener Server bewertet; in einem Eintrag werden die Lesart „letzter gewinnt“ und, wenn sie sich unterscheidet, „erster gewinnt“ bewertet (Befunde dedupliziert, ein Eintrag in `servers`). In `env`/`headers` zählen alle Vorkommen.
+9. Symlink auf eine Datei: gelesen, Pfad = Linkpfad. Defekter Link oder Zyklus: S001 `unreadable`. Nicht vorhandene Pfade der automatischen Suche: still übersprungen (kein Befund).
+10. `.claude.json`: alle `projects.<pfad>.mcpServers` werden gelesen, der Projektpfad steht im `detail` der Befunde. Auch `claude-code`- und `generic`-Dateien werden so gelesen. Ein Serverlisten-Schlüssel mit falschem Typ ist S001 und setzt den Status `invalid`; die anderen Listen derselben Datei werden trotzdem bewertet.
+11. Zählung: `configs[].servers` und `summary.servers` zählen bewertete Einträge (S002-Einträge nicht, die stehen nur als Befund da); das Limit von 2.000 gilt je Config für alle Listen zusammen.
+
+**Prüfungen**
+12. `command` muss ein String sein, `args` ein Array von Strings (Zahlen werden als Text gelesen), `env`/`headers` Objekte mit String- oder Zahlenwerten; sonst S002. Ein Eintrag mit `command` und `url` wird als stdio geführt, bekommt aber auch die URL-Prüfungen. Unbekanntes URL-Schema (nicht `http`, `https`, `ws`, `wss`): S002.
+13. P005: `ws://` wie `http://`, `wss://` wie `https://`. `http://` an Loopback gibt **keinen** Befund (wörtliche Lesart der Spec), auch kein P008, weil P008 ein Programm voraussetzt.
+14. P002: `npx`/`npm exec` mit `-y`/`--yes`; `pnpm dlx` immer (es gibt dort keine Rückfrage). `bunx`, `uvx`, `yarn dlx` nie.
+15. P003 zusätzlich zur Spec: Abfrageparameter einer URL, deren Name auf das Namensmuster passt und deren Wert kein Platzhalter ist (`?api_key=…`); Argumente der Form `NAME=wert` (`-e API_KEY=…`, `env TOKEN=… prog`); Platzhalter auch `${{ … }}` und `%VAR%`. Flaggen, deren Name auf `file|path|dir|name|id|url|uri|type|mode|format|endpoint|host` endet (`--key-file`), zählen nicht als Geheimnis-Flagge. `-p WERT` gilt nur, wenn das Programm kein `docker/podman/npx/npm/pnpm/yarn/bunx/bun/uvx/uv/pipx` ist und der Wert kein Port ist. Evidence nennt den Schlüssel- oder Flaggennamen oder den Argumentindex, nie den Wert.
+16. P003-Werteformen: `sk-` mit mindestens 20 Zeichen insgesamt (am Wortanfang), `ghp_|gho_|ghu_|ghs_|ghr_` und `github_pat_` ab 8 Zeichen dahinter, `xox[baprs]-` ab 8, `AKIA`+16, `AIza` ab 16 dahinter, JWT als drei Teile, PEM-Block, `://user:pass@` (nicht bei Platzhalter als Passwort).
+17. P004: Kurzformen wie `-lc` zählen für sh-Shells; PowerShell-Abkürzungen (`-c`, `-co`, `-enc`) zählen. Das Muster „Download | Shell“ löst P004 in jedem Argument aus, auch wenn das Programm keine Shell ist (eigener Evidence-Text).
+18. P006: zusätzlich zu den Pfaden der Spec gelten `/private/tmp/`, `/private/var/tmp/` und jeder Pfad mit einer Komponente `Downloads`. Für Interpreter (`node`, `python`, `bash`, …) wird auch das erste Pfad-Argument auf diese Orte und World-writable geprüft, aber nicht auf „relativ“ (sonst meldet jedes `node ./dist/index.js`). World-writable wird für Datei und Ordner geprüft (nur `stat`).
+19. P007: nur Optionen vor dem Image werden bewertet. Der Mount-Quellpfad `$HOME`/`~` gilt auch, wenn er genau dem Wert von `--home` entspricht.
+20. P001 für Container: „Tag mit Version“ ist jeder Tag außer `latest` (medium); Digest jeden Algorithmus (`@sha256:`). `uvx pkg@latest` ist P001; lokale Pfade (`./x`, `file:`) und Git-URLs mit voller Commit-ID gelten als fest bzw. nicht anwendbar.
+21. P009 wird für Remote-Server und für Server, die bereits über `mcpgate` laufen, nicht gemeldet. Der Platzhalter `__SET_AT_RUNTIME__` einer Policy passt auf jedes Argument (so gibt `scan` → `--suggest-policy` → `scan --policy` kein P009).
+22. P010 wird an dem Server der Client-Config gemeldet, dessen Start zu einem Policy-Server passt, der in keinem Profil vorkommt (Profilwerte als `server.tool`, exakt). Policy-Server ohne Gegenstück in den Configs bleiben ohne Befund (kein Ort).
+23. P008: auch `sudo`/`env`-Wrapper werden aufgelöst; `python -m mcpgate` und `mcpgate` sind ausgenommen. Remote-Server und Einträge ohne Programm bekommen kein P008.
+
+**Ausgabe**
+24. Alle Strings aus Fremd-Input werden schon beim Erzeugen escaped und gekürzt (nicht nur im Text-Format); JSON und SARIF enthalten also ebenfalls `\uXXXX` als Text. Pfade der Configs werden nur escaped, nicht gekürzt.
+25. JSON: `servers[].command` ist immer eine Liste (leer bei Remote), `url` ein String oder `null`; es gibt kein `headers`-Feld. `findings[].server` ist `""` für Befunde der Config selbst (S001) und für das globale „truncated“-S001 ist auch `config` `""`. Pfade stehen absolut (ohne `~`), nur das Text-Format kürzt das Home zu `~`.
+26. SARIF: `defaultConfiguration.level` je Regel aus einer festen Tabelle (P005 error, P001 error, …), `level` je Ergebnis aus dem tatsächlichen Befund; Ergebnisse ohne Config (globales S001) haben kein `locations`.
+27. `--suggest-policy`: Kommentare stehen über dem jeweiligen Server; Zeichenketten im TOML werden mit `\uXXXX` für alle nicht druckbaren Zeichen geschrieben (der Rückweg über `Policy.load` ergibt exakt das Original); lone Surrogates werden zu U+FFFD. Vor dem Schreiben wird das Ergebnis mit `tomllib` gelesen, ein Fehler dort ist Exit 2 ohne Datei. Die Datei hat keinen `[controls]`-Block (Standardwerte).
