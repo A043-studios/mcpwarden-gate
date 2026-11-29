@@ -1,0 +1,35 @@
+# mcpgate-ops: Plan
+
+Basis: `A043-studios/mcp-policy-gateway` @ Tag `paper-2026-05` (5690968), 2.004 Zeilen, 60 Tests grün.
+Quelle der Anforderungen: `Claude Code Roadmap.md` (Stand 2026-11-28). Dieses Repo ist ein eigenes Repo; das Original wird nicht verändert.
+
+## Ziel
+Aus dem Gateway ein Werkzeug machen, das Menschen bedienen können: **Enforce → Evidence → Operate**.
+Zuerst das Fundament (Audit v2), dann der Report, dann `scan`, dann das lokale Dashboard.
+
+## Leitlinien (aus der Roadmap)
+Kern ohne Laufzeit-Abhängigkeiten, domänenfrei, das Gateway entscheidet und die Anzeige nie, jede Stufe einzeln lauffähig, ein Audit-Schema für alles.
+
+## Arbeitsweise mit mehreren Agenten
+Siehe `AGENTS.md`. Kurz: Jede Stufe hat eine Spec in `docs/`. Ein Builder setzt um, ein zweiter Agent schreibt Tests **nur aus der Spec** (ohne die Umsetzung zu lesen), ein dritter prüft adversarial. Abweichungen zwischen Tests und Umsetzung sind Befunde, keine Fehler eines Agenten.
+
+## Stufen
+| # | Stufe | Spec | Status |
+|---|---|---|---|
+| 0 | Baseline importieren, Tests grün | – | fertig |
+| 1 | **Audit v2** (session_id, seq, profile, policy-Hash, Hash-Kette beim Schreiben, Datei je Session, Index) | `docs/SPEC-audit-v2.md` | läuft |
+| 2 | `mcpgate report` (statisches HTML, deterministisch, XSS-fest) | folgt | offen |
+| 3 | `mcpgate scan` (Client-Configs) | folgt | offen |
+| 4 | `mcpgate-ui` lokales Dashboard (nur lesend) | folgt | offen |
+| 5 | Policy-Diff, `explain`, Approvals-Inbox lokal | folgt | offen |
+| 6+ | B1–B7, D2, F1, UI-4b/5 laut Roadmap | – | später |
+
+## Abnahme jeder Stufe
+1. Alle bisherigen 60 Tests laufen weiter.
+2. Neue Tests aus der Spec (unabhängig geschrieben) laufen.
+3. Adversarial-Review ohne offene „important"-Befunde.
+4. Eine Seite „Was das nicht kann" in `docs/`.
+
+## Offene Entscheidungen (bei dir)
+- Name und GitHub-Ort des neuen Repos (jetzt nur lokal: `mcpgate-ops`).
+- Lizenz/Paketname, solange es kein Fork sein soll (Paketname `mcpgate` ist derzeit belegt durch das Original).
