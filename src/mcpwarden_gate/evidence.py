@@ -85,6 +85,29 @@ def _finite_number(value) -> bool:
         return False
 
 
+def _index_starts(raw: bytes) -> dict[str, tuple[float, int]]:
+    """Start time and position of every session in the bytes of an ``index.jsonl`` (the first line
+    per session wins; lines that are not objects with a finite ``start_ts`` are ignored)."""
+    start: dict[str, tuple[float, int]] = {}
+    for pos, line in enumerate(raw.split(b"\n")):
+        try:
+            entry = json.loads(line.decode("utf-8"))
+        except (ValueError, RecursionError):
+            continue
+        ts = entry.get("start_ts") if isinstance(entry, dict) else None
+        sid = entry.get("session_id") if isinstance(entry, dict) else None
+        if isinstance(sid, str) and _finite_number(ts):
+            start.setdefault(sid, (ts, pos))
+    return start
+
+
+def _log_sort_key(name: str, start: dict[str, tuple[float, int]]) -> tuple:
+    """Order of the session files of a directory: by index (start time, position), then name; files
+    the index does not know come after those, by name."""
+    stem = name[:-len(".jsonl")] if name.endswith(".jsonl") else name
+    return (0, *start[stem], name) if stem in start else (1, 0, 0, name)
+
+
 def _log_files(path: Path) -> list[Path]:
     """The files of a log. A directory is read in index order: ``index.jsonl`` lists the sessions
     by start time (equal start times: the order of the index lines, which is the order they were
@@ -92,33 +115,23 @@ def _log_files(path: Path) -> list[Path]:
     if not path.is_dir():
         return [path]
     files = [f for f in path.glob("*.jsonl") if f.name != INDEX_NAME]
-    start: dict[str, tuple[float, int]] = {}
     index = path / INDEX_NAME
-    if index.is_file():
-        for pos, raw in enumerate(index.read_bytes().split(b"\n")):
-            try:
-                entry = json.loads(raw.decode("utf-8"))
-            except (ValueError, RecursionError):
-                continue
-            ts = entry.get("start_ts") if isinstance(entry, dict) else None
-            sid = entry.get("session_id") if isinstance(entry, dict) else None
-            if isinstance(sid, str) and _finite_number(ts):
-                start.setdefault(sid, (ts, pos))
-    return sorted(files, key=lambda f: (0, *start[f.stem], f.name) if f.stem in start else (1, 0, 0, f.name))
+    start = _index_starts(index.read_bytes()) if index.is_file() else {}
+    return sorted(files, key=lambda f: _log_sort_key(f.name, start))
 
 
-def load_log(path: str | Path) -> tuple[list[dict], list[str]]:
-    """Read an audit log: one file, or a directory of per-session files (``index.jsonl`` is the
-    index, not a log). Returns the records and a description (``file:line``) of every line that is
-    not a JSON object or not valid UTF-8. Lines are split on ``\\n`` only (never on the other
-    Unicode line separators a field may legitimately contain). Within a file the order is the
-    file's; directory files follow the index (start time, then file name), files the index does
-    not know come last by name."""
+def _load_log(path: str | Path):
+    """Records, unreadable lines, origins and the SHA-256 of the bytes that were read (the files'
+    bytes one after the other, in reading order): the digest belongs to exactly what was parsed."""
     path = Path(path)
     records: list[dict] = []
     bad: list[str] = []
+    origins: list[tuple[str, int]] = []
+    digest = hashlib.sha256()
     for f in _log_files(path):
-        for n, raw in enumerate(f.read_bytes().split(b"\n"), 1):
+        data = f.read_bytes()
+        digest.update(data)
+        for n, raw in enumerate(data.split(b"\n"), 1):
             raw = raw.rstrip(b"\r")
             if not raw.strip(b" \t"):
                 continue
@@ -128,8 +141,28 @@ def load_log(path: str | Path) -> tuple[list[dict], list[str]]:
                 rec = None
             if isinstance(rec, dict):
                 records.append(rec)
+                origins.append((f.name, n))
             else:
                 bad.append(f"{f.name}:{n}")
+    return records, bad, origins, digest.hexdigest()
+
+
+def load_log_ex(path: str | Path) -> tuple[list[dict], list[str], list[tuple[str, int]]]:
+    """Like ``load_log``, and for every returned record where it came from: ``(file name, 1-based
+    line number)``, in the same order as the records (``origins[i]`` belongs to ``records[i]``).
+    ``verify_log(..., origins=...)`` uses it to notice a row that sits in the file of another session."""
+    records, bad, origins, _digest_hex = _load_log(path)
+    return records, bad, origins
+
+
+def load_log(path: str | Path) -> tuple[list[dict], list[str]]:
+    """Read an audit log: one file, or a directory of per-session files (``index.jsonl`` is the
+    index, not a log). Returns the records and a description (``file:line``) of every line that is
+    not a JSON object or not valid UTF-8. Lines are split on ``\\n`` only (never on the other
+    Unicode line separators a field may legitimately contain). Within a file the order is the
+    file's; directory files follow the index (start time, then file name), files the index does
+    not know come last by name. (``load_log_ex`` also says where each record came from.)"""
+    records, bad, _origins = load_log_ex(path)
     return records, bad
 
 
@@ -161,7 +194,134 @@ def _count_sessions(records: list[dict]) -> int:
     return len(real) + (1 if any(k in ("v1", "v1_late") for k in kinds) else 0)
 
 
-def verify_log(records: list[dict], directory: bool = False) -> dict:
+class _Group:
+    """The checks of one session's rows, one row at a time (what ``verify_log`` does per session)."""
+
+    __slots__ = ("sid", "prev_hash", "prev_seq", "ended", "n", "problems", "first_is_start")
+
+    def __init__(self, sid: str):
+        self.sid, self.prev_hash, self.prev_seq, self.ended, self.n = sid, _GENESIS, -1, None, 0
+        self.problems: list[str] = []
+        self.first_is_start = True
+
+    def feed(self, rec: dict, origin=None) -> None:
+        sid, i, problems = self.sid, self.n, self.problems
+        self.n += 1
+        if i == 0:
+            self.first_is_start = rec.get("event") == "session_start"
+        seq = rec.get("seq")
+        ok_seq = isinstance(seq, int) and not isinstance(seq, bool)
+        if origin is not None and Path(origin[0]).stem != sid:
+            problems.append(f"foreign_session: session {sid} index {i} (file {origin[0]}, line {origin[1]})")
+        if not ok_seq or seq != self.prev_seq + 1:
+            problems.append(f"seq_gap: session {sid} index {i} (expected seq {self.prev_seq + 1}, got {seq!r})")
+        self.prev_seq = seq if ok_seq else self.prev_seq + 1
+        if self.ended is not None:
+            problems.append(f"after_session_end: session {sid} index {i}")
+        if rec.get("event") == "session_start" and (i > 0 or (ok_seq and seq > 0)):
+            problems.append(f"dup_session_start: session {sid} index {i}")
+        if rec.get("event") == "session_end":
+            if self.ended is None:
+                self.ended = i
+            else:
+                problems.append(f"dup_session_end: session {sid} index {i}")
+        body = {k: v for k, v in rec.items() if k not in ("hash", "prev_hash")}
+        stated = rec.get("prev_hash")
+        want = _digest(f"{stated}", _canonical(body))
+        if rec.get("hash") != want:
+            problems.append(f"hash_mismatch: session {sid} index {i}")
+        if stated != self.prev_hash:
+            problems.append(f"chain_break: session {sid} index {i}")
+        self.prev_hash = rec["hash"] if isinstance(rec.get("hash"), str) else want
+
+    def closing_problems(self) -> list[str]:
+        return [] if self.first_is_start else [f"no_session_start: session {self.sid} index 0"]
+
+    def closing_warnings(self) -> list[str]:
+        return [f"unterminated: session {self.sid}"] if self.ended is None else []
+
+
+class _Overlap(Exception):
+    """The same session id turned up in more than one checker (more than one file)."""
+
+
+class LogChecker:
+    """``verify_log`` one record at a time: ``feed`` the records in input order, ``result()`` is what
+    ``verify_log`` returns for the records fed so far (``LogTail`` keeps one per file and never
+    checks a record twice). ``origin`` of a record is ``(file name, line)``, used for
+    ``foreign_session`` in directory mode."""
+
+    def __init__(self, directory: bool = False):
+        self.directory = bool(directory)
+        self.n = 0                                   # records fed (= the next record's input index)
+        self.first: list[tuple[str, int, str]] = []  # per-record problems: (text before, index, text after)
+        self.groups: dict[str, _Group] = {}
+        self.valid: set[str] = set()                 # valid 16-hex session ids
+        self.v1_rows = 0
+        self.seen_v2 = False
+
+    def feed(self, rec, origin=None) -> None:
+        n = self.n
+        self.n += 1
+        if not isinstance(rec, dict):
+            self.first.append(("bad_record: index ", n, " is not an object"))
+            return
+        if "v" not in rec:                           # v1 (v1_late when a v2 row came before)
+            self.v1_rows += 1
+            if self.directory:
+                self.first.append(("v1_in_directory: index ", n, ""))
+            elif self.seen_v2:
+                self.first.append(("v1_after_v2: index ", n, ""))
+            return
+        self.seen_v2 = True
+        v = rec["v"]
+        if not isinstance(v, int) or isinstance(v, bool) or v < 2:
+            self.first.append(("bad_version: index ", n, f" (v={v!r})"))
+        sid = rec.get("session_id")
+        if _valid_sid(sid):
+            self.valid.add(sid)
+        else:
+            self.first.append(("missing_session_id: index ", n, ""))
+        if isinstance(sid, str) and sid:             # an odd id is still checked like any session
+            group = self.groups.get(sid)
+            if group is None:
+                group = self.groups[sid] = _Group(sid)
+            group.feed(rec, origin if self.directory else None)
+
+    def result(self) -> dict:
+        return _combine([self], self.directory)
+
+
+def _combine(checkers: list, directory: bool) -> dict:
+    """The ``verify_log`` result for the records of several checkers that were fed consecutive parts
+    of the input (in input order). Raises ``_Overlap`` if one session id is in more than one."""
+    problems: list[str] = []
+    warnings: list[str] = []
+    offset = 0
+    for c in checkers:
+        problems += [f"{a}{offset + i}{b}" for a, i, b in c.first]
+        offset += c.n
+    v1_rows = sum(c.v1_rows for c in checkers)
+    if v1_rows and not directory:
+        warnings.append(f"no chain (v1): {v1_rows} row(s) of schema v1 (no v field)")
+    seen: set[str] = set()
+    valid: set[str] = set()
+    for c in checkers:
+        valid |= c.valid
+        for sid, g in c.groups.items():
+            if sid in seen:
+                raise _Overlap(sid)
+            seen.add(sid)
+            problems += g.problems + g.closing_problems()
+            warnings += g.closing_warnings()
+    sessions = len(valid) + (1 if v1_rows else 0)
+    if sessions == 0:
+        warnings.append("empty_log: no sessions in the log")
+    return {"ok": not problems, "problems": problems, "warnings": warnings, "sessions": sessions,
+            "ordered": order_findings(problems, warnings)}
+
+
+def verify_log(records: list[dict], directory: bool = False, origins: list | None = None) -> dict:
     """Check the chain the audit writes into every v2 row. Per session (grouped by ``session_id``)
     ``seq`` is gap-free from 0, every ``hash`` recomputes, every ``prev_hash`` is the previous
     ``hash``, a ``session_start`` comes first (and only there) and a ``session_end`` last (once).
@@ -170,65 +330,47 @@ def verify_log(records: list[dict], directory: bool = False) -> dict:
     (a directory of v2 session files) every v1 row is a problem. A v2 row without a valid
     16-hex ``session_id`` is ``missing_session_id``. Problems and warnings are strings that start
     with a code followed by the session and the 0-based row index within it (``bad_record``,
-    ``missing_session_id``, ``v1_after_v2``, ``v1_in_directory``: the index in the input)."""
-    kinds = _kinds(records)
-    groups: dict[str, list[dict]] = {}
-    problems: list[str] = []
-    warnings: list[str] = []
-    v1_rows = 0
-    for n, (rec, kind) in enumerate(zip(records, kinds)):
-        if kind == "bad":
-            problems.append(f"bad_record: index {n} is not an object")
-        elif kind in ("v1", "v1_late"):
-            v1_rows += 1
-            if directory:
-                problems.append(f"v1_in_directory: index {n}")
-            elif kind == "v1_late":
-                problems.append(f"v1_after_v2: index {n}")
-        else:
-            v = rec["v"]
-            if not isinstance(v, int) or isinstance(v, bool) or v < 2:
-                problems.append(f"bad_version: index {n} (v={v!r})")
-            if kind == "nosid":
-                problems.append(f"missing_session_id: index {n}")
-            sid = rec.get("session_id")
-            if isinstance(sid, str) and sid:      # an odd id is still checked like any session
-                groups.setdefault(sid, []).append(rec)
-    if v1_rows and not directory:
-        warnings.append(f"no chain (v1): {v1_rows} row(s) of schema v1 (no v field)")
-    for sid, rows in groups.items():
-        prev_hash, prev_seq, ended = _GENESIS, -1, None
-        for i, rec in enumerate(rows):
-            seq = rec.get("seq")
-            ok_seq = isinstance(seq, int) and not isinstance(seq, bool)
-            if not ok_seq or seq != prev_seq + 1:
-                problems.append(f"seq_gap: session {sid} index {i} (expected seq {prev_seq + 1}, got {seq!r})")
-            prev_seq = seq if ok_seq else prev_seq + 1
-            if ended is not None:
-                problems.append(f"after_session_end: session {sid} index {i}")
-            if rec.get("event") == "session_start" and (i > 0 or (ok_seq and seq > 0)):
-                problems.append(f"dup_session_start: session {sid} index {i}")
-            if rec.get("event") == "session_end":
-                if ended is None:
-                    ended = i
-                else:
-                    problems.append(f"dup_session_end: session {sid} index {i}")
-            body = {k: v for k, v in rec.items() if k not in ("hash", "prev_hash")}
-            stated = rec.get("prev_hash")
-            want = _digest(f"{stated}", _canonical(body))
-            if rec.get("hash") != want:
-                problems.append(f"hash_mismatch: session {sid} index {i}")
-            if stated != prev_hash:
-                problems.append(f"chain_break: session {sid} index {i}")
-            prev_hash = rec["hash"] if isinstance(rec.get("hash"), str) else want
-        if rows[0].get("event") != "session_start":
-            problems.append(f"no_session_start: session {sid} index 0")
-        if ended is None:
-            warnings.append(f"unterminated: session {sid}")
-    sessions = _count_sessions(records)
-    if sessions == 0:
-        warnings.append("empty_log: no sessions in the log")
-    return {"ok": not problems, "problems": problems, "warnings": warnings, "sessions": sessions}
+    ``missing_session_id``, ``v1_after_v2``, ``v1_in_directory``: the index in the input).
+
+    ``origins`` (from ``load_log_ex``, one ``(file name, line)`` per record) together with
+    ``directory=True`` switches on ``foreign_session``: in a directory the file ``<session_id>.jsonl``
+    holds the rows of that session only, a row with another ``session_id`` is a problem that names
+    the file and the line. In legacy mode (one file, several sessions allowed) there is no such check.
+    The result also has ``ordered``: every problem and warning as ``{code, severity, text, detail}``,
+    problems before warnings, then by code and position (``problems`` and ``warnings`` keep the
+    order in which they arose)."""
+    checker = LogChecker(directory)
+    use_origins = bool(directory) and origins is not None and len(origins) == len(records)
+    for n, rec in enumerate(records):
+        checker.feed(rec, origins[n] if use_origins else None)
+    return checker.result()
+
+
+_POSITION = re.compile(r"(?:session (\S+) )?index (\d+)")
+
+
+def finding_code(text: str) -> str:
+    """The code of a problem or warning string: what stands before the first colon (``no chain (v1)``
+    becomes ``no_chain_v1``)."""
+    code = text.split(":", 1)[0].strip()
+    return "no_chain_v1" if code == "no chain (v1)" else code
+
+
+def order_findings(problems: list[str], warnings: list[str]) -> list[dict]:
+    """Problems and warnings as ``{code, severity, text, detail}``, most severe first: every
+    ``problem`` before any ``warning``, then by code, then by position (session, index), then in the
+    order they were found. ``text`` is the whole string, ``detail`` what follows the code."""
+    items = []
+    for rank, severity, source in ((0, "problem", problems), (1, "warning", warnings)):
+        for n, text in enumerate(source):
+            text = str(text)
+            m = _POSITION.search(text)
+            pos = (m.group(1) or "", int(m.group(2))) if m else ("", -1)
+            items.append(((rank, finding_code(text), pos, n),
+                          {"code": finding_code(text), "severity": severity, "text": text,
+                           "detail": text.split(":", 1)[1].strip() if ":" in text else ""}))
+    items.sort(key=lambda it: it[0])
+    return [it[1] for it in items]
 
 
 def decisions(records: list[dict]) -> list[dict]:

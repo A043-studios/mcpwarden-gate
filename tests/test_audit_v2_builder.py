@@ -35,7 +35,8 @@ def test_fields_chain_and_seal_agree():
     assert ev.seal(bodies)["chain"] == [e["hash"] for e in ev_]
     assert ev_[0]["prev_hash"] == "mcpgate-evidence-v1"
     assert "hunter2" not in json.dumps(ev_)
-    assert ev.verify_log(ev_) == {"ok": True, "problems": [], "warnings": [], "sessions": 1}
+    # ``ordered`` (docs/SPEC-ui.md, A2) is a new, additive key: the original four stay as they were
+    assert ev.verify_log(ev_) == {"ok": True, "problems": [], "warnings": [], "sessions": 1, "ordered": []}
 
 
 def test_tampering_is_detected():

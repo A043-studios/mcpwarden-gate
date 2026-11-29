@@ -197,12 +197,12 @@ def evidence_cmd(policy: Policy, seal_path: str, verify_path: str, verify_log: b
     if not policy.audit_log or not policy.audit_log.exists():
         print("no audit log to report on")
         return 2 if verify_log else 0
-    records, bad = ev.load_log(policy.audit_log)
+    records, bad, origins = ev.load_log_ex(policy.audit_log)
     if bad:
         print(f"WARNING: {len(bad)} unparsable lines in the audit log: " + ", ".join(_safe(b) for b in bad[:10])
               + (" ..." if len(bad) > 10 else ""), file=sys.stderr)
     if verify_log:
-        res = ev.verify_log(records, directory=policy.audit_log.is_dir())
+        res = ev.verify_log(records, directory=policy.audit_log.is_dir(), origins=origins)
         problems = [f"unparsable_line: {b}" for b in bad] + res["problems"]
         print(f"log: {'OK' if not problems else 'BROKEN'} ({res['sessions']} session(s), "
               f"{len(problems)} problem(s), {len(res['warnings'])} warning(s))")
@@ -291,7 +291,7 @@ def report_cmd(policy: Policy | None, log: str | None, out: str, title: str, all
             print(f"refusing to write {_safe(out)}: it {why}", file=sys.stderr)
             return 2
     try:
-        records, bad = ev.load_log(path)
+        records, bad, origins = ev.load_log_ex(path)
         digest = rep.source_sha256(path)
     except OSError as exc:
         print(f"cannot read the audit log: {_safe(exc)}", file=sys.stderr)
@@ -303,7 +303,7 @@ def report_cmd(policy: Policy | None, log: str | None, out: str, title: str, all
         print(f"WARNING: {len(bad)} unparsable lines in the audit log: " + ", ".join(_safe(b) for b in bad[:10])
               + (" ..." if len(bad) > 10 else ""), file=sys.stderr)
     try:
-        res = ev.verify_log(records, directory=path.is_dir())
+        res = ev.verify_log(records, directory=path.is_dir(), origins=origins)
     except Exception as exc:          # a log the checker cannot handle must not become a traceback or a report
         print(f"log cannot be verified: {type(exc).__name__}: {_safe(exc)}", file=sys.stderr)
         return 2

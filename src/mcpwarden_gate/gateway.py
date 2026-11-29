@@ -111,6 +111,7 @@ class Gateway:
         self._quarantine_logged: set[tuple[str, str]] = set()
         self._last_refresh: dict[str, float] = {}
         self._ask_why = ""
+        self._labels_before: list[str] | None = None   # session labels when the current call was decided
 
     # ------------------------------------------------------------------ upstreams
     def start(self) -> None:
@@ -250,6 +251,9 @@ class Gateway:
         if not self._ended:
             if event in _LABELLED or event.startswith(_LABELLED_PREFIX):
                 fields["labels"] = sorted(self.session.labels)   # state after this event
+                # the labels the call was decided with (docs/SPEC-ui.md, A1); outside a call: the current state
+                fields["labels_before"] = (list(self._labels_before) if self._labels_before is not None
+                                           else fields["labels"])
             self.audit.log(event, **fields)
 
     def serve(self) -> None:
@@ -396,6 +400,13 @@ class Gateway:
         raise RpcError(-32602, f"invalid arguments: {why}")
 
     def call(self, params: dict, stateless: bool) -> dict:
+        self._labels_before = sorted(self.session.labels)
+        try:
+            return self._call(params, stateless)
+        finally:
+            self._labels_before = None
+
+    def _call(self, params: dict, stateless: bool) -> dict:
         if self._locked:
             self._calls_blocked += 1        # not logged: the log already says why, and must not be flooded
             return _error_result("Blocked by gateway (circuit_breaker): session locked after too many rejected calls.")
