@@ -616,8 +616,10 @@ def test_f7_malformed_approval_fields_in_a_stateless_call_are_an_error_not_a_cra
     meta = {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
             "io.modelcontextprotocol/clientCapabilities": {"elicitation": {}}}
     gw.handle("server/discover", {"_meta": meta})
+    state = gw.handle("tools/call", {"name": "s.del", "arguments": {}, "_meta": meta})["requestState"]
     for extra in ({"inputResponses": [1], "requestState": "x"}, {"inputResponses": "s", "requestState": 5},
-                  {"inputResponses": {"mcpgate_approval": 5}, "requestState": ["a"]}):
+                  {"inputResponses": {"mcpgate_approval": 5}, "requestState": ["a"]},
+                  {"inputResponses": [1], "requestState": state}):
         r = gw.handle("tools/call", {"name": "s.del", "arguments": {}, "_meta": meta, **extra})
         assert r.get("isError") or r.get("resultType") == "input_required"
     assert not upstream_calls(tmp_path)
