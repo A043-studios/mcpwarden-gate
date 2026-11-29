@@ -93,8 +93,11 @@ def _arr(xs) -> str:
     return "[" + ", ".join(_s(str(x)) for x in xs) + "]"
 
 
-def policy_to_toml(policy: Policy) -> str:
-    """Serialise a Policy to the gateway.toml format config.load reads back."""
+def policy_to_toml(policy: Policy, base: Path | None = None) -> str:
+    """Serialise a Policy to the gateway.toml format config.load reads back. ``base`` is the
+    directory the file will be written to: an absolute ``audit_log`` below it is written relative
+    to it, any other absolute one stays absolute; a relative one is kept as it is, with all its
+    parent directories."""
     L: list[str] = ["# Derived by `mcpgate derive`. Review this diff before trusting it.", ""]
     L.append("[gateway]")
     if policy.owner:
@@ -103,7 +106,13 @@ def policy_to_toml(policy: Policy) -> str:
     L.append(f"lockfile = {_s(policy.lockfile.name)}")
     if policy.audit_log:
         suffix = "/" if policy.audit_log_dir else ""
-        L.append(f"audit_log = {_s(policy.audit_log.name + suffix)}")
+        log = policy.audit_log
+        if log.is_absolute() and base is not None:
+            try:
+                log = log.relative_to(base.resolve())
+            except ValueError:
+                pass
+        L.append(f"audit_log = {_s(log.as_posix() + suffix)}")
     L.append(f"initial_labels = {_arr(sorted(policy.initial_labels))}")
     L.append("")
 

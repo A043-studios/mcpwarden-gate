@@ -133,7 +133,7 @@ def derive_cmd(traces_path: str, meta_path: str, out_path: str) -> int:
 def export_cmd(policy: Policy, out_path: str) -> int:
     """Re-serialise a loaded policy to gateway.toml (normalise / round-trip)."""
     from .policygen import policy_to_toml
-    toml = policy_to_toml(policy)
+    toml = policy_to_toml(policy, Path(out_path).resolve().parent if out_path and out_path != "-" else None)
     if out_path and out_path != "-":
         Path(out_path).write_text(toml)
         print(f"wrote {out_path}")
@@ -142,8 +142,10 @@ def export_cmd(policy: Policy, out_path: str) -> int:
     return 0
 
 
-def evidence_cmd(policy: Policy, seal_path: str, verify_path: str, verify_log: bool = False) -> int:
-    """Seal the audit log into a tamper-evident bundle, verify one, or report what happened."""
+def evidence_cmd(policy: Policy, seal_path: str, verify_path: str, verify_log: bool = False,
+                 force: bool = False, strict: bool = False) -> int:
+    """Seal the audit log into a tamper-evident bundle, verify one, or report what happened.
+    Exit codes: 0 fine, 1 a problem (or, with ``strict``, a warning), 2 no log to check."""
     import json
     from . import evidence as ev
     if verify_path:
@@ -153,10 +155,13 @@ def evidence_cmd(policy: Policy, seal_path: str, verify_path: str, verify_log: b
         return 0 if ok else 1
     if not policy.audit_log or not policy.audit_log.exists():
         print("no audit log to report on")
-        return 0
+        return 2 if verify_log else 0
     records, bad = ev.load_log(policy.audit_log)
+    if bad:
+        print(f"WARNING: {len(bad)} unparsable lines in the audit log: " + ", ".join(bad[:10])
+              + (" ..." if len(bad) > 10 else ""), file=sys.stderr)
     if verify_log:
-        res = ev.verify_log(records)
+        res = ev.verify_log(records, directory=policy.audit_log.is_dir())
         problems = [f"unparsable_line: {b}" for b in bad] + res["problems"]
         print(f"log: {'OK' if not problems else 'BROKEN'} ({res['sessions']} session(s), "
               f"{len(problems)} problem(s), {len(res['warnings'])} warning(s))")
@@ -164,11 +169,17 @@ def evidence_cmd(policy: Policy, seal_path: str, verify_path: str, verify_log: b
             print("  problem: " + line)
         for line in res["warnings"]:
             print("  warning: " + line)
-        return 0 if not problems else 1
+        return 0 if not problems and not (strict and res["warnings"]) else 1
     if seal_path:
+        if bad and not force:
+            print(f"refusing to seal: {len(bad)} unparsable lines would be left out of the seal "
+                  "(use --force to seal what can be read)", file=sys.stderr)
+            return 1
         Path(seal_path).write_text(json.dumps(ev.seal(records), indent=2) + "\n")
         print(f"sealed {len(records)} records -> {seal_path}")
-    print(ev.report(records, policy.egress_allow))
+        if bad:
+            print(f"WARNING: sealed with {len(bad)} unparsable lines left out")
+    print(ev.report(records, policy.egress_allow, unparsable=len(bad)))
     return 0
 
 
@@ -207,8 +218,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--seal", help="evidence: write a sealed bundle to this path")
     p.add_argument("--verify", help="evidence: verify a sealed bundle at this path")
     p.add_argument("--verify-log", action="store_true",
-                   help="evidence: check the audit log's own hash chain (exit 1 on any problem)")
+                   help="evidence: check the audit log's own hash chain (exit 1 on any problem, 2 if there is no log)")
+    p.add_argument("--strict", action="store_true", help="evidence --verify-log: warnings (e.g. empty_log) also exit 1")
+    p.add_argument("--force", action="store_true", help="evidence --seal: seal even if some log lines are unparsable")
     a = p.parse_args(argv)
+    if sum(map(bool, (a.verify, a.verify_log, a.seal))) > 1:
+        p.error("--verify, --verify-log and --seal are separate actions; use one at a time")
     if a.command == "derive":
         return derive_cmd(a.traces, a.meta, a.out)
     if a.command == "evidence" and a.verify:
@@ -229,7 +244,7 @@ def main(argv: list[str] | None = None) -> int:
     if a.command == "export":
         return export_cmd(policy, a.out)
     if a.command == "evidence":
-        return evidence_cmd(policy, a.seal, a.verify, a.verify_log)
+        return evidence_cmd(policy, a.seal, a.verify, a.verify_log, a.force, a.strict)
     from .gateway import Gateway
     Gateway(policy, a.profile, audit=Audit.for_policy(policy, echo=a.verbose)).serve()
     return 0

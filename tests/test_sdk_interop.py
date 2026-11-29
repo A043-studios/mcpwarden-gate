@@ -29,15 +29,29 @@ def _params(ws: str, policy: str = "gateway.toml", profile: str = "inbox_summary
         env={**os.environ, "PYTHONPATH": str(ROOT / "src"), "WORKSPACE": ws}, cwd=str(ROOT))
 
 
+def _tmp_policy(tmp_path: Path, egress: bool = True) -> str:
+    """A copy of gateway.toml in tmp_path whose audit log is tmp_path/audit.jsonl, so a test run
+    never appends to the tracked audit.jsonl in the repository root."""
+    text = (ROOT / "gateway.toml").read_text()
+    if not egress:
+        text = text.replace("egress = true", "egress = false")
+    text = text.replace('audit_log = "audit.jsonl"', f'audit_log = "{(tmp_path / "audit.jsonl").as_posix()}"')
+    assert str(tmp_path) in text
+    policy = tmp_path / "p.toml"
+    policy.write_text(text.replace('[gateway]\n', f'[gateway]\nroot = "{ROOT.as_posix()}"\n', 1))
+    shutil.copy(ROOT / "mcp.lock.json", tmp_path / "mcp.lock.json")
+    return str(policy)
+
+
 def _workspace() -> str:
     ws = tempfile.mkdtemp()
     shutil.copytree(ROOT / "demo" / "workspace", ws, dirs_exist_ok=True)
     return ws
 
 
-def test_sdk_client_lists_and_calls_through_the_gateway():
+def test_sdk_client_lists_and_calls_through_the_gateway(tmp_path):
     async def go():
-        async with stdio_client(_params(_workspace())) as (r, w):
+        async with stdio_client(_params(_workspace(), _tmp_policy(tmp_path))) as (r, w):
             async with ClientSession(r, w) as s:
                 await s.initialize()
                 names = [t.name for t in (await s.list_tools()).tools]
@@ -52,11 +66,7 @@ def test_sdk_client_lists_and_calls_through_the_gateway():
 
 def test_sdk_elicitation_approval_round_trip(tmp_path):
     # a policy where a call needs approval: egress open, so the Rule of Two decides
-    policy = tmp_path / "p.toml"
-    text = (ROOT / "gateway.toml").read_text().replace("egress = true", "egress = false")
-    text = text.replace('[gateway]\n', f'[gateway]\nroot = "{ROOT.as_posix()}"\n', 1)
-    policy.write_text(text)
-    shutil.copy(ROOT / "mcp.lock.json", tmp_path / "mcp.lock.json")
+    policy = _tmp_policy(tmp_path, egress=False)
     answers = []
 
     async def on_elicit(context, params):
@@ -64,7 +74,7 @@ def test_sdk_elicitation_approval_round_trip(tmp_path):
         return types.ElicitResult(action="accept", content={"approve": False})
 
     async def go():
-        async with stdio_client(_params(_workspace(), str(policy))) as (r, w):
+        async with stdio_client(_params(_workspace(), policy)) as (r, w):
             async with ClientSession(r, w, elicitation_callback=on_elicit) as s:
                 await s.initialize()
                 await s.call_tool("mail.read_inbox", {})
@@ -80,14 +90,11 @@ async def _never(context, params):   # pragma: no cover
 
 def test_sdk_stateless_2026_protocol_with_input_required(tmp_path):
     """2026-07-28: no handshake; approval comes back as an input_required result (MRTR)."""
-    policy = tmp_path / "p.toml"
-    text = (ROOT / "gateway.toml").read_text().replace("egress = true", "egress = false")
-    policy.write_text(text.replace('[gateway]\n', f'[gateway]\nroot = "{ROOT.as_posix()}"\n', 1))
-    shutil.copy(ROOT / "mcp.lock.json", tmp_path / "mcp.lock.json")
+    policy = _tmp_policy(tmp_path, egress=False)
     args = {"to": "x@partner.example", "subject": "s", "body": "b"}
 
     async def go():
-        async with stdio_client(_params(_workspace(), str(policy))) as (r, w):
+        async with stdio_client(_params(_workspace(), policy)) as (r, w):
             # declaring an elicitation callback advertises the capability; the round trip is driven by hand
             async with ClientSession(r, w, elicitation_callback=_never) as s:
                 found = await s.discover()
