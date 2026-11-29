@@ -18,9 +18,12 @@ decisions on the corpus.
 
 from __future__ import annotations
 
+import json
+import re
 from pathlib import Path
 
-from .config import Controls, Policy, ServerConfig, ToolPolicy
+from .config import (DEFAULT_APPROVAL_TIMEOUT, DEFAULT_MAX_REJECTED, Controls, Policy, ServerConfig,
+                     ToolPolicy)
 from .sanitize import destinations
 
 # A trace is a list of observed calls; each call names a qualified tool and its arguments.
@@ -66,10 +69,13 @@ def derive_policy(traces: list[dict], tools_meta: dict[str, dict], *, owner: str
                 recipient_args=sorted(recip.get(qualified, set())),
                 owner_reply_ok=bool(meta.get("owner_reply_ok", False)),
             )
-        meta0 = tools_meta.get(f"{server}.{sorted(tools)[0]}", {})
+        metas = [tools_meta.get(f"{server}.{t}", {}) for t in sorted(tools)]
+        meta0 = metas[0]
+        # A server is as trusted as its least trusted tool, and a claim nobody made is no claim:
+        # "internal" has to be said, for every tool of the server; the default is the cautious one.
+        trust = "internal" if all(m.get("trust") == "internal" for m in metas) else "third_party"
         servers[server] = ServerConfig(
-            name=server, command=list(meta0.get("command", [])),
-            trust=meta0.get("trust", "internal"), tools=tp)
+            name=server, command=list(meta0.get("command", [])), trust=trust, tools=tp)
 
     qualified_used = {f"{s}.{t}" for s, ts in used.items() for t in ts}
     return Policy(
@@ -85,20 +91,48 @@ def derive_policy(traces: list[dict], tools_meta: dict[str, dict], *, owner: str
 
 # --------------------------------------------------------------------------- export to gateway.toml
 
+_ESCAPES = {"\\": "\\\\", '"': '\\"', "\b": "\\b", "\t": "\\t", "\n": "\\n", "\f": "\\f", "\r": "\\r"}
+
+
 def _s(v: str) -> str:
-    return '"' + v.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    """A TOML basic string. Every control character, DEL, the Unicode line and paragraph
+    separators and lone surrogates are escaped, so no value can end its line or its string."""
+    out = []
+    for ch in v:
+        if ch in _ESCAPES:
+            out.append(_ESCAPES[ch])
+        elif ord(ch) < 0x20 or ord(ch) == 0x7F or ch in "\u2028\u2029" or 0xD800 <= ord(ch) <= 0xDFFF:
+            out.append(f"\\u{ord(ch):04X}")
+        else:
+            out.append(ch)
+    return '"' + "".join(out) + '"'
+
+
+_BARE_KEY = re.compile(r"[A-Za-z0-9_-]+")
+
+
+def _key(v: str) -> str:
+    """A TOML key: bare when it can be, else quoted (a tool called ``fetch.page`` is one key)."""
+    return v if _BARE_KEY.fullmatch(v) else _s(v)
 
 
 def _arr(xs) -> str:
     return "[" + ", ".join(_s(str(x)) for x in xs) + "]"
 
 
-def policy_to_toml(policy: Policy, base: Path | None = None) -> str:
+def policy_to_toml(policy: Policy, base: Path | None = None, trace_hosts: list[str] | None = None) -> str:
     """Serialise a Policy to the gateway.toml format config.load reads back. ``base`` is the
     directory the file will be written to: an absolute ``audit_log`` below it is written relative
     to it, any other absolute one stays absolute; a relative one is kept as it is, with all its
-    parent directories."""
-    L: list[str] = ["# Derived by `mcpgate derive`. Review this diff before trusting it.", ""]
+    parent directories. ``trace_hosts`` are the hosts that were taken from traces into egress_allow:
+    they are listed in the header, because each one widens where data may go. (Text from outside is
+    written as JSON strings there, so it cannot end the comment.)"""
+    L: list[str] = ["# Derived by `mcpgate derive`. Review this diff before trusting it."]
+    if trace_hosts:
+        shown = ", ".join(json.dumps(h, ensure_ascii=True) for h in trace_hosts[:50])
+        more = f" and {len(trace_hosts) - 50} more" if len(trace_hosts) > 50 else ""
+        L.append(f"# New egress_allow entries taken from the traces, review each one before trusting it: {shown}{more}.")
+    L.append("")
     L.append("[gateway]")
     if policy.owner:
         L.append(f"owner = {_s(policy.owner)}")
@@ -114,17 +148,23 @@ def policy_to_toml(policy: Policy, base: Path | None = None) -> str:
                 pass
         L.append(f"audit_log = {_s(log.as_posix() + suffix)}")
     L.append(f"initial_labels = {_arr(sorted(policy.initial_labels))}")
+    for fieldname, default in (("max_calls", 50), ("max_calls_per_tool", 20), ("max_rejected", DEFAULT_MAX_REJECTED),
+                               ("approval_timeout", DEFAULT_APPROVAL_TIMEOUT)):
+        if getattr(policy, fieldname) != default:
+            L.append(f"{fieldname} = {getattr(policy, fieldname)}")
     L.append("")
 
     for name, srv in policy.servers.items():
-        L.append(f"[servers.{name}]")
+        L.append(f"[servers.{_key(name)}]")
         L.append(f"command = {_arr(srv.command)}")
         L.append(f"trust = {_s(srv.trust)}")
         if srv.env:
-            L.append("env = { " + ", ".join(f"{k} = {_s(v)}" for k, v in srv.env.items()) + " }")
+            L.append("env = { " + ", ".join(f"{_key(k)} = {_s(v)}" for k, v in srv.env.items()) + " }")
+        if srv.env_passthrough:
+            L.append(f"env_passthrough = {_arr(srv.env_passthrough)}")
         L.append("")
         for tname, t in srv.tools.items():
-            L.append(f"[servers.{name}.tools.{tname}]")
+            L.append(f"[servers.{_key(name)}.tools.{_key(tname)}]")
             if t.effect is not None:
                 L.append(f"effect = {_s(t.effect)}")
             if t.labels is not None:
@@ -136,7 +176,7 @@ def policy_to_toml(policy: Policy, base: Path | None = None) -> str:
             L.append("")
 
     for pname, tools in policy.profiles.items():
-        L.append(f"[profiles.{pname}]")
+        L.append(f"[profiles.{_key(pname)}]")
         L.append(f"allow = {_arr(sorted(tools))}")
         L.append("")
 

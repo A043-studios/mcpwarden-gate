@@ -15,8 +15,9 @@ Two jobs, both deliberately small:
   (effective form first, obfuscation flagged, foreign marked), then what changes, then the
   arguments last and bounded. ``approval.form`` routes through it.
 
-``PendingQueue`` is the out-of-band channel for clients whose own elicitation is weak or
-absent (headless agents, CI): the gateway queues a gated call, ``mcpgate approve`` drains it.
+``PendingQueue`` is the start of an out-of-band channel for clients whose own elicitation is weak
+or absent (headless agents, CI). It is not connected to the gateway: nothing queues a call, and
+the decisions it records are unsigned (see its docstring).
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from __future__ import annotations
 import html
 import json
 import re
+import secrets
 import time
 import unicodedata
 from pathlib import Path
@@ -199,29 +201,50 @@ def readable_form(tool: str, args: dict, reason: str, recipient_args: list[str] 
 # --------------------------------------------------------------------------- out-of-band queue
 
 class PendingQueue:
-    """A file-backed queue of gated calls awaiting a person. One JSON object per line; the
-    gateway appends, ``mcpgate approve`` reads, decides and records. Decisions are bound to the
-    call by the same signer the live path uses, so a drained approval is redeemable once."""
+    """A file-backed queue of gated calls awaiting a person: one JSON object per line.
+
+    NOT CONNECTED TO THE GATEWAY. Nothing in the gateway calls ``add``: a gated call is asked
+    through the client's own elicitation (or denied), never queued. The queue and ``mcpgate approve``
+    are a building block for a later stage, and on their own they decide nothing.
+
+    Decisions are UNSIGNED. ``decide`` appends a line that says who (a name the caller supplies) and
+    when; nothing binds it to the call, to the person or to the file, and anybody who can write the
+    file can write one. (The signed, single-use, call-bound state of Paper 4 is the live path in
+    approval.py, not this file.) Each line says ``"signed": false`` so no reader takes it for more.
+
+    The frame of an entry (``id``, ``created``, ``status``) is set here and cannot be set by the
+    caller; the id is random, not derived from the content or the time."""
 
     def __init__(self, path: Path) -> None:
         self.path = Path(path)
 
     def add(self, entry: dict) -> str:
-        entry = {"id": f"{int(time.time())}-{abs(hash(json.dumps(entry, sort_keys=True))) % 10000:04d}",
-                 "created": int(time.time()), "status": "pending", **entry}
+        entry = {**entry, "id": secrets.token_hex(8), "created": int(time.time()), "status": "pending"}
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.path.open("a") as f:
             f.write(json.dumps(entry) + "\n")
         return entry["id"]
 
-    def pending(self) -> list[dict]:
+    def _rows(self) -> list[dict]:
         if not self.path.exists():
             return []
-        rows = [json.loads(l) for l in self.path.read_text().splitlines() if l.strip()]
-        decided = {r["id"] for r in rows if r.get("status") != "pending"}
+        rows = []
+        for line in self.path.read_text(errors="replace").splitlines():
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(row, dict) and isinstance(row.get("id"), str) and isinstance(row.get("status"), str):
+                rows.append(row)
+        return rows
+
+    def pending(self) -> list[dict]:
+        rows = self._rows()
+        decided = {r["id"] for r in rows if r["status"] != "pending"}
         return [r for r in rows if r["status"] == "pending" and r["id"] not in decided]
 
     def decide(self, entry_id: str, approved: bool, by: str = "operator") -> None:
+        """Record a decision. Unsigned: see the class docstring."""
         with self.path.open("a") as f:
             f.write(json.dumps({"id": entry_id, "status": "approved" if approved else "denied",
-                                "by": by, "decided": int(time.time())}) + "\n")
+                                "by": by, "decided": int(time.time()), "signed": False}) + "\n")
