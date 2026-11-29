@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 from pathlib import Path
 
@@ -37,13 +38,20 @@ def _canonical(record: dict) -> str:
     return json.dumps(record, sort_keys=True, ensure_ascii=False)
 
 
+def _digest(prev: str, canonical: str) -> str:
+    """The chain link: SHA-256 over ``prev``, a newline and the canonical row. ``surrogatepass``
+    makes a lone surrogate in a (hand-edited) log value hashable instead of fatal; for every valid
+    string the bytes are the same as plain UTF-8, so the hashes of valid logs do not change."""
+    return hashlib.sha256((prev + "\n" + canonical).encode("utf-8", "surrogatepass")).hexdigest()
+
+
 def seal(records: list[dict]) -> dict:
     """A tamper-evident bundle: a hash chain over the records. Each link folds in the one before,
     so a change anywhere downstream of it no longer matches."""
     chain: list[str] = []
     prev = _GENESIS
     for rec in records:
-        prev = hashlib.sha256((prev + "\n" + _canonical(rec)).encode()).hexdigest()
+        prev = _digest(prev, _canonical(rec))
         chain.append(prev)
     return {"version": _GENESIS, "count": len(records), "records": records,
             "chain": chain, "root": chain[-1] if chain else _GENESIS}
@@ -58,12 +66,23 @@ def verify(sealed: dict) -> tuple[bool, str]:
         return False, "chain length does not match the number of records"
     prev = sealed.get("version", _GENESIS)
     for i, rec in enumerate(records):
-        prev = hashlib.sha256((prev + "\n" + _canonical(rec)).encode()).hexdigest()
+        prev = _digest(prev, _canonical(rec))
         if i >= len(claimed) or prev != claimed[i]:
             return False, f"record {i} does not match the seal (altered, reordered or inserted)"
     if sealed.get("root") != (claimed[-1] if claimed else _GENESIS):
         return False, "root does not match the chain"
     return True, "intact"
+
+
+def _finite_number(value) -> bool:
+    """An int or float that is a real number: not a bool, not NaN or infinite (nothing that makes
+    the sort order depend on the order the file system lists the files in)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:                # an int too large for a float
+        return False
 
 
 def _log_files(path: Path) -> list[Path]:
@@ -79,11 +98,11 @@ def _log_files(path: Path) -> list[Path]:
         for pos, raw in enumerate(index.read_bytes().split(b"\n")):
             try:
                 entry = json.loads(raw.decode("utf-8"))
-            except ValueError:
+            except (ValueError, RecursionError):
                 continue
             ts = entry.get("start_ts") if isinstance(entry, dict) else None
             sid = entry.get("session_id") if isinstance(entry, dict) else None
-            if isinstance(sid, str) and isinstance(ts, (int, float)) and not isinstance(ts, bool):
+            if isinstance(sid, str) and _finite_number(ts):
                 start.setdefault(sid, (ts, pos))
     return sorted(files, key=lambda f: (0, *start[f.stem], f.name) if f.stem in start else (1, 0, 0, f.name))
 
@@ -105,7 +124,7 @@ def load_log(path: str | Path) -> tuple[list[dict], list[str]]:
                 continue
             try:
                 rec = json.loads(raw.decode("utf-8"))
-            except ValueError:               # includes UnicodeDecodeError
+            except (ValueError, RecursionError):    # ValueError includes UnicodeDecodeError
                 rec = None
             if isinstance(rec, dict):
                 records.append(rec)
@@ -196,7 +215,7 @@ def verify_log(records: list[dict], directory: bool = False) -> dict:
                     problems.append(f"dup_session_end: session {sid} index {i}")
             body = {k: v for k, v in rec.items() if k not in ("hash", "prev_hash")}
             stated = rec.get("prev_hash")
-            want = hashlib.sha256((f"{stated}" + "\n" + _canonical(body)).encode()).hexdigest()
+            want = _digest(f"{stated}", _canonical(body))
             if rec.get("hash") != want:
                 problems.append(f"hash_mismatch: session {sid} index {i}")
             if stated != prev_hash:

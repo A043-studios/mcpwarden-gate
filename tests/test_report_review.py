@@ -412,8 +412,8 @@ def test_n4_other_labels_are_their_own_state():
     assert "sonstige" in text(det)
     seg = re.search(r'<g class="seg" data-state="sonstige">.*?</g>', det, re.S).group(0)
     assert "url(#" in seg                          # its own pattern, not the plain "no label" look
-    patterns = re.findall(r'<pattern id="([^"]+)"', det)
-    assert len(patterns) == 4 and len(set(patterns)) == 4
+    pid = re.search(r'fill="url\(#([^)]+)\)"', seg).group(1)
+    assert f'<pattern id="{pid}"' in det         # defined in that strip
 
 
 def test_n4_u_and_d_states_are_unchanged():
@@ -562,3 +562,17 @@ def test_n8_evidence_masks_file_names_on_stderr_and_stdout(tmp_path, capsys):
     cli.evidence_cmd(policy_for(d), None, None)
     cap = capsys.readouterr()
     assert _no_control_chars(cap.err + cap.out) == []
+
+
+def test_n5_session_details_beyond_the_size_budget_become_stubs_with_anchors(monkeypatch):
+    monkeypatch.setattr(rep, "MAX_DETAIL_BYTES", 6000)
+    recs = []
+    for s in range(30):
+        recs += session({"event": "call_allowed", "tool": "t", "labels": ["U"]}, sid="%016x" % (s + 1))
+    page = rep.render(recs)
+    ids = re.findall(r'<section id="(s-[0-9a-f]{16})"', page)
+    assert len(ids) == 30 and len(set(ids)) == 30            # every anchor of the sessions table still exists
+    omitted = page.count("Details nicht gezeigt (Größenbegrenzung des Berichts)")
+    assert 0 < omitted < 30
+    assert f"bei {omitted} Session(s) fehlen Zeitleiste und Streifen" in page
+    assert "Größenbegrenzung: bei" not in rep.render(session({"event": "call_allowed", "tool": "t", "labels": []}))

@@ -10,7 +10,9 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
+import tempfile
 from pathlib import Path
 
 from .audit import Audit
@@ -160,7 +162,7 @@ def evidence_cmd(policy: Policy, seal_path: str, verify_path: str, verify_log: b
         return 2 if verify_log else 0
     records, bad = ev.load_log(policy.audit_log)
     if bad:
-        print(f"WARNING: {len(bad)} unparsable lines in the audit log: " + ", ".join(bad[:10])
+        print(f"WARNING: {len(bad)} unparsable lines in the audit log: " + ", ".join(_safe(b) for b in bad[:10])
               + (" ..." if len(bad) > 10 else ""), file=sys.stderr)
     if verify_log:
         res = ev.verify_log(records, directory=policy.audit_log.is_dir())
@@ -168,9 +170,9 @@ def evidence_cmd(policy: Policy, seal_path: str, verify_path: str, verify_log: b
         print(f"log: {'OK' if not problems else 'BROKEN'} ({res['sessions']} session(s), "
               f"{len(problems)} problem(s), {len(res['warnings'])} warning(s))")
         for line in problems:
-            print("  problem: " + line)
+            print("  problem: " + _safe(line))
         for line in res["warnings"]:
-            print("  warning: " + line)
+            print("  warning: " + _safe(line))
         return 0 if not problems and not (strict and res["warnings"]) else 1
     if seal_path:
         if bad and not force:
@@ -185,35 +187,99 @@ def evidence_cmd(policy: Policy, seal_path: str, verify_path: str, verify_log: b
     return 0
 
 
+def _safe(text) -> str:
+    """``text`` made safe for a terminal: control, format (bidi), separator and other unprintable
+    characters become ``\\xNN`` / ``\\uNNNN`` escapes. File names in a log directory are written by
+    whoever can write there, so they never reach stderr raw."""
+    return "".join(c if c.isprintable() else c.encode("unicode_escape").decode("ascii") for c in str(text))
+
+
+def _refuse_out(out: str, path: Path) -> str | None:
+    """Why ``out`` must not be written (it is, or leads to, the log being reported on), or None.
+    A symbolic link is refused outright; otherwise the real path of ``out`` is compared with the
+    real path of every log file that is read, of the index and of the log directory."""
+    from . import evidence as ev
+    if os.path.islink(out):
+        return "is a symbolic link"
+    protected = [Path(f) for f in ev._log_files(path)]
+    if path.is_dir():
+        protected += [path, path / ev.INDEX_NAME]
+    target = os.path.realpath(out)
+    for p in protected:
+        if os.path.realpath(p) == target:
+            return f"is the audit log being reported on ({_safe(p.name)})"
+        try:
+            if os.path.exists(out) and os.path.exists(p) and os.path.samefile(out, p):
+                return f"is the audit log being reported on ({_safe(p.name)})"
+        except OSError:
+            pass
+    return None
+
+
+def _write_atomic(out: str, data: bytes) -> None:
+    """Write ``data`` to ``out`` so that a failure leaves nothing half written and an existing
+    file untouched: a temporary file (mode 0600) in the target directory, then ``os.replace``."""
+    fd, tmp = tempfile.mkstemp(prefix=".mcpgate-report-", suffix=".tmp", dir=os.path.dirname(os.path.abspath(out)))
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, out)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def report_cmd(policy: Policy | None, log: str | None, out: str, title: str, allowlist: bool) -> int:
     """Render the audit log as one static HTML file. ``policy`` supplies the default log path;
     ``allowlist`` says whether its egress allowlist may be used (only when --policy was given).
     Exit 0 when a report was written (also for a broken chain: the banner says so), 2 for a missing
-    or empty log. The check result of ``evidence.verify_log`` is always part of the report."""
+    or empty log, a log that cannot be verified, an ``out`` that is (or leads to) the log itself or
+    a symbolic link, or an ``out`` that cannot be written. The output is written atomically with
+    mode 0600 and never over the log. The check result of ``evidence.verify_log`` is always part
+    of the report."""
     from . import evidence as ev
     from . import report as rep
     path = Path(log) if log else (policy.audit_log if policy else None)
     if path is None or not path.exists():
         print("no audit log to report on", file=sys.stderr)
         return 2
+    if out != "-":
+        why = _refuse_out(out, path)
+        if why:
+            print(f"refusing to write {_safe(out)}: it {why}", file=sys.stderr)
+            return 2
     try:
         records, bad = ev.load_log(path)
         digest = rep.source_sha256(path)
     except OSError as exc:
-        print(f"cannot read the audit log: {exc}", file=sys.stderr)
+        print(f"cannot read the audit log: {_safe(exc)}", file=sys.stderr)
         return 2
     if not records:
         print("the audit log is empty" + (f" ({len(bad)} unparsable lines)" if bad else ""), file=sys.stderr)
         return 2
     if bad:
-        print(f"WARNING: {len(bad)} unparsable lines in the audit log: " + ", ".join(bad[:10])
+        print(f"WARNING: {len(bad)} unparsable lines in the audit log: " + ", ".join(_safe(b) for b in bad[:10])
               + (" ..." if len(bad) > 10 else ""), file=sys.stderr)
-    res = ev.verify_log(records, directory=path.is_dir())
+    try:
+        res = ev.verify_log(records, directory=path.is_dir())
+    except Exception as exc:          # a log the checker cannot handle must not become a traceback or a report
+        print(f"log cannot be verified: {type(exc).__name__}: {_safe(exc)}", file=sys.stderr)
+        return 2
+    chain_problems = len(res["problems"])
     res = {**res, "problems": [f"unparsable_line: {b}" for b in bad] + res["problems"],
            "ok": res["ok"] and not bad}
-    page = rep.render(records, verify=res, policy=policy if allowlist else None,
-                      title=title, source_sha256=digest)
-    data = page.encode("utf-8")
+    try:
+        page = rep.render(records, verify=res, policy=policy if allowlist else None,
+                          title=title, source_sha256=digest)
+        data = page.encode("utf-8")
+    except Exception as exc:
+        print(f"cannot render the report: {type(exc).__name__}: {_safe(exc)}", file=sys.stderr)
+        return 2
     if out == "-":
         buf = getattr(sys.stdout, "buffer", None)
         if buf is not None:
@@ -224,12 +290,13 @@ def report_cmd(policy: Policy | None, log: str | None, out: str, title: str, all
             sys.stdout.write(page)
         return 0
     try:
-        Path(out).write_bytes(data)
+        _write_atomic(out, data)
     except OSError as exc:
-        print(f"cannot write {out}: {exc}", file=sys.stderr)
+        print(f"cannot write {_safe(out)}: {_safe(exc)}", file=sys.stderr)
         return 2
-    print(f"report: {'OK' if res['ok'] else 'CHAIN BROKEN'} ({res['sessions']} session(s), "
-          f"{len(res['problems'])} problem(s)) -> {out}")
+    print(f"report: {'OK' if not chain_problems else 'CHAIN BROKEN'} ({res['sessions']} session(s), "
+          f"{chain_problems} chain problem(s)" + (f", {len(bad)} unreadable line(s)" if bad else "")
+          + f") -> {_safe(out)}")
     return 0
 
 
