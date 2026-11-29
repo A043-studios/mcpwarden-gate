@@ -410,8 +410,10 @@ def test_a7_a_wildcard_listener_on_the_port_means_exit_2(small, family, addr):
 def test_a7_a_free_port_still_starts_and_restarts_quickly(small):
     srv = start_server(small)
     port = srv.port
+    for _ in range(5):                                       # the server closes each connection first: TIME_WAIT on the port
+        assert srv.api("/health").status == 200
     srv.stop()
-    srv2 = start_server(small, port=port)                    # the same port again right after (TIME_WAIT)
+    srv2 = start_server(small, port=port)                    # the same port again right after (so SO_REUSEADDR stays)
     try:
         assert srv2.port == port
     finally:

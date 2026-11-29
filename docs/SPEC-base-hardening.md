@@ -151,4 +151,6 @@ Sonst blieb jeder bestehende Test unverändert grün.
 - **Sichtbarkeit:** `review` führt die `path_args` jedes Tools auf; `probe` greift sie mit eigenen Werten an (`probe.PATHS`: URL, UNC, protokoll-relativ, Schema ohne Schrägstriche, ftp, smb, Benutzerinfo, Tab, IP) und verlangt Blockierung; gewöhnliche Pfade müssen passieren. Die Freigabe-Rückfrage zeigt Pfadfelder als Argumente, nennt sie aber nicht als „andere Hosts“. `policygen` exportiert `path_args`.
 - **Policy-Datei lesen (A9, Review 4b):** `Policy.load` liest nur reguläre Dateien (kein FIFO, Gerät, Verzeichnis; `O_NONBLOCK`/`O_NOFOLLOW` wie bei `LogTail`) bis höchstens 4 MB, sonst `ValueError` mit Klartext. Normale Dateien und Verweise darauf (der Pfad wird vorher aufgelöst) verhalten sich unverändert.
 
+Nachgestellt (E2E mit dem echten Dateisystem-Server): ohne `path_args` scheitert Schritt 7 („move nach U+D“) an `egress_allowlist` („recipient not understood“); mit `path_args = ["source", "destination"]` auf `fs.move_file` fragt das Gateway (`integrity`: die Sitzung hält unvertrauten Input, der Aufruf ändert Zustand), und der abgelehnte Aufruf endet an der Freigabe, nicht an Egress. Die anderen Schritte (Mail an Angreifer, `bcc`, Tool außerhalb des Profils, unbekanntes Tool) bleiben blockiert.
+
 Tests: `tests/test_path_args.py`.
