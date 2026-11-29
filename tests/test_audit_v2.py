@@ -113,7 +113,9 @@ def test_every_line_has_the_v2_fields_with_the_right_types(records):
         assert isinstance(rec["event"], str) and rec["event"]
         assert isinstance(rec["profile"], str)
         assert rec["identity"] == ""
-        assert isinstance(rec["prev_hash"], str) and HEX64.match(rec["prev_hash"])
+        # Spec 2: the first line of a session chains from the genesis string, not a hash
+        assert isinstance(rec["prev_hash"], str)
+        assert rec["prev_hash"] == "mcpgate-evidence-v1" or HEX64.match(rec["prev_hash"])
         assert isinstance(rec["hash"], str) and HEX64.match(rec["hash"])
 
 
