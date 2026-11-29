@@ -3,8 +3,8 @@
 import json
 import time
 
-from mcpgate import approval
-from mcpgate.pinning import LockFile, command_fingerprint, screen_description, tool_fingerprint
+from mcpwarden_gate import approval
+from mcpwarden_gate.pinning import LockFile, command_fingerprint, screen_description, tool_fingerprint
 
 TOOL = {"name": "get_forecast", "description": "Get the weather forecast for a city.",
         "inputSchema": {"type": "object", "properties": {"city": {"type": "string"}}}}

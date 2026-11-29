@@ -14,14 +14,14 @@ from pathlib import Path
 
 import pytest
 
-from mcpgate import __main__ as cli
-from mcpgate import evidence as ev
-from mcpgate import policygen
-from mcpgate.audit import Audit
-from mcpgate.config import Policy
-from mcpgate.gateway import Gateway
-from mcpgate.policy import ToolInfo, decide, Session
-from mcpgate.stdio import RpcError
+from mcpwarden_gate import __main__ as cli
+from mcpwarden_gate import evidence as ev
+from mcpwarden_gate import policygen
+from mcpwarden_gate.audit import Audit
+from mcpwarden_gate.config import Policy
+from mcpwarden_gate.gateway import Gateway
+from mcpwarden_gate.policy import ToolInfo, decide, Session
+from mcpwarden_gate.stdio import RpcError
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -406,7 +406,7 @@ def test_i7_an_index_failure_is_not_fatal_and_creates_no_gap(tmp_path, capsys):
 # =========================================================================== P1
 def _send_email_info() -> ToolInfo:
     pol = Policy.load(ROOT / "gateway.toml")
-    from mcpgate.policy import derive
+    from mcpwarden_gate.policy import derive
     raw = {"name": "send_email", "inputSchema": {"type": "object"}}
     return derive("internal", raw, pol.servers["mail"].tools["send_email"], "mail.send_email"), pol
 
@@ -548,7 +548,7 @@ def test_s1_verify_log_function_warns_empty_log():
 
 # =========================================================================== S2
 def test_s2_directory_order_follows_the_index_not_the_file_names(tmp_path, monkeypatch):
-    import mcpgate.audit as audit_mod
+    import mcpwarden_gate.audit as audit_mod
     d = tmp_path / "logs"
     clock = iter(range(1000, 2000))
     monkeypatch.setattr(audit_mod.time, "time", lambda: float(next(clock)))
@@ -569,7 +569,7 @@ def test_s2_directory_order_follows_the_index_not_the_file_names(tmp_path, monke
 
 
 def test_s2_equal_start_times_keep_the_order_the_index_lines_were_written_in(tmp_path, monkeypatch):
-    import mcpgate.audit as audit_mod
+    import mcpwarden_gate.audit as audit_mod
     d = tmp_path / "logs"
     monkeypatch.setattr(audit_mod.time, "time", lambda: 1234.5)      # the same millisecond for everything
     for sid in ("ff" * 8, "00" * 8, "88" * 8):

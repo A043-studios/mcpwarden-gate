@@ -1,4 +1,4 @@
-"""``mcpgate scan``: read MCP client configurations and say what lies in front of the gateway.
+"""``mcpwarden-gate scan``: read MCP client configurations and say what lies in front of the gateway.
 
 Static and hermetic. This module only reads files and looks at file metadata (``stat``). It never
 starts a process, never opens a socket, never imports anything it reads. Every string that comes
@@ -1423,15 +1423,22 @@ def _starts_equal(a: tuple[str, ...], b: tuple[str, ...]) -> bool:
     return len(a) == len(b) and all(_tokens_match(y, x) for x, y in zip(a, b))
 
 
+# Names under which a client configuration may start the gateway. The legacy names are the ones of the
+# upstream project; existing user configurations still carry them, so they are recognised too.
+_GATEWAY_PROGS = ("mcpwarden-gate", "mcpgate")
+_GATEWAY_MODULES = ("mcpwarden_gate", "mcpgate")
+
+
 def is_gateway(prog: str, args: list[str]) -> bool:
-    """``mcpgate run ...`` or ``python -m mcpgate run ...`` (after interpreter options without a value)."""
-    if prog == "mcpgate":
+    """``mcpwarden-gate run ...`` or ``python -m mcpwarden_gate run ...`` (after interpreter options without a
+    value); also the legacy ``mcpgate run ...`` and ``python -m mcpgate run ...``."""
+    if prog in _GATEWAY_PROGS:
         return args[:1] == ["run"]
     if re.match(r"^(python|py)[\d.]*$", prog, re.A):
         i = 0
         while i < len(args) and re.fullmatch(r"-[uBOsSEIqvbdRP]+", args[i]):
             i += 1
-        return args[i:i + 3] == ["-m", "mcpgate", "run"]
+        return args[i:i + 3] in [["-m", m, "run"] for m in _GATEWAY_MODULES]
     return False
 
 
@@ -1801,7 +1808,7 @@ def render_sarif(res: Result, root: str) -> str:
         "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
         "version": "2.1.0",
         "runs": [{
-            "tool": {"driver": {"name": "mcpgate", "version": __version__, "rules": [
+            "tool": {"driver": {"name": "mcpwarden-gate", "version": __version__, "rules": [
                 {"id": i, "shortDescription": {"text": RULES[i][1]},
                  "defaultConfiguration": {"level": _SARIF_LEVEL[RULES[i][0]]}} for i in ids]}},
             "results": results,
@@ -1837,7 +1844,7 @@ def _tname(raw: str) -> str:
 
 def suggest_policy(res: Result) -> tuple[str, int]:
     """A starting ``gateway.toml`` from the stdio servers found. No tools, no rights (deny by default)."""
-    L = ["# Erzeugt von `mcpgate scan`. Unvollständig: keine Tools, kein Profil mit Rechten. Dann `review`/`derive`.",
+    L = ["# Erzeugt von `mcpwarden-gate scan`. Unvollständig: keine Tools, kein Profil mit Rechten. Dann `review`/`derive`.",
          "", "[gateway]", 'owner = ""', "egress_allow = []", 'lockfile = "mcp.lock.json"',
          'audit_log = "audit/"', 'initial_labels = ["D"]', ""]
     stdio = sorted((e for e in res.entries if e.kind == "stdio" and e.policy_cmd),

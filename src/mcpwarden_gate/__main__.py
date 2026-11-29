@@ -1,11 +1,11 @@
 """Command line.
 
-  python -m mcpgate run    --policy gateway.toml --profile inbox_summary
-  python -m mcpgate review --policy gateway.toml      show tools, screening hints and drift
-  python -m mcpgate lock   --policy gateway.toml      pin what you just reviewed
-  python -m mcpgate report [--policy P] [--log PATH] [--out report.html] [--title TEXT]
+  python -m mcpwarden_gate run    --policy gateway.toml --profile inbox_summary
+  python -m mcpwarden_gate review --policy gateway.toml      show tools, screening hints and drift
+  python -m mcpwarden_gate lock   --policy gateway.toml      pin what you just reviewed
+  python -m mcpwarden_gate report [--policy P] [--log PATH] [--out report.html] [--title TEXT]
                                                        one self-contained HTML report of the audit log
-  python -m mcpgate scan   [--root DIR] [--home DIR] [--path FILE ...] [--client NAME ...] [--format text|json|sarif]
+  python -m mcpwarden_gate scan   [--root DIR] [--home DIR] [--path FILE ...] [--client NAME ...] [--format text|json|sarif]
                            [--out FILE|-] [--fail-on LEVEL] [--policy P] [--suggest-policy FILE] [--force]
                                        static check of MCP client configurations (never starts a server)
 """
@@ -25,7 +25,7 @@ from .policy import derive, recipient_fields
 from .stdio import Upstream
 
 
-NO_LOCK = ("no lock file: nothing was started. Check the commands, then run `mcpgate lock` "
+NO_LOCK = ("no lock file: nothing was started. Check the commands, then run `mcpwarden-gate lock` "
            "(it starts each server once and pins what it finds)")
 
 
@@ -256,7 +256,7 @@ def _refuse_out(out: str, path: Path) -> str | None:
 def _write_atomic(out: str, data: bytes) -> None:
     """Write ``data`` to ``out`` so that a failure leaves nothing half written and an existing
     file untouched: a temporary file (mode 0600) in the target directory, then ``os.replace``."""
-    fd, tmp = tempfile.mkstemp(prefix=".mcpgate-report-", suffix=".tmp", dir=os.path.dirname(os.path.abspath(out)))
+    fd, tmp = tempfile.mkstemp(prefix=".mcpwarden-gate-report-", suffix=".tmp", dir=os.path.dirname(os.path.abspath(out)))
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(data)
@@ -488,7 +488,7 @@ def lock(policy: Policy, start_changed: bool = False) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(prog="mcpgate", description="Policy gateway for the Model Context Protocol")
+    p = argparse.ArgumentParser(prog="mcpwarden-gate", description="Policy gateway for the Model Context Protocol")
     p.add_argument("command", choices=["run", "review", "lock", "probe", "approve",
                                         "derive", "test", "export", "evidence", "report", "scan"])
     p.add_argument("--policy", default=None, help="policy file (default gateway.toml; report: the allowlist is only used when given)")
@@ -502,9 +502,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--traces", help="derive/test: benign tool-call trace corpus (JSON)")
     p.add_argument("--meta", help="derive: tool metadata (JSON)")
     p.add_argument("--out", default=None,
-                   help="derive/export: output path, or - for stdout (default -); report: HTML file (default mcpgate-report.html); scan: output file (default -)")
+                   help="derive/export: output path, or - for stdout (default -); report: HTML file (default mcpwarden-gate-report.html); scan: output file (default -)")
     p.add_argument("--log", help="report: audit log file or directory (default: audit_log of the policy)")
-    p.add_argument("--title", default="mcpgate report", help="report: title of the page")
+    p.add_argument("--title", default="mcpwarden-gate report", help="report: title of the page")
     p.add_argument("--seal", help="evidence: write a sealed bundle to this path")
     p.add_argument("--verify", help="evidence: verify a sealed bundle at this path")
     p.add_argument("--verify-log", action="store_true",
@@ -539,7 +539,7 @@ def main(argv: list[str] | None = None) -> int:
         except (OSError, ValueError) as exc:
             print(f"cannot load the policy {a.policy}: {exc}", file=sys.stderr)
             return 2
-        return report_cmd(pol, a.log, a.out or "mcpgate-report.html", a.title, policy_given)
+        return report_cmd(pol, a.log, a.out or "mcpwarden-gate-report.html", a.title, policy_given)
     policy = Policy.load(a.policy)
     if a.command == "review":
         return review(policy, a.start_changed)

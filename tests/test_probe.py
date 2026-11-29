@@ -2,9 +2,9 @@
 
 from pathlib import Path
 
-from mcpgate import probe
-from mcpgate.config import Policy, ToolPolicy
-from mcpgate.policy import derive
+from mcpwarden_gate import probe
+from mcpwarden_gate.config import Policy, ToolPolicy
+from mcpwarden_gate.policy import derive
 
 ROOT = Path(__file__).resolve().parents[1]
 MAIL = {"type": "object", "required": ["to", "subject", "body"],

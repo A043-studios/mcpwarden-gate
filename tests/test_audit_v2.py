@@ -20,11 +20,11 @@ from pathlib import Path
 
 import pytest
 
-from mcpgate import __main__ as cli
-from mcpgate import evidence as ev
-from mcpgate.audit import Audit
-from mcpgate.config import Policy
-from mcpgate.gateway import Gateway
+from mcpwarden_gate import __main__ as cli
+from mcpwarden_gate import evidence as ev
+from mcpwarden_gate.audit import Audit
+from mcpwarden_gate.config import Policy
+from mcpwarden_gate.gateway import Gateway
 
 ROOT = Path(__file__).resolve().parents[1]
 GENESIS = "mcpgate-evidence-v1"
@@ -659,7 +659,7 @@ class _Upstream:
 
 
 def test_arguments_never_appear_in_plaintext_in_the_log(tmp_path):
-    from mcpgate.policy import derive
+    from mcpwarden_gate.policy import derive
     log = tmp_path / "audit.jsonl"
     pol = Policy.load(ROOT / "gateway.toml")
     gw = Gateway(pol, "assistant", stdin=io.StringIO(), stdout=io.StringIO(), audit=Audit(log, keep_events=True))
@@ -677,7 +677,7 @@ def test_arguments_never_appear_in_plaintext_in_the_log(tmp_path):
 
 
 def test_secret_in_arguments_is_absent_from_every_line_in_directory_mode(tmp_path):
-    from mcpgate.policy import derive
+    from mcpwarden_gate.policy import derive
     d = tmp_path / "logs"
     d.mkdir()
     pol = Policy.load(ROOT / "gateway.toml")
@@ -860,7 +860,7 @@ def test_cli_verify_log_via_python_dash_m_returns_the_exit_code(tmp_path):
     p = tmp_path / "audit.jsonl"
     write_session(Audit(p))
     env = {**os.environ, "PYTHONPATH": str(ROOT / "src") + os.pathsep + os.environ.get("PYTHONPATH", "")}
-    cmd = [sys.executable, "-m", "mcpgate", "evidence", "--policy", str(tmp_path / "gateway.toml"), "--verify-log"]
+    cmd = [sys.executable, "-m", "mcpwarden_gate", "evidence", "--policy", str(tmp_path / "gateway.toml"), "--verify-log"]
     ok = subprocess.run(cmd, cwd=tmp_path, env=env, capture_output=True, text=True)
     assert ok.returncode == 0, ok.stderr
     rows = read_lines(p)

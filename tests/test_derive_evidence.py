@@ -1,9 +1,9 @@
 """Paper 5: derive a policy from behaviour, export it, and seal the audit log as evidence."""
 
-from mcpgate import policygen as drv
-from mcpgate import evidence as ev
-from mcpgate.config import Policy
-from mcpgate.sanitize import host_allowed
+from mcpwarden_gate import policygen as drv
+from mcpwarden_gate import evidence as ev
+from mcpwarden_gate.config import Policy
+from mcpwarden_gate.sanitize import host_allowed
 
 TRACES = [
     {"tool": "mail.read_inbox", "args": {}},

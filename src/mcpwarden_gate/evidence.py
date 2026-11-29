@@ -4,7 +4,7 @@ Paper 2 made the gateway write an append-only log: for every call, the tool, the
 one reason, the destinations, and a hash of the arguments -- never the arguments themselves, since
 they may hold the very data the gateway protects. This module turns that log into a *sealed*
 evidence record: a hash chain over the entries, so any later change -- an edited reason, a deleted
-denial, a reordered pair -- breaks the seal. ``mcpgate evidence`` seals the log, verifies a seal,
+denial, a reordered pair -- breaks the seal. ``mcpwarden-gate evidence`` seals the log, verifies a seal,
 and renders what happened.
 
 It answers two questions a log alone does not: can I prove the record was not altered, and did any

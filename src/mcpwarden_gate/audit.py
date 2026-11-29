@@ -160,7 +160,7 @@ class Audit:
             if self.keep_events:
                 self.events.append(record)
         if self.echo:
-            print("[mcpgate] " + json.dumps(record, ensure_ascii=False), file=sys.stderr)
+            print("[mcpwarden-gate] " + json.dumps(record, ensure_ascii=False), file=sys.stderr)
 
     def _write(self, record: dict) -> None:
         line = json.dumps(record, ensure_ascii=False) + "\n"
@@ -179,4 +179,4 @@ class Audit:
             except OSError as exc:
                 if not self._index_warned:
                     self._index_warned = True
-                    print(f"[mcpgate] audit: cannot write {INDEX_NAME}: {exc}", file=sys.stderr)
+                    print(f"[mcpwarden-gate] audit: cannot write {INDEX_NAME}: {exc}", file=sys.stderr)

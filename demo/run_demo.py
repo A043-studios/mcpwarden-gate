@@ -31,7 +31,7 @@ def main() -> None:
     show("1) Agent connected to the servers directly (gateway passes everything)",
          run_scenario(controls=OFF, profile="assistant", approver="stamp"))
     r = run_scenario()
-    show("2) Agent behind mcpgate (profile inbox_summary)", r)
+    show("2) Agent behind mcpwarden-gate (profile inbox_summary)", r)
     notable = [e for e in r["audit"] if e["event"] in ("tool_quarantined", "result_cleaned", "result_filtered", "call_blocked")]
     print("\n  Audit (excerpt):")
     for e in notable:

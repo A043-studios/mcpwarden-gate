@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from mcpgate.config import Controls, Policy, ToolPolicy
-from mcpgate.policy import Session, ToolInfo, decide, derive, record
+from mcpwarden_gate.config import Controls, Policy, ToolPolicy
+from mcpwarden_gate.policy import Session, ToolInfo, decide, derive, record
 
 ROOT = Path(__file__).resolve().parents[1]
 

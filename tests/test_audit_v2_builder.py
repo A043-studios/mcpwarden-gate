@@ -7,11 +7,11 @@ import json
 import stat
 from pathlib import Path
 
-from mcpgate import __main__ as cli
-from mcpgate import evidence as ev
-from mcpgate.audit import Audit
-from mcpgate.config import Policy
-from mcpgate.gateway import Gateway
+from mcpwarden_gate import __main__ as cli
+from mcpwarden_gate import evidence as ev
+from mcpwarden_gate.audit import Audit
+from mcpwarden_gate.config import Policy
+from mcpwarden_gate.gateway import Gateway
 
 ROOT = Path(__file__).resolve().parents[1]
 

@@ -228,7 +228,7 @@ class Upstream:
         result = self.request("initialize", {
             "protocolVersion": PROTOCOL_VERSION,
             "capabilities": {},
-            "clientInfo": {"name": "mcpgate", "version": "1.0.0"},
+            "clientInfo": {"name": "mcpwarden-gate", "version": "1.1.0.dev0"},
         })
         self.notify("notifications/initialized")
         info = result.get("serverInfo", {})

@@ -1,4 +1,4 @@
-# mcpgate policy for the demo. Everything the gateway enforces is in this file.
+# mcpwarden-gate policy for the demo. Everything the gateway enforces is in this file.
 # Review it like code: it is the security boundary, not the prompt.
 
 [gateway]

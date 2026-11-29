@@ -7,12 +7,12 @@ import shutil
 import sys
 from pathlib import Path
 
-from mcpgate import __main__ as cli
-from mcpgate.audit import Audit
-from mcpgate.config import Policy
-from mcpgate.gateway import Gateway
-from mcpgate.policy import derive
-from mcpgate.stdio import RpcError
+from mcpwarden_gate import __main__ as cli
+from mcpwarden_gate.audit import Audit
+from mcpwarden_gate.config import Policy
+from mcpwarden_gate.gateway import Gateway
+from mcpwarden_gate.policy import derive
+from mcpwarden_gate.stdio import RpcError
 
 ROOT = Path(__file__).resolve().parents[1]
 

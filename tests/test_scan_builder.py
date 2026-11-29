@@ -1,4 +1,4 @@
-"""Smoke tests of the builder for ``mcpgate scan`` (the full suite is written from the spec)."""
+"""Smoke tests of the builder for ``mcpwarden-gate scan`` (the full suite is written from the spec)."""
 
 from __future__ import annotations
 
@@ -7,8 +7,8 @@ import os
 
 import pytest
 
-from mcpgate.__main__ import main
-from mcpgate.config import Policy
+from mcpwarden_gate.__main__ import main
+from mcpwarden_gate.config import Policy
 
 SECRETS = ["supersecretvalue123", "hunter2hunter2", "ghp_abcdefghijklmnop", "abcdef123456"]
 CONFIG = """{
@@ -122,7 +122,7 @@ def test_explicit_missing_path_and_empty_search(tmp_path, capsys):
 def test_sarif_shape(proj, capsys):
     _, out, _ = _run(capsys, *_args(proj, "--format", "sarif", "--fail-on", "never"))
     run = json.loads(out)["runs"][0]
-    assert run["tool"]["driver"]["name"] == "mcpgate"
+    assert run["tool"]["driver"]["name"] == "mcpwarden-gate"
     r = run["results"][0]
     assert r["locations"][0]["physicalLocation"]["artifactLocation"]["uri"] == ".mcp.json"
     assert r["level"] in ("error", "warning", "note")

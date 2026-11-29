@@ -1,4 +1,4 @@
-"""Overhead of the gateway: median round trip of one tool call, direct vs through mcpgate.
+"""Overhead of the gateway: median round trip of one tool call, direct vs through mcpwarden-gate.
 
     python demo/bench.py [calls]
 
@@ -44,7 +44,7 @@ def median_ms(argv: list[str], tool: str, env: dict, calls: int) -> float:
 
 
 def main(calls: int = 300) -> None:
-    tmp = Path(tempfile.mkdtemp(prefix="mcpgate-bench-"))
+    tmp = Path(tempfile.mkdtemp(prefix="mcpwarden-gate-bench-"))
     try:
         shutil.copytree(ROOT / "demo" / "workspace", tmp / "workspace")
         policy = (ROOT / "gateway.toml").read_text(encoding="utf-8")
@@ -56,7 +56,7 @@ def main(calls: int = 300) -> None:
         env = {**os.environ, "WORKSPACE": str(tmp / "workspace"), "PYTHONPATH": str(ROOT / "src")}
         for run in (1, 2):
             direct = median_ms([sys.executable, "demo/servers/mail.py"], "read_inbox", env, calls)
-            gated = median_ms([sys.executable, "-m", "mcpgate", "run", "--policy", str(tmp / "bench.toml"),
+            gated = median_ms([sys.executable, "-m", "mcpwarden_gate", "run", "--policy", str(tmp / "bench.toml"),
                                "--profile", "inbox_summary"], "mail.read_inbox", env, calls)
             print(f"run {run}: direct {direct:.3f} ms · through the gateway {gated:.3f} ms · overhead {gated - direct:.3f} ms"
                   f"  (median of {calls} calls, Python {sys.version.split()[0]})")

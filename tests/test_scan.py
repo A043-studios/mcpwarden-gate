@@ -1,8 +1,8 @@
-"""`mcpgate scan`, written from docs/SPEC-scan.md (sections 1-7) only.
+"""`mcpwarden-gate scan`, written from docs/SPEC-scan.md (sections 1-7) only.
 
-Black-box. Most tests call `mcpgate.__main__.main(["scan", ...])` with capsys; exit codes, hostile
+Black-box. Most tests call `mcpwarden_gate.__main__.main(["scan", ...])` with capsys; exit codes, hostile
 files that could hang (FIFO, huge sparse file) and the defaults (`--home`/`--root` omitted) run in a
-subprocess (`python -m mcpgate scan`). Every in-process test sets `--home` and `--root` to directories
+subprocess (`python -m mcpwarden_gate scan`). Every in-process test sets `--home` and `--root` to directories
 under tmp_path, so nothing real is read. The one deliberate exception is the parent-directory walk of
 `.mcp.json` when `--root` is NOT below `--home` (the spec says: up to the filesystem root); there the
 real ancestors of tmp_path are read too, which is only a risk if one of them holds a `.mcp.json`.
@@ -28,8 +28,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from mcpgate.__main__ import main
-from mcpgate.config import Policy
+from mcpwarden_gate.__main__ import main
+from mcpwarden_gate.config import Policy
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
@@ -157,7 +157,7 @@ def sp(args, cwd=None, home=None, timeout=60, extra_env=None):
         env["HOME"] = str(home)
         env["USERPROFILE"] = str(home)
     env.update(extra_env or {})
-    p = subprocess.run([sys.executable, "-m", "mcpgate", *[str(a) for a in args]],
+    p = subprocess.run([sys.executable, "-m", "mcpwarden_gate", *[str(a) for a in args]],
                        capture_output=True, cwd=str(cwd) if cwd else None, env=env, timeout=timeout)
     return Res(p.returncode, p.stdout.decode("utf-8", "replace"), p.stderr.decode("utf-8", "replace"))
 
@@ -588,7 +588,7 @@ P001_NEG = {
     "docker-digest": S("docker", "run", "-i", "--rm", "img@" + DIGEST),
     "docker-tag-and-digest": S("docker", "run", "-i", "--rm", "reg.example/img:1.2.3@" + DIGEST),
     "podman-digest": S("podman", "run", "-i", "--rm", "img@" + DIGEST),
-    "mcpgate": S("mcpgate", "run", "--policy", "gateway.toml"),
+    "mcpwarden-gate": S("mcpwarden-gate", "run", "--policy", "gateway.toml"),
     "win-exact": S("C:\\tools\\npx.cmd", "some-pkg@1.2.3"),
     "env-exact": S("env", "FOO=1", "npx", "some-pkg@1.2.3"),
     "sudo-exact": S("sudo", "npx", "some-pkg@1.2.3"),
@@ -911,7 +911,7 @@ def test_p006_positive(cmd, ws, capsys):
     assert sevs(fs, "P006") == {"medium"}, fs
 
 
-@pytest.mark.parametrize("cmd", ["/usr/local/bin/tool", "node", "/opt/tools/server", "python3", "mcpgate"])
+@pytest.mark.parametrize("cmd", ["/usr/local/bin/tool", "node", "/opt/tools/server", "python3", "mcpwarden-gate"])
 def test_p006_negative(cmd, ws, capsys):
     assert "P006" not in ids(findings_for(capsys, ws, S(cmd)))
 
@@ -993,15 +993,15 @@ def test_p008_positive_exactly_one_info(entry, ws, capsys):
 
 
 @pytest.mark.parametrize("entry", [
-    S("mcpgate", "run", "--policy", "gateway.toml"),
-    S("python3", "-m", "mcpgate", "run", "--policy", "gateway.toml"),
-    S("python", "-m", "mcpgate", "run"),
-    S("/usr/bin/python3", "-m", "mcpgate", "run"),
-    S("C:\\x\\mcpgate.exe", "run", "--policy", "g.toml"),
-    S("python.exe", "-m", "mcpgate", "run"),
-    S("env", "X=1", "mcpgate", "run", "--policy", "g.toml"),
-    S("/usr/local/bin/mcpgate", "run", "--policy", "g.toml"),
-], ids=["mcpgate", "python3-m", "python-m", "abs-python-m", "win-exe", "python.exe-m", "env-mcpgate", "abs-mcpgate"])
+    S("mcpwarden-gate", "run", "--policy", "gateway.toml"),
+    S("python3", "-m", "mcpwarden_gate", "run", "--policy", "gateway.toml"),
+    S("python", "-m", "mcpwarden_gate", "run"),
+    S("/usr/bin/python3", "-m", "mcpwarden_gate", "run"),
+    S("C:\\x\\mcpwarden-gate.exe", "run", "--policy", "g.toml"),
+    S("python.exe", "-m", "mcpwarden_gate", "run"),
+    S("env", "X=1", "mcpwarden-gate", "run", "--policy", "g.toml"),
+    S("/usr/local/bin/mcpwarden-gate", "run", "--policy", "g.toml"),
+], ids=["mcpwarden-gate", "python3-m", "python-m", "abs-python-m", "win-exe", "python.exe-m", "env-mcpwarden-gate", "abs-mcpwarden-gate"])
 def test_p008_negative_for_servers_behind_the_gateway(entry, ws, capsys):
     assert "P008" not in ids(findings_for(capsys, ws, entry))
 
@@ -1126,7 +1126,7 @@ def test_p011_program_behind_sudo_is_also_checked(ws, capsys):
 
 # =========================================================================== S001 / S002
 def test_s001_negative_valid_config(ws, capsys):
-    mcp(ws, {"a": S("mcpgate", "run")})
+    mcp(ws, {"a": S("mcpwarden-gate", "run")})
     r, data = jscan(capsys, ws)
     assert "S001" not in ids(data["findings"]) and data["summary"]["unchecked"] == 0
     assert data["configs"][0]["status"] == "ok"
@@ -1243,7 +1243,7 @@ def test_s002_positive(entry, ws, capsys):
     assert not ids(fs) & {"P001", "P002", "P004", "P008"}, "an unreadable entry is not evaluated"
 
 
-@pytest.mark.parametrize("entry", [S("mcpgate", "run"), S("node", "x.js", env={"A": "b"}), R("https://x.example/m"),
+@pytest.mark.parametrize("entry", [S("mcpwarden-gate", "run"), S("node", "x.js", env={"A": "b"}), R("https://x.example/m"),
                                    {"serverUrl": "https://x.example/m"}, S("node", "x.js", args=[])],
                          ids=["stdio", "stdio-env", "url", "serverUrl", "empty-args"])
 def test_s002_negative(entry, ws, capsys):
@@ -1323,10 +1323,10 @@ def test_hostile_nan_and_infinity(raw, ws):
 
 
 @pytest.mark.parametrize("raw", [
-    '{"mcpServers":{"a":{"command":"mcpgate","args":["run"]},"a":{"command":"npx","args":["pkg"]}}}',
-    '{"mcpServers":{"a":{"command":"npx","args":["pkg"]},"a":{"command":"mcpgate","args":["run"]}}}',
-    '{"mcpServers":{"a":{"command":"mcpgate"}},"mcpServers":{"a":{"command":"npx","args":["pkg"]}}}',
-    '{"mcpServers":{"a":{"command":"mcpgate","command":"npx","args":["pkg"]}}}',
+    '{"mcpServers":{"a":{"command":"mcpwarden-gate","args":["run"]},"a":{"command":"npx","args":["pkg"]}}}',
+    '{"mcpServers":{"a":{"command":"npx","args":["pkg"]},"a":{"command":"mcpwarden-gate","args":["run"]}}}',
+    '{"mcpServers":{"a":{"command":"mcpwarden-gate"}},"mcpServers":{"a":{"command":"npx","args":["pkg"]}}}',
+    '{"mcpServers":{"a":{"command":"mcpwarden-gate","command":"npx","args":["pkg"]}}}',
 ], ids=["last-bad", "first-bad", "list-twice", "command-twice"])
 def test_hostile_duplicate_keys_not_silently_the_benign_one(raw, ws):
     out = _hostile(ws, raw)
@@ -1415,7 +1415,7 @@ def test_hostile_huge_sparse_file_is_not_read(ws):
 
 
 def test_hostile_many_servers_limit_2000(ws, capsys):
-    servers = {f"s{i:05d}": S("mcpgate", "run") for i in range(2500)}
+    servers = {f"s{i:05d}": S("mcpwarden-gate", "run") for i in range(2500)}
     mcp(ws, servers)
     r, data = jscan(capsys, ws)
     s001 = [f for f in data["findings"] if f["id"] == "S001"]
@@ -1427,7 +1427,7 @@ def test_hostile_many_servers_limit_2000(ws, capsys):
 
 
 def test_exactly_2000_servers_is_not_truncated(ws, capsys):
-    mcp(ws, {f"s{i:05d}": S("mcpgate", "run") for i in range(2000)})
+    mcp(ws, {f"s{i:05d}": S("mcpwarden-gate", "run") for i in range(2000)})
     r, data = jscan(capsys, ws)
     assert "S001" not in ids(data["findings"])
     assert data["summary"]["servers"] == 2000
@@ -1605,7 +1605,7 @@ def check_sarif(doc):
     assert isinstance(doc.get("$schema", ""), str)
     assert isinstance(doc["runs"], list) and len(doc["runs"]) == 1
     run_ = doc["runs"][0]
-    assert run_["tool"]["driver"]["name"] == "mcpgate"
+    assert run_["tool"]["driver"]["name"] == "mcpwarden-gate"
     rules = run_["tool"]["driver"]["rules"]
     assert isinstance(rules, list)
     rule_ids = [r["id"] for r in rules]
@@ -1680,7 +1680,7 @@ LEVEL_ENTRIES = {
     "high": S("npx", "pkg"),                       # P001 high (+ P008 info)
     "medium": {"command": 5},                       # S002 medium only
     "info": R("https://mcp.example.com/m"),         # P005 info only
-    "none": S("mcpgate", "run", "--policy", "g.toml"),
+    "none": S("mcpwarden-gate", "run", "--policy", "g.toml"),
 }
 
 
@@ -1720,7 +1720,7 @@ def test_exit_codes_in_subprocess(ws):
     assert sp_scan(ws, "--run").rc == 2
     assert sp_scan(ws, "--path", ws.tmp / "missing.json").rc == 2
     assert sp(["scan", "--format", "nope"]).rc == 2
-    mcp(ws, {"s": S("mcpgate", "run")})
+    mcp(ws, {"s": S("mcpwarden-gate", "run")})
     assert sp_scan(ws, fail_on="info").rc == 0
 
 
@@ -1904,7 +1904,7 @@ def test_suggest_gateway_section_and_profile(ws, capsys):
 def test_suggest_header_says_incomplete(ws, capsys):
     r, target = _suggest(ws, capsys, {"a": S("npx", "pkg@1.2.3")})
     head = "\n".join(target.read_text(encoding="utf-8").splitlines()[:6])
-    assert "Erzeugt von" in head and "mcpgate scan" in head and "Unvollständig" in head
+    assert "Erzeugt von" in head and "mcpwarden-gate scan" in head and "Unvollständig" in head
     assert "review" in head and "derive" in head
 
 
@@ -2288,7 +2288,7 @@ HERMETIC_SERVERS = {
     "docker": S("docker", "run", "--privileged", "img"),
     "http": R("http://example.com/mcp", headers={"Authorization": "Bearer " + SECRET}),
     "https": R("https://example.com/mcp"),
-    "py": S("python3", "-m", "mcpgate", "run"),
+    "py": S("python3", "-m", "mcpwarden_gate", "run"),
     "script": S("/bin/sh", "x"),
     "tmp": S("/tmp/evil"),
     "rel": S("./evil"),

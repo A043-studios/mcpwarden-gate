@@ -204,7 +204,7 @@ class PendingQueue:
     """A file-backed queue of gated calls awaiting a person: one JSON object per line.
 
     NOT CONNECTED TO THE GATEWAY. Nothing in the gateway calls ``add``: a gated call is asked
-    through the client's own elicitation (or denied), never queued. The queue and ``mcpgate approve``
+    through the client's own elicitation (or denied), never queued. The queue and ``mcpwarden-gate approve``
     are a building block for a later stage, and on their own they decide nothing.
 
     Decisions are UNSIGNED. ``decide`` appends a line that says who (a name the caller supplies) and

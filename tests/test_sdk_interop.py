@@ -25,7 +25,7 @@ def _is_error(res) -> bool:   # SDK 1.x: isError, SDK 2.x: is_error
 
 def _params(ws: str, policy: str = "gateway.toml", profile: str = "inbox_summary") -> StdioServerParameters:
     return StdioServerParameters(
-        command=sys.executable, args=["-m", "mcpgate", "run", "--policy", policy, "--profile", profile],
+        command=sys.executable, args=["-m", "mcpwarden_gate", "run", "--policy", policy, "--profile", profile],
         env={**os.environ, "PYTHONPATH": str(ROOT / "src"), "WORKSPACE": ws}, cwd=str(ROOT))
 
 

@@ -1,4 +1,4 @@
-"""``mcpgate report``: one self-contained, deterministic HTML file from an audit log.
+"""``mcpwarden-gate report``: one self-contained, deterministic HTML file from an audit log.
 
 The report only reads: it shows what the log says (decisions, reasons, labels, destinations,
 approvals), never more, and it never decides anything. Chain checks are not done here: the result
@@ -653,7 +653,7 @@ def _quarantine(sessions: list[_Session]) -> str:
 
 # ---------------------------------------------------------------------------------- entry point
 def render(records: list[dict], *, verify: dict | None = None, policy=None,
-           title: str = "mcpgate report", source_sha256: str = "") -> str:
+           title: str = "mcpwarden-gate report", source_sha256: str = "") -> str:
     """The report as one HTML document (a ``str``).
 
     ``records`` come from ``evidence.load_log``. ``verify`` is the result of ``evidence.verify_log``
@@ -703,7 +703,7 @@ def render(records: list[dict], *, verify: dict | None = None, policy=None,
               _approvals(sessions), _quarantine(sessions), "</main>"]
     src = _t(source_sha256) if source_sha256 else "nicht angegeben"
     parts.append(
-        f'<footer><p>mcpgate report {REPORT_VERSION} (mcpgate {_t(__version__, 20)}) · '
+        f'<footer><p>mcpwarden-gate report {REPORT_VERSION} (mcpwarden-gate {_t(__version__, 20)}) · '
         f'SHA-256 der Eingabelog-Bytes: <code>{src}</code>'
         + ".</p><p>Zeigt nur, was im Log steht. Kein Erzeugungszeitpunkt, damit gleiche Eingabe gleiche Ausgabe ergibt.</p></footer>")
     parts.append("</body></html>\n")

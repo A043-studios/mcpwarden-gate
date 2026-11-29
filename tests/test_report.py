@@ -1,7 +1,7 @@
-"""`mcpgate report`, written from docs/SPEC-report.md (section 5, acceptance) only.
+"""`mcpwarden-gate report`, written from docs/SPEC-report.md (section 5, acceptance) only.
 
-Black-box: every test calls the CLI in a subprocess (`python -m mcpgate report ...`) and inspects the
-HTML with html.parser. The module `mcpgate.report` is never imported. Input logs are synthetic:
+Black-box: every test calls the CLI in a subprocess (`python -m mcpwarden_gate report ...`) and inspects the
+HTML with html.parser. The module `mcpwarden_gate.report` is never imported. Input logs are synthetic:
 `Audit(...)` for ordinary v2 logs, hand-written chained JSONL for v1, tampered, XSS and label logs.
 
 The spec does not fix headings, ids (other than `#s-<session_id>`), class names or wording of banners
@@ -23,8 +23,8 @@ from pathlib import Path
 
 import pytest
 
-from mcpgate import evidence as ev
-from mcpgate.audit import Audit
+from mcpwarden_gate import evidence as ev
+from mcpwarden_gate.audit import Audit
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
@@ -107,7 +107,7 @@ def policy_file(tmp_path):
 
 # --------------------------------------------------------------------------- CLI runner
 def run(log, out=None, policy=None, extra=(), cwd=None, env=None, timeout=180):
-    cmd = [PY, "-m", "mcpgate", "report"]
+    cmd = [PY, "-m", "mcpwarden_gate", "report"]
     if policy is not None:
         cmd += ["--policy", str(policy)]
     if log is not None:
@@ -254,10 +254,10 @@ def test_exit_0_and_file_written(tmp_path, log_file):
     assert out.read_bytes().lstrip().lower().startswith(b"<!doctype html")
 
 
-def test_default_out_is_mcpgate_report_html_in_cwd(tmp_path, log_file, policy_file):
+def test_default_out_is_mcpwarden_gate_report_html_in_cwd(tmp_path, log_file, policy_file):
     cp = run(log_file, policy=policy_file, cwd=tmp_path)
     assert cp.returncode == 0, cp.stderr
-    assert (tmp_path / "mcpgate-report.html").is_file()
+    assert (tmp_path / "mcpwarden-gate-report.html").is_file()
 
 
 def test_out_dash_writes_to_stdout_and_creates_no_file(tmp_path, log_file, policy_file):
@@ -265,7 +265,7 @@ def test_out_dash_writes_to_stdout_and_creates_no_file(tmp_path, log_file, polic
     assert cp.returncode == 0, cp.stderr
     assert cp.stdout.lstrip().lower().startswith(b"<!doctype html")
     assert not (tmp_path / "-").exists()
-    assert not (tmp_path / "mcpgate-report.html").exists()
+    assert not (tmp_path / "mcpwarden-gate-report.html").exists()
     # same bytes as the file variant
     out = tmp_path / "f.html"
     assert run(log_file, out=out, policy=policy_file, cwd=tmp_path).returncode == 0

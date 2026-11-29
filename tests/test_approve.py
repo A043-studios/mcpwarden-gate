@@ -1,6 +1,6 @@
 """Paper 4: the readable-approval core — normaliser, obfuscation flags, prompt invariants."""
 
-from mcpgate import approve
+from mcpwarden_gate import approve
 
 
 def _one(to, recipient_args=("to",)):

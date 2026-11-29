@@ -19,12 +19,12 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
-from mcpgate import evidence as ev  # noqa: E402
-from mcpgate import report  # noqa: E402
-from mcpgate.audit import Audit  # noqa: E402
-from mcpgate.config import Controls, Policy, ToolPolicy  # noqa: E402
-from mcpgate.gateway import Gateway  # noqa: E402
-from mcpgate.policy import derive  # noqa: E402
+from mcpwarden_gate import evidence as ev  # noqa: E402
+from mcpwarden_gate import report  # noqa: E402
+from mcpwarden_gate.audit import Audit  # noqa: E402
+from mcpwarden_gate.config import Controls, Policy, ToolPolicy  # noqa: E402
+from mcpwarden_gate.gateway import Gateway  # noqa: E402
+from mcpwarden_gate.policy import derive  # noqa: E402
 
 OUT = Path(__file__).with_name("report-demo.html")
 SESSION_IDS = ["a1b2c3d4e5f60718", "0f1e2d3c4b5a6978"]
@@ -73,8 +73,8 @@ def build_log(directory: Path) -> None:
     """Two sessions into ``directory`` (one file each): A reaches Rule of Two, B runs on a changed policy."""
     ids = iter(SESSION_IDS)
     ticks = itertools.count()
-    with mock.patch("mcpgate.audit.secrets.token_hex", lambda n=8: next(ids)), \
-            mock.patch("mcpgate.audit.time.time", lambda: 1_790_000_000.0 + 0.25 * next(ticks)):
+    with mock.patch("mcpwarden_gate.audit.secrets.token_hex", lambda n=8: next(ids)), \
+            mock.patch("mcpwarden_gate.audit.time.time", lambda: 1_790_000_000.0 + 0.25 * next(ticks)):
         a = make_gateway(directory / f"{SESSION_IDS[0]}.jsonl", POLICY_HASHES[0], [False, True], set())
         call(a, "mail.nope", {})                                                        # labels: none
         call(a, "files.read_file", {"path": "notes.txt"})                               # D
@@ -99,7 +99,7 @@ def build() -> str:
         assert not bad
         policy = Policy.load(ROOT / "gateway.toml")                      # only egress_allow is used
         return report.render(records, verify=ev.verify_log(records, directory=True), policy=policy,
-                             title="mcpgate report (Beispiel, synthetisches Log)",
+                             title="mcpwarden-gate report (Beispiel, synthetisches Log)",
                              source_sha256=report.source_sha256(d))
 
 

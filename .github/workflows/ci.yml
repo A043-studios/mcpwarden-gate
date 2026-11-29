@@ -19,4 +19,4 @@ jobs:
       - run: pytest -v
       - run: python demo/run_demo.py
       - run: python demo/ablation.py
-      - run: PYTHONPATH=src python -m mcpgate review --policy gateway.toml
+      - run: PYTHONPATH=src python -m mcpwarden_gate review --policy gateway.toml

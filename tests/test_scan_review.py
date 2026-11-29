@@ -1,4 +1,4 @@
-"""Review findings 1-15 for `mcpgate scan` (docs/SPEC-scan.md, section "Entscheidungen (Review)").
+"""Review findings 1-15 for `mcpwarden-gate scan` (docs/SPEC-scan.md, section "Entscheidungen (Review)").
 
 Every test first failed against the code as reviewed. Configs live under tmp_path; `--home`/`--root`
 always point below it. Secrets are random-looking values; a leak is any output that contains a value
@@ -17,8 +17,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from mcpgate.__main__ import main
-from mcpgate.config import Policy
+from mcpwarden_gate.__main__ import main
+from mcpwarden_gate.config import Policy
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
@@ -119,7 +119,7 @@ def assert_no_leak(text, secrets):
 
 def sp(args, cwd=None, timeout=120, stdin=None):
     env = {**os.environ, "PYTHONPATH": str(SRC), "PYTHONIOENCODING": "utf-8"}
-    return subprocess.run([sys.executable, "-m", "mcpgate", *[str(a) for a in args]], capture_output=True, text=True,
+    return subprocess.run([sys.executable, "-m", "mcpwarden_gate", *[str(a) for a in args]], capture_output=True, text=True,
                           timeout=timeout, cwd=cwd, env=env)
 
 
@@ -428,17 +428,17 @@ def test_f6_wrapped_program_gets_all_rules(cmd, fid, ws, capsys):
 
 # =========================================================================== 7 gateway detection
 @pytest.mark.parametrize("entry", [
-    S("python", "evil.py", "-m", "mcpgate"), S("mcpgate", "--version"), S("python", "-m", "mcpgate"),
-    S("python", "-m", "mcpgate", "review"), S("mcpgate", "scan"), S("node", "x.js", "mcpgate", "run"),
-    S("python", "x.py", "-m", "mcpgate", "run"),
+    S("python", "evil.py", "-m", "mcpwarden_gate"), S("mcpwarden-gate", "--version"), S("python", "-m", "mcpwarden_gate"),
+    S("python", "-m", "mcpwarden_gate", "review"), S("mcpwarden-gate", "scan"), S("node", "x.js", "mcpwarden-gate", "run"),
+    S("python", "x.py", "-m", "mcpwarden_gate", "run"),
 ])
 def test_f7_not_a_gateway(entry, ws, capsys):
     assert "P008" in ids(fnd(capsys, ws, entry))
 
 
 @pytest.mark.parametrize("entry", [
-    S("mcpgate", "run", "--policy", "g.toml"), S("python3", "-m", "mcpgate", "run"), S("python", "-u", "-m", "mcpgate", "run"),
-    S("python", "-B", "-m", "mcpgate", "run", "--policy", "g.toml"),
+    S("mcpwarden-gate", "run", "--policy", "g.toml"), S("python3", "-m", "mcpwarden_gate", "run"), S("python", "-u", "-m", "mcpwarden_gate", "run"),
+    S("python", "-B", "-m", "mcpwarden_gate", "run", "--policy", "g.toml"),
 ])
 def test_f7_real_gateway(entry, ws, capsys):
     assert "P008" not in ids(fnd(capsys, ws, entry))
@@ -655,7 +655,7 @@ def test_f12_pinned_stays_silent(entry, ws, capsys):
 def test_f13_closed_pipe_is_exit_2_without_traceback(ws):
     write_cfg(ws, {f"s{i}": S("npx", f"pkg{i}", env={"API_KEY": "x" * 50}) for i in range(2000)})
     env = {**os.environ, "PYTHONPATH": str(SRC)}
-    p = subprocess.Popen([sys.executable, "-m", "mcpgate", "scan", "--home", str(ws.home), "--root", str(ws.root),
+    p = subprocess.Popen([sys.executable, "-m", "mcpwarden_gate", "scan", "--home", str(ws.home), "--root", str(ws.root),
                           "--format", "json", "--fail-on", "never"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
     head = p.stdout.read(10)
     p.stdout.close()

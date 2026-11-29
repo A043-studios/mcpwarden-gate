@@ -127,7 +127,7 @@ def policy_to_toml(policy: Policy, base: Path | None = None, trace_hosts: list[s
     parent directories. ``trace_hosts`` are the hosts that were taken from traces into egress_allow:
     they are listed in the header, because each one widens where data may go. (Text from outside is
     written as JSON strings there, so it cannot end the comment.)"""
-    L: list[str] = ["# Derived by `mcpgate derive`. Review this diff before trusting it."]
+    L: list[str] = ["# Derived by `mcpwarden-gate derive`. Review this diff before trusting it."]
     if trace_hosts:
         shown = ", ".join(json.dumps(h, ensure_ascii=True) for h in trace_hosts[:50])
         more = f" and {len(trace_hosts) - 50} more" if len(trace_hosts) > 50 else ""

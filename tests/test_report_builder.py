@@ -1,4 +1,4 @@
-"""Builder's own tests for ``mcpgate report`` (the independent spec tests live in test_report.py)."""
+"""Builder's own tests for ``mcpwarden-gate report`` (the independent spec tests live in test_report.py)."""
 
 import copy
 import importlib.util
@@ -8,11 +8,11 @@ from pathlib import Path
 
 import pytest
 
-from mcpgate import __main__ as cli
-from mcpgate import evidence as ev
-from mcpgate import report
-from mcpgate.audit import Audit
-from mcpgate.config import Policy
+from mcpwarden_gate import __main__ as cli
+from mcpwarden_gate import evidence as ev
+from mcpwarden_gate import report
+from mcpwarden_gate.audit import Audit
+from mcpwarden_gate.config import Policy
 
 ROOT = Path(__file__).resolve().parents[1]
 _spec = importlib.util.spec_from_file_location("make_report_demo", ROOT / "docs/examples/make_report_demo.py")
@@ -250,12 +250,12 @@ def test_cli_stdout_default_log_and_exit_codes(demo_log, tmp_path, capsys, monke
     (tmp_path / "gateway.toml").write_text((ROOT / "gateway.toml").read_text().replace(
         'audit_log = "audit.jsonl"', 'audit_log = "logs/"'))
     assert cli.main(["report", "--policy", str(tmp_path / "gateway.toml"), "--out", str(tmp_path / "x.html")]) == 2
-    monkeypatch.chdir(tmp_path)                                    # default out: mcpgate-report.html
+    monkeypatch.chdir(tmp_path)                                    # default out: mcpwarden-gate-report.html
     (tmp_path / "logs").mkdir()
     for f in demo_log.glob("*.jsonl"):
         (tmp_path / "logs" / f.name).write_bytes(f.read_bytes())
     assert cli.main(["report", "--policy", str(tmp_path / "gateway.toml")]) == 0
-    assert (tmp_path / "mcpgate-report.html").is_file()
+    assert (tmp_path / "mcpwarden-gate-report.html").is_file()
 
 
 def test_cli_broken_chain_exits_zero_with_banner(demo_log, tmp_path, capsys):

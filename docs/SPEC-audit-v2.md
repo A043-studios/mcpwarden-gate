@@ -56,7 +56,7 @@ Sessions-Zählung: `sessions` in `verify_log` und die Zeile „N session(s)" im 
 Ein Löschen der **letzten** Zeilen (Abschneiden) ist durch die Kette allein nicht erkennbar; ebenso das Abschneiden und anschließende Anhängen neuer Zeilen mit fortgesetzter Kette, solange kein `session_end` mehr folgt. Das ist eine dokumentierte Grenze (siehe D2: Verankerung und `docs/audit-v2-limits.md`), nur `unterminated` warnt.
 
 ## 6. CLI
-- `mcpgate evidence` bekommt `--verify-log` (prüft das Log mit `verify_log`, Exit 0/1; kein Log: Meldung und Exit 2; `--strict`: auch Warnungen, z. B. `empty_log`, ergeben Exit 1). `--verify`, `--verify-log` und `--seal` sind getrennte Aktionen; zusammen angegeben ist das ein Fehler (Exit 2).
+- `mcpwarden-gate evidence` bekommt `--verify-log` (prüft das Log mit `verify_log`, Exit 0/1; kein Log: Meldung und Exit 2; `--strict`: auch Warnungen, z. B. `empty_log`, ergeben Exit 1). `--verify`, `--verify-log` und `--seal` sind getrennte Aktionen; zusammen angegeben ist das ein Fehler (Exit 2).
 - `evidence --seal` verweigert mit Exit 1 (nichts geschrieben), wenn `load_log` unlesbare Zeilen meldet; `--force` versiegelt trotzdem und schreibt eine Warnung ins Output. Unlesbare Zeilen erzeugen immer eine Warnung auf stderr; der Bericht nennt „N unparsable lines".
 - `report()` zeigt zusätzlich Session-Anzahl und Policy-Hash(es), wenn vorhanden.
 

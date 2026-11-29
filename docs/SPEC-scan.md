@@ -1,4 +1,4 @@
-# Spec: `mcpgate scan` (C1)
+# Spec: `mcpwarden-gate scan` (C1)
 
 Ziel: Client-Konfigurationen lesen (Claude Desktop, Claude Code, Cursor, VS Code), die darin eingetragenen MCP-Server statisch bewerten und melden, was **vor** dem Gateway liegt: ungepinnte Starts, Klartext-Geheimnisse, Shell-Wrapper, unsichere Orte, Server ohne Gateway. Optional eine Start-`gateway.toml` ableiten. Zusammenspiel: `scan` (was ist installiert und riskant?) → `derive`/`export` → `review`/`lock` → `test`/`probe`.
 
@@ -9,7 +9,7 @@ Ziel: Client-Konfigurationen lesen (Claude Desktop, Claude Code, Cursor, VS Code
 - Keine neuen Laufzeit-Abhängigkeiten.
 
 ## 1. CLI
-`mcpgate scan [--root DIR] [--home DIR] [--path FILE ...] [--client NAME ...] [--format text|json|sarif] [--out FILE|-] [--fail-on LEVEL] [--policy gateway.toml] [--suggest-policy FILE] [--force] [--run]`
+`mcpwarden-gate scan [--root DIR] [--home DIR] [--path FILE ...] [--client NAME ...] [--format text|json|sarif] [--out FILE|-] [--fail-on LEVEL] [--policy gateway.toml] [--suggest-policy FILE] [--force] [--run]`
 
 - `--root` (Standard: aktuelles Verzeichnis) ist der Projektstart; `--home` (Standard: `Path.home()`) das Benutzerverzeichnis. Beides, damit Tests keine echte Home-Datei lesen.
 - `--path` (wiederholbar): nur diese Dateien lesen, keine automatische Suche. Der Client wird am Dateinamen erraten (siehe 2), sonst `generic`; unlesbare oder fehlende explizite Pfade: Exit 2.
@@ -44,7 +44,7 @@ Normalisierung vor allen Prüfungen: `command` + `args` zu einer Liste; Windows-
 | **P005** | high / info | Remote-Server: `url` mit `http://` und nicht Loopback (`localhost`, `127.0.0.0/8`, `::1`) = **high**. `https://` Remote = **info** („umgeht das stdio-Gateway; HTTP-Upstream erst ab B1“). |
 | **P006** | medium | Programm aus unsicherem Ort: relativer Pfad mit `/` (`./x`, `../x`), `/tmp/`, `/var/tmp/`, `/dev/shm/`, `%TEMP%`, `~/Downloads/`, ein Pfad in einem für alle beschreibbaren Verzeichnis (World-writable-Bit, wenn die Datei existiert; **nur Metadaten lesen, nie ausführen**). |
 | **P007** | high | `docker`/`podman run` mit `--privileged`, `--network host`/`--net=host`, `-v /:...`, `-v /var/run/docker.sock`, `--pid=host`, `--cap-add=ALL`/`SYS_ADMIN`, Montage von `$HOME` oder `~`. |
-| **P008** | info | Server läuft nicht über `mcpgate` (Programm ist weder `mcpgate` noch `python -m mcpgate`): „nicht durch das Gateway geschützt“. Je Server genau eine Zeile, nie für Server, die bereits `mcpgate run` aufrufen. |
+| **P008** | info | Server läuft nicht über `mcpwarden-gate` (Programm ist weder `mcpwarden-gate` noch `python -m mcpwarden_gate`): „nicht durch das Gateway geschützt“. Je Server genau eine Zeile, nie für Server, die bereits `mcpwarden-gate run` aufrufen. |
 | **P009** | medium | Nur mit `--policy`: Server der Client-Config kommt in der Policy nicht vor (Vergleich über den normalisierten Start, nicht über den Namen). |
 | **P010** | medium | Nur mit `--policy`: Server steht in der Policy, aber kein Tool davon ist in irgendeinem Profil erlaubt („außerhalb jedes Profils“). |
 | **P011** | high | Erhöhte Rechte: Start über `sudo` oder `doas`. |
@@ -68,7 +68,7 @@ Prüfungen sind **konservativ**: lieber ein Befund zu viel mit klarem Text als e
 ```
 `command`/`url`/`headers` sind **maskiert**: ein als Geheimnis erkannter Teil wird zu `***`. Schlüssel sortiert, Findings sortiert nach (config, server, id, evidence). **Deterministisch:** gleiche Dateien, gleiche Optionen → bitgleiche Ausgabe; kein Zeitstempel, kein Zufall.
 
-**SARIF 2.1.0** (`--format sarif`): ein `run`, `tool.driver.name = "mcpgate"`, `rules` je vorkommender ID mit `shortDescription`, `defaultConfiguration.level` (`critical`/`high` → `error`, `medium` → `warning`, `low`/`info` → `note`); `results` mit `ruleId`, `level`, `message.text`, `locations[0].physicalLocation.artifactLocation.uri` (Pfad relativ zu `--root`, wenn darunter, sonst absolut mit `file://`; ohne `~`) und `logicalLocations` für den Servernamen. Keine Geheimniswerte.
+**SARIF 2.1.0** (`--format sarif`): ein `run`, `tool.driver.name = "mcpwarden-gate"`, `rules` je vorkommender ID mit `shortDescription`, `defaultConfiguration.level` (`critical`/`high` → `error`, `medium` → `warning`, `low`/`info` → `note`); `results` mit `ruleId`, `level`, `message.text`, `locations[0].physicalLocation.artifactLocation.uri` (Pfad relativ zu `--root`, wenn darunter, sonst absolut mit `file://`; ohne `~`) und `logicalLocations` für den Servernamen. Keine Geheimniswerte.
 
 ## 5. `--suggest-policy FILE`
 Schreibt eine Start-`gateway.toml` aus allen stdio-Servern der gefundenen Configs (remote-Server werden als Kommentar „remote, nicht unterstützt bis B1“ aufgeführt, nicht als Server):
@@ -76,7 +76,7 @@ Schreibt eine Start-`gateway.toml` aus allen stdio-Servern der gefundenen Config
 - Je Server `[servers.<name>]` mit `command = [...]` (Programm + Args, unverändert bis auf Geheimnisse, siehe unten) und `trust = "third_party"`; **keine** Tools (die kennt `scan` nicht: die liefert `review`/`derive`); ein Profil `[profiles.default]` mit `allow = []` (deny by default) und einem Kommentar, wie man es füllt.
 - **Geheimnisse und `env`:** `env`-Werte werden nie kopiert; die Namen stehen in einem Kommentar „env: NAME1, NAME2 (zur Laufzeit aus der Umgebung setzen, nie einchecken)“. Ein als Geheimnis erkanntes Argument wird im `command` durch den Platzhalter `__SET_AT_RUNTIME__` ersetzt, mit Kommentar; der Platzhalter ist absichtlich ungültig, damit niemand unbemerkt mit ihm startet.
 - **Namen:** auf `[A-Za-z0-9_-]` abgebildet (alles andere → `_`), Kollisionen mit Suffix `_2`, `_3` ... Server mit demselben normalisierten Start in mehreren Configs werden **einmal** geführt.
-- Erzeugte Datei wird mit `Policy.load` ohne Fehler wieder gelesen (Round-Trip-Test); der Header sagt „Erzeugt von `mcpgate scan`. Unvollständig: keine Tools, kein Profil mit Rechten. Dann `review`/`derive`.“
+- Erzeugte Datei wird mit `Policy.load` ohne Fehler wieder gelesen (Round-Trip-Test); der Header sagt „Erzeugt von `mcpwarden-gate scan`. Unvollständig: keine Tools, kein Profil mit Rechten. Dann `review`/`derive`.“
 - Schreibt atomar mit Mode 0600; verweigert (Exit 2), wenn das Ziel existiert (außer `--force`), ein Symlink ist oder eine gelesene Config ist. Mit `--force` überschreibt es nur eine Datei, die keine gelesene Config ist.
 - Enthält `{python}` o. ä. Platzhalter in fremden Argumenten: die geschweiften Klammern werden belassen; Dokument in „Grenzen“: das Gateway ersetzt `{python}`.
 
@@ -98,7 +98,7 @@ Schreibt eine Start-`gateway.toml` aus allen stdio-Servern der gefundenen Config
 8. SARIF validiert gegen das Mindestschema (Schlüssel, Typen); `--fail-on` und Exit-Codes wie oben.
 
 ## 8. Entscheidungen (Builder)
-Unklarheiten der Spec, wie sie in `src/mcpgate/scan.py` und `__main__.py` umgesetzt sind. Der Reviewer kann jede einzelne widersprechen.
+Unklarheiten der Spec, wie sie in `src/mcpwarden_gate/scan.py` und `__main__.py` umgesetzt sind. Der Reviewer kann jede einzelne widersprechen.
 
 **CLI**
 1. `--client` mit `--path`: genau ein `--client` setzt den Client für alle `--path`-Dateien (statt Raten am Dateinamen); mehrere oder keine: Raten. Ohne `--path` beschränkt `--client` die Suche; `generic` hat keine Suchpfade.
@@ -125,9 +125,9 @@ Unklarheiten der Spec, wie sie in `src/mcpgate/scan.py` und `__main__.py` umgese
 18. P006: zusätzlich zu den Pfaden der Spec gelten `/private/tmp/`, `/private/var/tmp/` und jeder Pfad mit einer Komponente `Downloads`. Für Interpreter (`node`, `python`, `bash`, …) wird auch das erste Pfad-Argument auf diese Orte und World-writable geprüft, aber nicht auf „relativ“ (sonst meldet jedes `node ./dist/index.js`). World-writable wird für Datei und Ordner geprüft (nur `stat`).
 19. P007: nur Optionen vor dem Image werden bewertet. Der Mount-Quellpfad `$HOME`/`~` gilt auch, wenn er genau dem Wert von `--home` entspricht.
 20. P001 für Container: „Tag mit Version“ ist jeder Tag außer `latest` (medium); Digest jeden Algorithmus (`@sha256:`). `uvx pkg@latest` ist P001; lokale Pfade (`./x`, `file:`) und Git-URLs mit voller Commit-ID gelten als fest bzw. nicht anwendbar.
-21. P009 wird für Remote-Server und für Server, die bereits über `mcpgate` laufen, nicht gemeldet. Der Platzhalter `__SET_AT_RUNTIME__` einer Policy passt auf jedes Argument (so gibt `scan` → `--suggest-policy` → `scan --policy` kein P009).
+21. P009 wird für Remote-Server und für Server, die bereits über `mcpwarden-gate` laufen, nicht gemeldet. Der Platzhalter `__SET_AT_RUNTIME__` einer Policy passt auf jedes Argument (so gibt `scan` → `--suggest-policy` → `scan --policy` kein P009).
 22. P010 wird an dem Server der Client-Config gemeldet, dessen Start zu einem Policy-Server passt, der in keinem Profil vorkommt (Profilwerte als `server.tool`, exakt). Policy-Server ohne Gegenstück in den Configs bleiben ohne Befund (kein Ort).
-23. P008: auch `sudo`/`env`-Wrapper werden aufgelöst; `python -m mcpgate` und `mcpgate` sind ausgenommen. Remote-Server und Einträge ohne Programm bekommen kein P008.
+23. P008: auch `sudo`/`env`-Wrapper werden aufgelöst; `python -m mcpwarden_gate` und `mcpwarden-gate` sind ausgenommen. Remote-Server und Einträge ohne Programm bekommen kein P008.
 
 **Ausgabe**
 24. Alle Strings aus Fremd-Input werden schon beim Erzeugen escaped und gekürzt (nicht nur im Text-Format); JSON und SARIF enthalten also ebenfalls `\uXXXX` als Text. Pfade der Configs werden nur escaped, nicht gekürzt.
@@ -146,7 +146,7 @@ Ergebnis des Reviews der Stufe „scan“ (Befunde 1 bis 15). Jede Entscheidung 
 5. **Docker/Podman (Befunde 4, 11).** Unbekannte `--option` ohne `=`: folgt ein Zahlen-, Größen- oder Dauerwert (`100`, `512m`, `30s`, `-500`) oder ein `-`-Token, ist es Wert bzw. Schalter; folgt ein anderes Wort, ist die Lage **unklar**: das Wort gilt als Wert (das Image ist das nächste Wort; gibt es keines, ist es das Wort selbst), und die Optionen **hinter** dem Image werden zusätzlich für P007 ausgewertet. P007 geht so nie verloren; der Preis ist ein möglicher Fehlalarm bei einem Container-Argument, das wie `--privileged` aussieht, nur in der unklaren Lage. Bekannte Optionen mit Wert: die Docker- und Podman-Liste im Code. Kurzoptionen gebündelt (`-iv/:/h`, `-itv /:/h`). `--mount` per `csv`. Quellpfade werden normalisiert (`//`, `/./`, `/usr/..`). P007 meldet zusätzlich: `--ipc|--uts|--userns|--cgroupns=host`, `--cap-add` `SYS_MODULE`, `SYS_PTRACE`, `DAC_READ_SEARCH`, `NET_ADMIN` (neben `ALL`, `SYS_ADMIN`), Mounts genau von `/`, `/etc`, `/root`, `/Users`, `/home`, `/proc`, `/sys`, `/dev`, `/var` und das Home-Verzeichnis `/Users/<x>`, `/home/<x>` (unabhängig von `--home`; Unterordner wie `/Users/x/projekt` und `/etc/ssl` bleiben frei). Der Docker-Socket zählt nur, wenn der Quellpfad auf `docker.sock` (auch `podman.sock`) **endet**.
 6. **P005 (Befund 5).** Die URL wird nach WHATWG-Regeln gelesen (führende Steuerzeichen und Leerraum, Tab/CR/LF entfernt, ein Backslash wird `/` bei http, https, ws, wss). Loopback gilt nur, wenn **beide** Lesarten (Python und WHATWG) Loopback sind; sonst P005 high.
 7. **Wrapper (Befund 6).** Aufgelöst werden `sudo`, `doas`, `pkexec`, `gsudo` (Optionen mit Wert, gebündelte Kurzoptionen, `--option=wert`, `--`), `su -c`, `runas` (alle sechs melden P011), und ohne eigenes Finding `env` (mit `-S`/`--split-string` per shlex, `-P`, `-C`, `-u`), `nice`, `nohup`, `timeout`, `time`, `exec`, `command` (nicht bei `-v`/`-V`), `stdbuf`, `setsid`, `xargs`, `ionice`; höchstens 64 Stufen. Das Programm dahinter wird voll bewertet.
-8. **P008/P009 (Befund 7).** Gateway ist nur `mcpgate run ...` oder `python -m mcpgate run ...` (nach Interpreteroptionen ohne Wert wie `-u`, `-B`). `mcpgate --version`, `python evil.py -m mcpgate`, `python -m mcpgate review` sind es nicht. Der Platzhalter `__SET_AT_RUNTIME__` passt nur auf der Seite der Policy; schreibt ihn eine Client-Config selbst, passt er auf nichts.
+8. **P008/P009 (Befund 7).** Gateway ist nur `mcpwarden-gate run ...` oder `python -m mcpwarden_gate run ...` (nach Interpreteroptionen ohne Wert wie `-u`, `-B`). `mcpwarden-gate --version`, `python evil.py -m mcpwarden_gate`, `python -m mcpwarden_gate review` sind es nicht. Der Platzhalter `__SET_AT_RUNTIME__` passt nur auf der Seite der Policy; schreibt ihn eine Client-Config selbst, passt er auf nichts.
 9. **`--out` (Befund 8).** Siehe Abschnitt 1: `--force` für jedes vorhandene Ziel; Quellen-Tabelle und `--policy`-Datei sind immer geschützt, auch mit `--force`.
 10. **Fehlalarme in P004 (Befund 9).** Die Shell-Option zählt nur vor dem ersten Operanden (`bash start.sh -c cfg` meldet nichts); Optionen mit Wert (`-o pipefail`, `-O`, `--rcfile`) werden übersprungen; bei `cmd` genügt `/c` vor dem ersten Operanden; bei PowerShell werden Optionen mit Wert (`-ExecutionPolicy Bypass`) übersprungen und `-File` beendet die Suche.
 11. **P006 (Befund 10).** Pfade werden normalisiert (`//tmp`, `/usr/../tmp`, `/./tmp`), dazu `/var/folders/*/*/T/` und Windows-Temp (`C:\Temp`, `...\AppData\Local\Temp`, `%LOCALAPPDATA%\Temp`). Für alle Interpreter und Starter (auch `npx`, `uvx`, `pipx`, `uv`, `pnpm`, `yarn`, `npm`, `java`, `dotnet`) wird das **erste Argument ohne `-`** auf diese Orte geprüft (nicht auf „relativ“); ist es ein Wort ohne Pfad (`python -m server /tmp/x`), ist das das Ziel und es gibt nichts.

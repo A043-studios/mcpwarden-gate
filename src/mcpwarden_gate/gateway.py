@@ -1,6 +1,6 @@
 """The gateway: an MCP server to the client, an MCP client to every real server.
 
-    client (Claude, an IDE, an agent)  <--stdio-->  mcpgate  <--stdio-->  server A, B, C
+    client (Claude, an IDE, an agent)  <--stdio-->  mcpwarden-gate  <--stdio-->  server A, B, C
 
 It shows the model only reviewed tools, decides every call, cleans every result
 and writes everything down. The model proposes; the gateway decides.
@@ -39,7 +39,7 @@ REFRESH_MIN_INTERVAL = 1.0            # seconds between two tool-list refreshes 
 # (docs/SPEC-report.md, 1). Prefix entries end in ``_``.
 _LABELLED = ("call_allowed", "call_blocked", "call_unknown", "call_failed", "outbound_filtered")
 _LABELLED_PREFIX = ("approval_", "result_")
-SERVER_INFO = {"name": "mcpgate", "title": "A+43 MCP policy gateway", "version": "1.0.0"}
+SERVER_INFO = {"name": "mcpwarden-gate", "title": "A+43 MCP policy gateway", "version": "1.1.0.dev0"}
 _TIMEOUT = object()                   # what waiting for the client returns when nothing came in time
 
 
@@ -126,7 +126,7 @@ class Gateway:
                 if self.lock is None:
                     # Starting a server is running its command, and nobody has pinned any: not without a lock.
                     self._log("server_quarantined", server=name,
-                              reason="no lock file: review the commands, then run `mcpgate lock`")
+                              reason="no lock file: review the commands, then run `mcpwarden-gate lock`")
                     continue
                 fp = command_fingerprint(srv.command, srv.env, srv.env_passthrough)
                 if not self.lock.command_ok(name, fp):
@@ -268,7 +268,7 @@ class Gateway:
                 if failure is None:
                     raise
                 # the error that stopped the session is the one the caller must see
-                print(f"[mcpgate] could not write session_end: {type(exc).__name__}: {exc}", file=sys.stderr)
+                print(f"[mcpwarden-gate] could not write session_end: {type(exc).__name__}: {exc}", file=sys.stderr)
             finally:
                 self.close()
 
@@ -317,7 +317,7 @@ class Gateway:
         except RpcError as e:
             self._send_error(rid, e.code, e.message)
         except Exception as exc:        # a bug or a message nobody foresaw: an error answer, the session goes on
-            print(f"[mcpgate] internal error: {type(exc).__name__}", file=sys.stderr)
+            print(f"[mcpwarden-gate] internal error: {type(exc).__name__}", file=sys.stderr)
             self._send_error(rid, -32603, "internal error")
 
     def close(self) -> None:

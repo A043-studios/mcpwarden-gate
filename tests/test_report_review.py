@@ -1,4 +1,4 @@
-"""Tests for the findings of the review of ``mcpgate report`` (I1-I3, P1, P2, N1-N8).
+"""Tests for the findings of the review of ``mcpwarden-gate report`` (I1-I3, P1, P2, N1-N8).
 
 Every test here failed before the fix; see the commit history. Logs are synthetic and chained
 by hand (hash rule of SPEC-audit-v2 section 2).
@@ -14,10 +14,10 @@ from pathlib import Path
 
 import pytest
 
-from mcpgate import __main__ as cli
-from mcpgate import evidence as ev
-from mcpgate import report as rep
-from mcpgate.config import Policy
+from mcpwarden_gate import __main__ as cli
+from mcpwarden_gate import evidence as ev
+from mcpwarden_gate import report as rep
+from mcpwarden_gate.config import Policy
 
 ROOT = Path(__file__).resolve().parents[1]
 SID = "a1b2c3d4e5f60718"

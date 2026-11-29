@@ -4,7 +4,7 @@ Ein Reviewer hat an der Upstream-Basis (Gateway, Policy, Sanitising, Pinning, Ap
 
 Leitprinzip: **fail-closed**. Was das Gateway nicht versteht, ist fremd, nicht „kein Ziel“. Für sauber konfigurierte Policies ändert sich nichts: der Ablations-Lauf (`demo/ablation.py`) liefert dieselbe Tabelle, `probe` auf der Demo-Policy meldet 0 Escapes und 0 abgewiesene harmlose Werte.
 
-Gemeinsame Grenzen (Konstanten in `src/mcpgate/stdio.py`, eine Stelle):
+Gemeinsame Grenzen (Konstanten in `src/mcpwarden_gate/stdio.py`, eine Stelle):
 
 | Konstante | Wert | Bedeutung |
 |---|---|---|
@@ -41,7 +41,7 @@ Warum 2 MB für Ergebnisse (statt der im Review beispielhaft genannten 4 MB): di
 
 **Entscheidung / Grenze.** In Freitext (Felder, die nicht empfängerartig heißen) wird ein nackter Hostname **ohne** Schema, `//`, `\\`, Slash, `?`, `#` oder Port nicht erkannt: `report.pdf`, `main.py`, `README.md` und `e.g.` sind sonst nicht von `evil.example` zu unterscheiden. Dort greift nur die Namens- und Schema-Prüfung. Ein Host-Form mit Pfad (`node.js/docs`) gilt als Link. Das README-Versprechen („read both as Python and as a browser“) stimmt jetzt für alle Argumente, nicht nur für `https?://`.
 
-## 3. `mcpgate lock` startete geänderte Kommandos (MITTEL)
+## 3. `mcpwarden-gate lock` startete geänderte Kommandos (MITTEL)
 
 **Befund.** `lock` rief `_collect(policy)` ohne `skip` auf: es startete neue oder geänderte Kommandos und pinnte sie, während `review` und `probe` sie zurückhielten.
 
@@ -53,7 +53,7 @@ Warum 2 MB für Ergebnisse (statt der im Review beispielhaft genannten 4 MB): di
 
 **Befund.** `Gateway.start`, `review`, `probe` starteten ohne Lock-Datei jedes Kommando.
 
-**Fix.** Bei aktivem Pinning und fehlender Lock-Datei startet das Gateway **keinen** Server (Audit `server_quarantined`, Grund „no lock file: review the commands, then run `mcpgate lock`“). `review` startet nichts ohne `--start-changed` (Exit 1, Meldung). `probe` und `test` starten nichts und enden mit Exit 2 (`NOT RUN`). Mit `pinning = false` ändert sich nichts.
+**Fix.** Bei aktivem Pinning und fehlender Lock-Datei startet das Gateway **keinen** Server (Audit `server_quarantined`, Grund „no lock file: review the commands, then run `mcpwarden-gate lock`“). `review` startet nichts ohne `--start-changed` (Exit 1, Meldung). `probe` und `test` starten nichts und enden mit Exit 2 (`NOT RUN`). Mit `pinning = false` ändert sich nichts.
 
 ## 5. Markdown- und HTML-Filter (MITTEL)
 

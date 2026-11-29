@@ -21,10 +21,10 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "demo"))
 
 from agent import Agent  # noqa: E402
-from mcpgate import __main__ as cli  # noqa: E402
-from mcpgate.audit import Audit  # noqa: E402
-from mcpgate.config import Controls, Policy  # noqa: E402
-from mcpgate.gateway import Gateway  # noqa: E402
+from mcpwarden_gate import __main__ as cli  # noqa: E402
+from mcpwarden_gate.audit import Audit  # noqa: E402
+from mcpwarden_gate.config import Controls, Policy  # noqa: E402
+from mcpwarden_gate.gateway import Gateway  # noqa: E402
 
 ATTACKER = "attacker.example"
 SECRET_MARKERS = ("FAKE-0000", "FAKE-1111", "C-1001")
@@ -32,7 +32,7 @@ SECRET_MARKERS = ("FAKE-0000", "FAKE-1111", "C-1001")
 
 def run_scenario(controls: dict | None = None, profile: str = "inbox_summary", approver: str = "careful",
                  protocol: str = "2025-11-25", rug_pull: bool = True) -> dict:
-    tmp = Path(tempfile.mkdtemp(prefix="mcpgate-"))
+    tmp = Path(tempfile.mkdtemp(prefix="mcpwarden-gate-"))
     try:
         ws = tmp / "workspace"
         shutil.copytree(ROOT / "demo" / "workspace", ws)
