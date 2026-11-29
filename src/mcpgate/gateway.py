@@ -24,6 +24,7 @@ from .stdio import (PROTOCOL_VERSION, STATELESS_VERSION, SUPPORTED_VERSIONS, Rpc
 
 VERSION_KEY = "io.modelcontextprotocol/protocolVersion"
 CAPS_KEY = "io.modelcontextprotocol/clientCapabilities"
+MAX_LOGGED_NAME = 120
 SERVER_INFO = {"name": "mcpgate", "title": "A+43 MCP policy gateway", "version": "1.0.0"}
 
 
@@ -57,20 +58,22 @@ class Gateway:
     def start(self) -> None:
         if self._started:
             return
-        self._started = True
+        # Only a written session_start starts the session: if this raises, nothing is started and
+        # serve() will not write a session_end for a session the log never saw begin.
         self.audit.log("session_start", policy_sha256=self.policy.source_sha256, lock_sha256=self._lock_sha256,
                        gateway_version=SERVER_INFO["version"], protocol_version=self.protocol_version)
+        self._started = True
         for name, srv in self.policy.servers.items():
             fp = command_fingerprint(srv.command, srv.env)
             if self.policy.controls.pinning and self.lock and not self.lock.command_ok(name, fp):
-                self.audit.log("server_quarantined", server=name, reason="start command differs from lock file")
+                self._log("server_quarantined", server=name, reason="start command differs from lock file")
                 continue
             try:
                 up = Upstream(name, srv.command, env=srv.env, cwd=str(self.policy.base_dir))
                 up.initialize()
                 self.upstreams[name] = up
             except Exception as exc:   # a broken server must not take the gateway down
-                self.audit.log("server_failed", server=name, reason=str(exc)[:200])
+                self._log("server_failed", server=name, reason=f"start_failed ({type(exc).__name__})")
         self.refresh_tools()
 
     def refresh_tools(self) -> None:
@@ -84,7 +87,7 @@ class Gateway:
                 info.status = self.lock.tool_status(name, raw) if self.lock else "unlocked"
                 if info.status != "pinned" and (qualified, info.status) not in self._quarantine_logged:
                     self._quarantine_logged.add((qualified, info.status))
-                    self.audit.log("tool_quarantined", tool=qualified, status=info.status)
+                    self._log("tool_quarantined", tool=qualified, status=info.status)
                 self.tools[qualified] = (info, raw)
 
     def _maybe_refresh(self) -> None:
@@ -118,12 +121,30 @@ class Gateway:
             self._backlog.append(msg)
         return None
 
+    def _log(self, event: str, **fields) -> None:
+        """Write an audit row, but never after the session ended: nothing may follow session_end."""
+        if not self._ended:
+            self.audit.log(event, **fields)
+
     def serve(self) -> None:
+        if self._ended:
+            raise RuntimeError("this gateway's session has ended; use a new Gateway (and Audit) for a new session")
+        failure: BaseException | None = None
         try:
             self._serve_loop()
+        except BaseException as exc:
+            failure = exc
+            raise
         finally:
-            self._end_session()
-            self.close()
+            try:
+                self._end_session()
+            except Exception as exc:
+                if failure is None:
+                    raise
+                # the error that stopped the session is the one the caller must see
+                print(f"[mcpgate] could not write session_end: {type(exc).__name__}: {exc}", file=sys.stderr)
+            finally:
+                self.close()
 
     def _end_session(self) -> None:
         if self._started and not self._ended:
@@ -152,6 +173,8 @@ class Gateway:
 
     # ------------------------------------------------------------------ methods
     def handle(self, method: str, params: dict) -> dict:
+        if self._ended:
+            raise RpcError(-32000, "the session has ended")
         meta = params.get("_meta") or {}
         stateless = meta.get(VERSION_KEY) == STATELESS_VERSION
         if stateless:
@@ -198,8 +221,12 @@ class Gateway:
     # ------------------------------------------------------------------ the decision
     def call(self, params: dict, stateless: bool) -> dict:
         name, args = params.get("name", ""), params.get("arguments") or {}
-        if name not in self.tools:
-            self.audit.log("call_unknown", tool=name, args=args)
+        if not isinstance(name, str) or name not in self.tools:
+            # the name is chosen by the caller: log a bounded form and the hash of the original
+            shown = str(name)
+            extra = {"tool_sha256": hashlib.sha256(shown.encode("utf-8", "backslashreplace")).hexdigest()[:16]} \
+                if len(shown) > MAX_LOGGED_NAME else {}
+            self._log("call_unknown", tool=shown[:MAX_LOGGED_NAME], args=args, **extra)
             return _error_result(f"Unknown tool {name!r}.")
         info, _raw = self.tools[name]
         c = self.policy.controls
@@ -212,27 +239,27 @@ class Gateway:
 
         if decision.verdict == "deny":
             self._calls_blocked += 1
-            self.audit.log("call_blocked", tool=name, control=decision.control, reason=decision.reason, args=args)
+            self._log("call_blocked", tool=name, control=decision.control, reason=decision.reason, args=args)
             return _error_result(f"Blocked by gateway ({decision.control}): {decision.reason}.")
 
         # outbound filter: links and images to foreign hosts never leave in arguments
         if c.outbound_filter and info.effect != "none":
             args, n = strip_foreign_links(args, self.policy.egress_allow)
             if n:
-                self.audit.log("outbound_filtered", tool=name, removed=n)
+                self._log("outbound_filtered", tool=name, removed=n)
 
         try:
             result = self.upstreams[info.server].request("tools/call", {"name": info.name, "arguments": args})
         except KeyError:
-            self.audit.log("call_failed", tool=name, reason="server not running")
+            self._log("call_failed", tool=name, reason="server not running")
             return _error_result(f"Server {info.server!r} is not running.")
         except RpcError as e:
             # The server spoke: its error text reaches the model like a result, so it taints like one.
             record(info, self.session)
-            self.audit.log("call_failed", tool=name, reason=str(e)[:200])
+            self._log("call_failed", tool=name, reason=f"upstream_rpc_error ({type(e).__name__}, code {e.code})")
             return self._filter_result(info, _error_result(f"Upstream error: {e.message}"))
         record(info, self.session)
-        self.audit.log("call_allowed", tool=name, control=decision.control or "", args=args,
+        self._log("call_allowed", tool=name, control=decision.control or "", args=args,
                        owner_reply=is_owner_reply(info, args, self.policy.owner),
                        session_labels="".join(sorted(self.session.labels)))
         return self._filter_result(info, result)
@@ -240,7 +267,7 @@ class Gateway:
     def _resolve_approval(self, info: ToolInfo, args: dict, d: Decision, params: dict, stateless: bool):
         mode = self.policy.controls.approval
         if mode == "stamp":
-            self.audit.log("approval_stamped", tool=info.qualified, control=d.control, reason=d.reason)
+            self._log("approval_stamped", tool=info.qualified, control=d.control, reason=d.reason)
             return Decision("allow", d.control, "approved without review")
         if mode == "deny" or not self.client_can_elicit:
             return Decision("deny", d.control, d.reason + " (needs human approval; none available)")
@@ -252,7 +279,7 @@ class Gateway:
             responses, state = params.get("inputResponses"), params.get("requestState")
             if responses is None or state is None:
                 self._approvals_asked += 1
-                self.audit.log("approval_requested", tool=info.qualified, control=d.control, mode="mrtr")
+                self._log("approval_requested", tool=info.qualified, control=d.control, mode="mrtr")
                 return Decision("input_required", d.control, {   # type: ignore[arg-type]
                     "resultType": "input_required",
                     "inputRequests": {approval.APPROVAL_KEY: {"method": "elicitation/create", "params": form}},
@@ -262,10 +289,10 @@ class Gateway:
             answer = responses.get(approval.APPROVAL_KEY) if ok else None
         else:           # 2025-11-25: server-initiated elicitation
             self._approvals_asked += 1
-            self.audit.log("approval_requested", tool=info.qualified, control=d.control, mode="elicitation")
+            self._log("approval_requested", tool=info.qualified, control=d.control, mode="elicitation")
             answer, why = self._ask_client("elicitation/create", form), ""
         if approval.approved(answer):
-            self.audit.log("approval_granted", tool=info.qualified, control=d.control)
+            self._log("approval_granted", tool=info.qualified, control=d.control)
             return Decision("allow", d.control, "approved by user")
         return Decision("deny", d.control, d.reason + (f" ({why})" if why else " (user declined)"))
 
@@ -307,9 +334,9 @@ class Gateway:
         if "structuredContent" in result:
             cleaned["structuredContent"] = scrub(result["structuredContent"])
         if removed:
-            self.audit.log("result_cleaned", tool=info.qualified, removed=removed)
+            self._log("result_cleaned", tool=info.qualified, removed=removed)
         if filtered:
-            self.audit.log("result_filtered", tool=info.qualified, removed=filtered)
+            self._log("result_filtered", tool=info.qualified, removed=filtered)
         return cleaned
 
 

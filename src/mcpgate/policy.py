@@ -6,6 +6,7 @@ order and the first that objects wins, so every decision has exactly one reason.
 
 from __future__ import annotations
 
+import hashlib
 import re
 from dataclasses import dataclass, field
 
@@ -100,6 +101,27 @@ def is_owner_reply(info: ToolInfo, args: dict, owner: str) -> bool:
     return bool(targets) and all(str(t).strip().lower() == owner.lower() for t in targets)
 
 
+def _short_hash(items: list[str]) -> str:
+    """Short hash of text taken from arguments, so a reason can name 'the same one again' without
+    carrying it."""
+    return "sha256:" + hashlib.sha256("\n".join(sorted(map(str, items))).encode("utf-8", "backslashreplace")).hexdigest()[:8]
+
+
+_IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_.\-]{0,39}")
+
+
+def _field_names(names: list[str]) -> str:
+    """Names of unknown argument fields for a reason. A name is caller-chosen text: a plain
+    identifier is shown (it is what a reviewer needs; the audit lists argument names anyway),
+    anything else only as a count and a short hash."""
+    plain = [n for n in names if _IDENT.fullmatch(str(n))]
+    other = [n for n in names if not _IDENT.fullmatch(str(n))]
+    shown = ", ".join(plain)[:200]
+    if other:
+        shown += (", " if shown else "") + f"{len(other)} other field(s) ({_short_hash(other)})"
+    return shown
+
+
 def decide(info: ToolInfo, args: dict, session: Session, policy: Policy, profile: str) -> Decision:
     c = policy.controls
 
@@ -121,14 +143,16 @@ def decide(info: ToolInfo, args: dict, session: Session, policy: Policy, profile
         # Arguments the reviewed schema does not list were never classified by anyone.
         unknown = sorted(set(args) - info.arg_names) if info.arg_names is not None else []
         if unknown:
-            return Decision("deny", "egress_allowlist", "argument outside the reviewed schema: " + ", ".join(unknown))
+            return Decision("deny", "egress_allowlist", "argument outside the reviewed schema: " + _field_names(unknown))
         # Known recipient fields are checked exactly, and must be readable in full. For
         # tools without them, every address and URL in any argument counts as a destination.
         fields = recipient_fields(info.recipient_args, info.arg_names)
         where = {a: args.get(a) for a in fields} if fields else args
         unclear = unparsed_recipients(where) if fields else unreadable_destinations(where)
         if unclear:
-            return Decision("deny", "egress_allowlist", "recipient not understood: " + ", ".join(unclear)[:200])
+            # no argument text in the reason: only how many entries and a short hash of them
+            return Decision("deny", "egress_allowlist",
+                            f"recipient not understood: {len(unclear)} unreadable ({_short_hash(unclear)})")
         foreign = sorted({h for h in destinations(where) if not host_allowed(h, policy.egress_allow)})
         if foreign:
             return Decision("deny", "egress_allowlist", "destination outside allowlist: " + ", ".join(foreign))

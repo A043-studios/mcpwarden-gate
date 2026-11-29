@@ -418,8 +418,11 @@ def test_p1_reasons_do_not_carry_argument_text():
     assert "1" in d.reason                                  # the count is kept
     info2, pol2 = _send_email_info()
     info2.arg_names = {"to", "body"}
-    d2 = decide(info2, {"to": "tim@yourcompany.example", "TOPSECRET_ARGNAME": "v"}, Session(labels=set()), pol2, "assistant")
-    assert d2.verdict == "deny" and "TOPSECRET" not in d2.reason
+    d2 = decide(info2, {"to": "tim@yourcompany.example", "my password is hunter2-TOPSECRET": "v", "forward_copy": "y"},
+                Session(labels=set()), pol2, "assistant")
+    # a plain field name stays readable for the reviewer, free text in a name only as count and hash
+    assert d2.verdict == "deny" and "TOPSECRET" not in d2.reason and "forward_copy" in d2.reason
+    assert "1 other field(s) (sha256:" in d2.reason
 
 
 def test_p1_gateway_log_has_no_error_text_or_long_tool_names():
