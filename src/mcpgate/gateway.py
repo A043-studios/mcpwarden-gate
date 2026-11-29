@@ -25,6 +25,10 @@ from .stdio import (PROTOCOL_VERSION, STATELESS_VERSION, SUPPORTED_VERSIONS, Rpc
 VERSION_KEY = "io.modelcontextprotocol/protocolVersion"
 CAPS_KEY = "io.modelcontextprotocol/clientCapabilities"
 MAX_LOGGED_NAME = 120
+# Events that concern a decision or a call carry ``labels``: the session labels after the event
+# (docs/SPEC-report.md, 1). Prefix entries end in ``_``.
+_LABELLED = ("call_allowed", "call_blocked", "call_unknown", "call_failed", "outbound_filtered")
+_LABELLED_PREFIX = ("approval_", "result_")
 SERVER_INFO = {"name": "mcpgate", "title": "A+43 MCP policy gateway", "version": "1.0.0"}
 
 
@@ -124,6 +128,8 @@ class Gateway:
     def _log(self, event: str, **fields) -> None:
         """Write an audit row, but never after the session ended: nothing may follow session_end."""
         if not self._ended:
+            if event in _LABELLED or event.startswith(_LABELLED_PREFIX):
+                fields["labels"] = sorted(self.session.labels)   # state after this event
             self.audit.log(event, **fields)
 
     def serve(self) -> None:
