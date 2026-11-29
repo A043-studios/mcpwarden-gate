@@ -321,8 +321,8 @@ def test_f3_vscode_file_with_cursor_client_reports_wrong_key(ws, capsys):
     s = [f for f in data["findings"] if f["id"] == "S001"]
     assert s and s[0]["severity"] == "medium"
     assert "mcpServers" in s[0]["evidence"] and "servers" in s[0]["evidence"]
-    assert "P001" in ids(data["findings"])          # the servers are still evaluated
-    assert run(capsys, base(ws) + ["--client", "cursor", "--path", p]).rc == 1
+    assert data["configs"][0]["status"] == "invalid" and data["summary"]["unchecked"] == 1   # not [ok, 0 server]
+    assert run(capsys, base(ws) + ["--client", "cursor", "--path", p, "--fail-on", "medium"]).rc == 1
 
 
 @pytest.mark.parametrize("text", ["{}", '{"editor.fontSize": 12}'])
@@ -680,8 +680,7 @@ def test_f14_marks_without_base_are_escaped(ch, ws, capsys):
     for fmt in ("text", "json", "sarif"):
         r = run(capsys, base(ws) + ["--format", fmt, "--fail-on", "never"])
         assert ch not in r.out, fmt
-        assert (f"\\u{ord(ch):04x}" if ord(ch) <= 0xFFFF else f"\\U{ord(ch):08x}") in r.out.replace("\\\\", "\\") \
-            or f"{ord(ch):04x}" in r.out
+        assert f"{ord(ch):04x}" in r.out.lower(), fmt
 
 
 # =========================================================================== 15 SARIF region

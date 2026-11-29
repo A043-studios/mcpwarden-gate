@@ -518,7 +518,7 @@ def test_other_dialects_and_garbage_are_s001(raw, ws, capsys):
     r, data = jscan(capsys, ws)
     s001 = [f for f in data["findings"] if f["id"] == "S001"]
     assert s001, data
-    assert all(f["severity"] == "medium" for f in s001)
+    assert all(f["severity"] == "high" for f in s001)     # review finding 3: an unchecked file must fail the default gate
     assert data["summary"]["unchecked"] >= 1
     assert any(c["status"] != "ok" for c in data["configs"])
 

@@ -303,17 +303,18 @@ def report_cmd(policy: Policy | None, log: str | None, out: str, title: str, all
     return 0
 
 
-def _refuse_scan_target(out: str, protected: list[str]) -> str | None:
-    """Why ``out`` must not be written by ``scan`` (a symbolic link, or one of the configs read), or None."""
+def _refuse_scan_target(out: str, protected: list[str], policy: str | None = None) -> str | None:
+    """Why ``out`` must not be written by ``scan``, or None: a symbolic link, a client configuration (one that
+    was read, or any place the source table names, read or not) or the policy file."""
     if os.path.islink(out):
         return "is a symbolic link"
     target = os.path.realpath(out)
-    for p in protected:
+    for p, what in [(q, "a client configuration") for q in protected] + ([(policy, "the policy file")] if policy else []):
         if os.path.realpath(p) == target:
-            return f"is a configuration that was read ({_safe(os.path.basename(p))})"
+            return f"is {what} ({_safe(os.path.basename(p))})"
         try:
             if os.path.exists(out) and os.path.exists(p) and os.path.samefile(out, p):
-                return f"is a configuration that was read ({_safe(os.path.basename(p))})"
+                return f"is {what} ({_safe(os.path.basename(p))})"
         except OSError:
             pass
     return None
@@ -346,15 +347,19 @@ def scan_cmd(a, policy_given: bool) -> int:
             print(m, file=sys.stderr)
         return 2
     out = a.out or "-"
+    protected = list(res.examined) + [p for p, _ in sc.sources(os.path.abspath(root), os.path.abspath(home), None)]
+    pol_path = a.policy if policy_given else None
     if out != "-":
-        why = _refuse_scan_target(out, res.examined)
+        why = _refuse_scan_target(out, protected, pol_path)
+        if why is None and os.path.lexists(out) and not a.force:
+            why = "exists (use --force to overwrite it)"
         if why:
             print(f"refusing to write {_safe(out)}: it {why}", file=sys.stderr)
             return 2
     suggestion = None
     if a.suggest_policy:
         sp = a.suggest_policy
-        why = _refuse_scan_target(sp, res.examined)
+        why = _refuse_scan_target(sp, protected, pol_path)
         if why is None and out != "-" and os.path.abspath(out) == os.path.abspath(sp):
             why = "is the report output"
         if why is None and os.path.lexists(sp) and not a.force:
@@ -382,13 +387,22 @@ def scan_cmd(a, policy_given: bool) -> int:
             return 2
         print(f"policy suggestion: {suggestion[1]} server(s) -> {_safe(a.suggest_policy)}", file=sys.stderr)
     if out == "-":
-        buf = getattr(sys.stdout, "buffer", None)
-        if buf is not None:
-            sys.stdout.flush()
-            buf.write(data)
-            buf.flush()
-        else:
-            sys.stdout.write(page)
+        try:
+            buf = getattr(sys.stdout, "buffer", None)
+            if buf is not None:
+                sys.stdout.flush()
+                buf.write(data)
+                buf.flush()
+            else:
+                sys.stdout.write(page)
+                sys.stdout.flush()
+        except BrokenPipeError:
+            # The reader went away (``| head``): quietly stop; nothing may be written to the dead pipe at exit.
+            try:
+                os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+            except (OSError, ValueError):
+                pass
+            return 2
     else:
         try:
             _write_atomic(out, data)
@@ -442,7 +456,7 @@ def main(argv: list[str] | None = None) -> int:
                    help="evidence: check the audit log's own hash chain (exit 1 on any problem, 2 if there is no log)")
     p.add_argument("--strict", action="store_true", help="evidence --verify-log: warnings (e.g. empty_log) also exit 1")
     p.add_argument("--force", action="store_true",
-                   help="evidence --seal: seal even if some log lines are unparsable; scan: overwrite an existing --suggest-policy file")
+                   help="evidence --seal: seal even if some log lines are unparsable; scan: overwrite an existing --out or --suggest-policy file (never a client configuration or the policy)")
     p.add_argument("--root", help="scan: project directory (default: current directory)")
     p.add_argument("--home", help="scan: user home directory (default: the real home)")
     p.add_argument("--path", action="append", help="scan: read only this file (repeatable, no automatic search)")
