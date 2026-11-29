@@ -137,12 +137,16 @@ def mask_text(s: str, repl: str = "***") -> tuple[str, int]:
     return s, n
 
 
-def _secret_flag(flag: str, prog: str) -> bool:
+_SUBCMDS = frozenset({"dlx", "run", "exec", "tool", "x", "install", "create"})
+
+
+def _secret_flag(flag: str, prog: str, after_target: bool = False) -> bool:
+    """``after_target``: a non-flag token (package or image) already came, so ``-p`` belongs to the server."""
     name = flag.lstrip("-")
     if not flag.startswith("-") or not name:
         return False
     if len(name) == 1:
-        return name == "p" and flag == "-p" and prog not in _NO_P_PROGS
+        return name == "p" and flag == "-p" and (prog not in _NO_P_PROGS or after_target)
     return bool(_NAME_RE.search(name)) and not _NONSECRET_FLAG.search(name)
 
 
@@ -156,14 +160,15 @@ def protect_argv(argv: list[str], prog: str, repl: str = "***") -> tuple[list[st
         if i == skip:
             continue
         where = "command" if i == 0 else f"args[{i - 1}]"
+        after_target = any(not t.startswith("-") and t not in _SUBCMDS for t in argv[1:i])
         if a.startswith("-") and len(a) > 1:
             flag, eq, val = a.partition("=")
-            if eq and _secret_flag(flag, prog):
+            if eq and _secret_flag(flag, prog, after_target):
                 if not is_placeholder(val):
                     out[i] = flag + "=" + repl
                     hits.append((f"{where} ({esc(flag)})", len(val)))
                     continue
-            elif not eq and _secret_flag(flag, prog) and i + 1 < len(argv):
+            elif not eq and _secret_flag(flag, prog, after_target) and i + 1 < len(argv):
                 nxt = argv[i + 1]
                 if not nxt.startswith("-") and not is_placeholder(nxt) and not (flag == "-p" and _PORTLIKE.match(nxt)):
                     out[i + 1] = repl
