@@ -388,6 +388,42 @@ def mask_text(s: str, repl: str = "***") -> tuple[str, int]:
 _SUBCMDS = frozenset({"dlx", "run", "exec", "tool", "x", "install", "create"})
 
 
+_SHORT_SECRET = frozenset("ptksP")           # short flags that often carry a password, token, key or secret
+
+
+def _invisible_det(ch: str) -> bool:
+    cat = unicodedata.category(ch)
+    return cat in ("Cc", "Cf", "Cs", "Zl", "Zp") or ch in _ESC_EXTRA or _is_vs(ord(ch)) or (cat == "Zs" and ch != " ")
+
+
+def _det(a: str) -> str:
+    """``a`` as flag detection reads it: control, format (bidi, zero width), separator and invisible characters
+    removed, so a ``U+202E`` before ``--token`` does not hide the flag. Only for recognising; what is shown
+    stays escaped (``esc``)."""
+    if a.isascii() and a.isprintable():
+        return a
+    return "".join(ch for ch in a if not _invisible_det(ch))
+
+
+_JSON_PAIR = re.compile(r"""["']([A-Za-z][A-Za-z0-9_.-]{0,63})["']\s*:\s*"""
+                        r"""(?:"((?:[^"\\]|\\.){0,2048})"|'([^']{0,2048})'|([^\s,}\]{\["'][^\s,}\]]{0,2047}))""")
+_JSON_FALSE = frozenset({"true", "false", "null", ""})
+
+
+def json_secret(text: str) -> bool:
+    """Is ``text`` (an argument that starts with ``{`` or ``[``) a JSON-like value in which a key with a
+    secret-like name (``apiKey``, ``password``, ``client_secret``) has a value that is no placeholder? Such a
+    value is masked as a whole: the keys of a structure cannot be told apart from its secrets one by one."""
+    t = text.lstrip()
+    if not t or t[0] not in "{[":
+        return False
+    for m in _JSON_PAIR.finditer(t[:CAP * 4]):
+        val = next((g for g in m.groups()[1:] if g is not None), "")
+        if name_is_secret(m.group(1)) and not (is_placeholder(val) or benign_value(val) or val.lower() in _JSON_FALSE):
+            return True
+    return False
+
+
 def _p_applies(prog: str, after_target: bool) -> bool:
     """Is ``-p VALUE`` a password for this program? Package starters: only after the package (then it
     belongs to the server); interpreters: see ``_weak_p``; others: always."""
@@ -401,7 +437,7 @@ def _secret_flag(flag: str, prog: str, after_target: bool = False) -> bool:
     if not flag.startswith("-") or not name:
         return False
     if len(name) == 1:
-        return name == "p" and flag == "-p" and _p_applies(prog, after_target)
+        return name in _SHORT_SECRET and flag == "-" + name and _p_applies(prog, after_target)
     return name_is_secret(name, flag=True)
 
 
@@ -412,17 +448,35 @@ def _tokenish(v: str) -> bool:
 
 def _weak_p(flag: str, prog: str, after_target: bool, val: str) -> bool:
     """``-p VALUE`` behind the script of an interpreter is most likely the script's own option
-    (``python -m server -p myproj``): only a value that looks like a secret counts."""
-    return flag == "-p" and prog in _INTERP and after_target and not _tokenish(val)
+    (``python -m server -p myproj``): only a value that looks like a secret counts. The same holds for
+    the other short flags (``-t``, ``-k``, ``-s``, ``-P``) of an interpreter, in front of the script too
+    (``python -s -m server``), and for a short flag whose value is a number (``-t 30``) or a port."""
+    if flag == "-p":
+        return prog in _INTERP and after_target and not _tokenish(val)
+    if flag in ("-t", "-k", "-s", "-P"):
+        return (prog in _INTERP and not _tokenish(val)) or bool(_PORTLIKE.match(val) or _NUMLIKE.match(val))
+    return False
+
+
+def _glued_secret(val: str) -> bool:
+    """The value of ``-pVALUE`` (no blank): attached values are rarely a script's own option, so even a
+    short all-caps or digit-bearing word counts."""
+    return len(val) >= 6 and (any(c.isdigit() for c in val) or any(c.isupper() for c in val))
 
 
 def protect_argv(argv: list[str], prog: str, repl: str = "***", ncmd: int = 1) -> tuple[list[str], list[tuple[str, int]]]:
     """``argv`` with secrets replaced by ``repl``, and the places they were found as
-    ``(where, chars)``. The first ``ncmd`` items are the command, the rest the arguments."""
+    ``(where, chars)``. The first ``ncmd`` items are the command, the rest the arguments.
+
+    Flags are recognised on a copy without invisible characters (``_det``): a bidi mark in front of
+    ``--token`` does not hide it. JSON-like arguments (``{...}``, ``[...]``) with a secret-like key are masked
+    whole (``json_secret``). The short flags ``-p -t -k -s -P`` count as secret flags (see ``_weak_p`` for the
+    exceptions: ports, numbers, interpreters). This is a heuristic: a secret in a form nobody thought of stays."""
     out = list(argv)
     hits: list[tuple[str, int]] = []
     skip, seen = -1, False
-    for i, a in enumerate(argv):
+    for i, a0 in enumerate(argv):
+        a = _det(a0)
         after_target = seen
         if i >= 1 and not a.startswith("-") and a not in _SUBCMDS:
             seen = True
@@ -430,12 +484,20 @@ def protect_argv(argv: list[str], prog: str, repl: str = "***", ncmd: int = 1) -
             continue
         where = "command" if i < ncmd else f"args[{i - ncmd}]"
         if a.startswith("-p") and len(a) > 2 and not a.startswith("--") and _p_applies(prog, after_target) \
-                and not (re.fullmatch(r"[a-z][a-z0-9_-]*", a[1:]) and name_is_secret(a[1:])):    # -password X (Go style)
+                and not (re.fullmatch(r"[a-z][a-z_-]*", a[1:]) and name_is_secret(a[1:])):    # -password X (Go style)
             val = a[2:]
             if not (is_placeholder(val) or benign_value(val) or _PORTLIKE.match(val) or val in (repl, PLACEHOLDER)
-                    or _weak_p("-p", prog, after_target, val)):
+                    or (_weak_p("-p", prog, after_target, val) and not _glued_secret(val))):
                 out[i] = "-p" + repl
                 hits.append((f"{where} (p)", len(val)))
+                continue
+        glued = a[:2] in ("-t", "-k", "-s", "-P") and len(a) > 2 and not a.startswith("--") and a[2] not in "=:" \
+            and _p_applies(prog, after_target) and a[1:] not in ("tcp", "udp")
+        if glued:
+            val = a[2:]
+            if _tokenish(val) and not (is_placeholder(val) or benign_value(val) or val in (repl, PLACEHOLDER)):
+                out[i] = a[:2] + repl
+                hits.append((f"{where} ({a[1]})", len(val)))
                 continue
         fm = _FLAG_RE.match(a) if a.startswith("-") and len(a) > 1 else None
         if fm:
@@ -447,14 +509,22 @@ def protect_argv(argv: list[str], prog: str, repl: str = "***", ncmd: int = 1) -
                     out[i] = flag + sep + repl
                     hits.append((f"{where} ({_label(flag.lstrip('-'))})", len(val)))
                     continue
+            elif sep and json_secret(val):
+                out[i] = flag + sep + repl
+                hits.append((f"{where} (json)", len(val)))
+                continue
             elif not sep and _secret_flag(flag, prog, after_target) and i + 1 < len(argv):
-                nxt = argv[i + 1]
+                nxt = _det(argv[i + 1])
                 if not nxt.startswith("-") and not is_placeholder(nxt) and not benign_value(nxt) \
                         and not (flag == "-p" and _PORTLIKE.match(nxt)) and not _weak_p(flag, prog, after_target, nxt):
                     out[i + 1] = repl
                     hits.append((f"args[{i - ncmd + 1}] (after {_label(flag.lstrip('-'))})", len(nxt)))
                     skip = i + 1
                     continue
+        if a[:1] in ("{", "[") and json_secret(a):
+            out[i] = repl
+            hits.append((f"{where} (json)", len(a)))
+            continue
         if not a.startswith("-"):
             m = _ENV_TOKEN.match(a) if len(a) <= CAP else None
             if m and name_is_secret(m.group(1)) and not (is_placeholder(m.group(2)) or benign_value(m.group(2))

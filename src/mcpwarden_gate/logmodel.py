@@ -96,6 +96,12 @@ def _invisible_mark(cp: int) -> bool:
             or 0x1D167 <= cp <= 0x1D169 or cp in (0x17B4, 0x17B5, 0x2D7F))
 
 
+def _noncharacter(cp: int) -> bool:
+    """U+FDD0 to U+FDEF and the last two code points of every plane (U+FFFE, U+FFFF, U+1FFFE, ...): code points
+    that are never assigned and that some programs treat as markers."""
+    return 0xFDD0 <= cp <= 0xFDEF or (cp & 0xFFFE) == 0xFFFE
+
+
 def _visible(text: str) -> str:
     """Control, bidi and other invisible characters and blank look-alikes become the text
     ``\\uXXXX`` (``\\UXXXXXXXX`` above U+FFFF), and a real backslash becomes ``\\\\``: so a
@@ -110,7 +116,8 @@ def _visible(text: str) -> str:
             continue
         cat = unicodedata.category(ch)
         cp = ord(ch)
-        if cat in _ESCAPED_CATEGORIES or ch in _ESCAPED_EXTRA or (cat == "Zs" and ch != " ") or _invisible_mark(cp):
+        if cat in _ESCAPED_CATEGORIES or ch in _ESCAPED_EXTRA or (cat == "Zs" and ch != " ") or _invisible_mark(cp) \
+                or _noncharacter(cp):
             out.append(f"\\u{cp:04x}" if cp <= 0xFFFF else f"\\U{cp:08x}")
         else:
             out.append(ch)
@@ -395,6 +402,9 @@ def build_model(records, *, verify: dict | None = None, policy=None, unparsable:
         for k, r in enumerate(rows):
             name = r.get("event")
             name_s = _vis(name, MAX_NAME)
+            # a label is never empty: an event without a name or with a name that is no text says so
+            label_s = name_s if isinstance(name, str) and name_s else (
+                "(ohne Namen)" if name is None or name == "" else "(kein Text)")
             _bump(kinds_here, name_s, MAX_KINDS)
             _bump(by_kind, name_s, MAX_KINDS)
             control_raw = _s(r.get("control"))
@@ -420,11 +430,21 @@ def build_model(records, *, verify: dict | None = None, policy=None, unparsable:
                 quarantine_total += 1
                 if len(quarantine) < MAX_ROWS:
                     is_server = name == "server_quarantined"
+                    tool_raw = r.get("tool")
+                    # a tool entry names its server in ``server``, or only as the part of the qualified tool name
+                    # (``server.tool``) before the first dot (that is what the gateway writes)
+                    server_raw = r.get("server")
+                    if not is_server and not (isinstance(server_raw, str) and server_raw) and isinstance(tool_raw, str) \
+                            and "." in tool_raw:
+                        server_raw = tool_raw.split(".", 1)[0]
+                    reason_raw = r.get("reason")
+                    if not is_server and not (isinstance(reason_raw, str) and reason_raw):
+                        reason_raw = r.get("status")
                     quarantine.append({
                         "sid": sid, "seq": _seq(r.get("seq")), "kind": name_s,
-                        "server": _vis(r.get("server")) if is_server else "",
-                        "tool": "" if is_server else _vis(r.get("tool")),
-                        "reason": _vis(r.get("reason") if is_server else r.get("status"))})
+                        "server": _vis(server_raw),
+                        "tool": "" if is_server else _vis(tool_raw),
+                        "reason": _vis(reason_raw)})
             dest = r.get("destinations")
             if isinstance(dest, str):
                 dest = [dest]
@@ -468,7 +488,7 @@ def build_model(records, *, verify: dict | None = None, policy=None, unparsable:
                 timeline.append({
                     "seq": seq, "anchor": row_anchor,
                     "ts": _num(r.get("ts")), "rel_ms": rel, "kind": name_s,
-                    "group": cat["group"] if cat else "other", "label": cat["label"] if cat else name_s,
+                    "group": cat["group"] if cat else "other", "label": cat["label"] if cat else label_s,
                     "tool": _vis(r.get("tool", r.get("server", ""))),
                     "outcome": _OUTCOME.get(name, "") if isinstance(name, str) else "",
                     "control": _vis(r.get("control")), "reason": _vis(r.get("reason", r.get("status", ""))),
@@ -608,6 +628,11 @@ def _host_allowed(host: str, allow: list[str]) -> bool | None:
         return bool(host_allowed(host, allow))
     except Exception:
         return None
+
+
+# public names for clients (the dashboard): the underscore names stay as aliases
+visible = _vis
+host_allowed = _host_allowed
 
 
 def load_model(path: str | Path, *, policy=None, now: float | None = None,
