@@ -1,17 +1,42 @@
 // Talking to the server: the token (kept in memory only), the JSON calls and the event stream.
-// The stream is read with fetch and a ReadableStream because EventSource cannot send a header.
-// The stream carries hints only ("something changed"); every datum comes from the checked endpoints.
+// The stream is read with fetch and a ReadableStream because the browser's built-in event-source class cannot
+// send a header. The stream carries hints only ("something changed"); every datum comes from the checked endpoints.
+
+import { parseCredential } from "./logic.js";
 
 let token = "";
 
-// The token comes in the fragment (#t=...), is kept in memory and removed from the address bar at once.
-export function takeToken() {
-  const m = /(?:^|&)t=([A-Za-z0-9_-]{16,128})(?:&|$)/.exec(location.hash.slice(1));
-  if (m) {
-    token = m[1];
-    history.replaceState(null, "", location.pathname + location.search);
-  }
+export function hasToken() {
   return token !== "";
+}
+
+// What the address brings: "#t=<token>" (from the terminal) or "#c=<one-time code>" (from the browser starter).
+// Either is taken and removed from the address bar at once (also when it arrives while the page is open: the
+// user pastes a new URL). A token is kept in memory; a code still has to be traded for a token (redeemCode).
+// Returns { kind, value } or null when the fragment carries neither.
+export function takeCredential() {
+  const cred = parseCredential(location.hash);
+  if (cred === null) return null;
+  history.replaceState(null, "", location.pathname + location.search);
+  if (cred.kind === "t") token = cred.value;
+  return cred;
+}
+
+const TOKEN_SHAPE = /^[A-Za-z0-9_-]{16,128}$/;
+
+// Trades the one-time code for the token (the one endpoint that needs no bearer token). true on success.
+export async function redeemCode(code) {
+  try {
+    const res = await fetch("/api/v1/handoff", { headers: { "X-Handoff": code, Accept: "application/json" },
+      cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer" });
+    if (!res.ok) return false;
+    const body = await res.json();
+    if (!body || typeof body.token !== "string" || !TOKEN_SHAPE.test(body.token)) return false;
+    token = body.token;
+    return true;
+  } catch (e) {
+    return false;
+  }
 }
 
 export class NetError extends Error {

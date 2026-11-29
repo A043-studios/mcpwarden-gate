@@ -281,7 +281,9 @@ def test_no_open_does_not_open_a_browser(small_log, tmp_path):
         srv.stop()
 
 
-def test_default_opens_the_url_with_fragment_in_the_browser(small_log, tmp_path):
+def test_default_opens_the_url_with_a_one_time_code_in_the_browser(small_log, tmp_path):
+    """Review 4b, A1: the browser is given a one-time code in the fragment, not the token (the token would be in
+    the argument list of the starter and in the browser history)."""
     script, marker = _browser_script(tmp_path)
     srv = start_server(small_log, env={"BROWSER": f"{script} %s"}, no_open=False)
     try:
@@ -290,7 +292,8 @@ def test_default_opens_the_url_with_fragment_in_the_browser(small_log, tmp_path)
             time.sleep(0.2)
         assert marker.exists(), "webbrowser.open was not called by default"
         opened = marker.read_text().strip().splitlines()[0]
-        assert opened == f"http://127.0.0.1:{srv.port}/#t={srv.token}"
+        assert re.fullmatch(rf"http://127\.0\.0\.1:{srv.port}/#c=[A-Za-z0-9_-]{{22}}", opened), opened
+        assert srv.token not in opened
     finally:
         srv.stop()
 

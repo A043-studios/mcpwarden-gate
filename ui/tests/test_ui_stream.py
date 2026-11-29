@@ -85,19 +85,36 @@ def test_idle_stream_stays_open_and_quiet_besides_heartbeats(small_log, server_f
     try:
         st.collect(4)
         assert not st.closed
-        assert all(n in ("heartbeat",) for n, _ in st.events), st.events
+        # exactly one `update` (the state on connecting, marked initial), after it nothing but heartbeats
+        updates = [(n, d) for n, d in st.events if n == "update"]
+        assert len(updates) == 1 and json.loads(updates[0][1])["initial"] is True, st.events
+        assert all(n in ("heartbeat", "update") for n, _ in st.events), st.events
+        assert st.events[0][0] == "update"
     finally:
         st.close()
 
 
 # =========================================================================== update
+def wait_update(st, timeout):
+    """The data of the next `update` that is not the initial one (the first update on connecting says where
+    the log stands, it is no news)."""
+    end = time.time() + timeout
+    while time.time() < end:
+        data = st.wait_for("update", timeout=max(0.1, end - time.time()))
+        if data is None:
+            return None
+        if json.loads(data).get("initial") is not True:
+            return data
+    return None
+
+
 def test_update_after_appending_a_line(tmp_path, server_factory):
     w, srv = _live(tmp_path, server_factory)
     st = srv.stream()
     try:
         time.sleep(0.5)
         w.append("call_allowed", tool="mail.send_1", **CALL)
-        data = st.wait_for("update", timeout=8)
+        data = wait_update(st, timeout=8)
         assert data is not None, "no update event within 8 s after a line was appended"
         d = json.loads(data)
         assert d["changed"] is True and d["chain_ok"] is True
@@ -137,7 +154,7 @@ def test_update_reports_a_broken_chain(tmp_path, server_factory):
         assert tampered != good
         with open(w.path, "ab") as f:
             f.write(tampered.encode() + b"\n")
-        data = st.wait_for("update", timeout=8)
+        data = wait_update(st, timeout=8)           # the first update with initial == false: no race with the state on connecting
         assert data is not None
         assert json.loads(data)["chain_ok"] is False
     finally:

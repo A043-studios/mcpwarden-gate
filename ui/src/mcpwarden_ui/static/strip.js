@@ -2,7 +2,7 @@
 // session labels along the seq axis, a pattern and a letter in each (colour is never the only
 // carrier), the Rule-of-Two mark, and the same data again as a table for screen readers.
 
-import { h, s, tableOf, num } from "./dom.js";
+import { h, s, tableOf, num, own } from "./dom.js";
 
 const W = 1000;          // width of the drawing in its own units (it scales to the page)
 const BAR_Y = 26;
@@ -56,14 +56,14 @@ export function labelStrip(sess) {
   });
   svg.appendChild(defs());
   segs.forEach((g) => {
-    const state = MARKS[g.state] ? g.state : "other";
+    const state = own(MARKS, g.state) ? g.state : "other";
     const x0 = x(g.from_seq);
     const w = Math.max(3, x(g.to_seq + 1) - x0);
     const grp = s("g", { class: `seg seg-${state}` });
-    grp.appendChild(s("title", null, `seq ${g.from_seq} bis ${g.to_seq}: ${NAMES[state]}${g.labels && g.labels.length ? ` (${g.labels.join(", ")})` : ""}`));
+    grp.appendChild(s("title", null, `seq ${g.from_seq} bis ${g.to_seq}: ${own(NAMES, state)}${g.labels && g.labels.length ? ` (${g.labels.join(", ")})` : ""}`));
     grp.appendChild(s("rect", { x: x0, y: BAR_Y, width: w, height: BAR_H, fill: `url(#pat-${state})`, class: "segrect" }));
     if (w >= 26) {
-      grp.appendChild(s("text", { x: x0 + w / 2, y: BAR_Y + BAR_H / 2, "text-anchor": "middle", "dominant-baseline": "central", class: "segtext" }, MARKS[state]));
+      grp.appendChild(s("text", { x: x0 + w / 2, y: BAR_Y + BAR_H / 2, "text-anchor": "middle", "dominant-baseline": "central", class: "segtext" }, own(MARKS, state)));
     }
     svg.appendChild(grp);
   });
@@ -82,10 +82,10 @@ export function labelStrip(sess) {
   if (strip.truncated > 0) wrap.appendChild(h("p", { class: "notice" }, `${num(strip.truncated)} weitere Abschnitte nicht gezeigt (höchstens 200).`));
 
   const legend = h("ul", { class: "legend", "aria-label": "Legende" }, ["none", "U", "D", "UD", "other"].map((k) =>
-    h("li", null, [h("span", { class: `key key-${k}`, "aria-hidden": "true" }, MARKS[k]), ` ${NAMES[k]}`])));
+    h("li", null, [h("span", { class: `key key-${k}`, "aria-hidden": "true" }, own(MARKS, k)), ` ${own(NAMES, k)}`])));
   wrap.appendChild(legend);
 
-  const rows = segs.slice(0, 60).map((g) => ({ cells: [`${g.from_seq} bis ${g.to_seq}`, NAMES[MARKS[g.state] ? g.state : "other"], (g.labels || []).join(", ") || "–"] }));
+  const rows = segs.slice(0, 60).map((g) => ({ cells: [`${g.from_seq} bis ${g.to_seq}`, own(NAMES, own(MARKS, g.state) ? g.state : "other"), (g.labels || []).join(", ") || "–"] }));
   wrap.appendChild(h("details", null, [
     h("summary", null, "Abschnitte als Tabelle"),
     tableOf(["seq", "Zustand", "Labels"], rows, { label: "Abschnitte des Label-Streifens" }),

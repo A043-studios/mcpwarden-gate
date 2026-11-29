@@ -1,9 +1,12 @@
 // mcpwarden-ui: the dashboard. Reads only (the server has no write path), shows only what the audit
 // log says. Data flow: the stream says "something changed" -> /model (overview) -> the events of the
-// sessions that are on screen (/sessions/<sid>?after=...). All text goes into the page as text.
+// sessions that are on screen (/sessions/<sid>?cursor=...). All text goes into the page as text.
+// What the server sends is checked before the page uses it (validateModel, validatePage): an answer of
+// another shape is an error page ("unlesbare Antwort"), never a half-drawn page and never a banner "ok".
 
 import { h, clear, validAnchor, validSid } from "./dom.js";
-import { takeToken, getJson, startStream, NetError } from "./net.js";
+import { takeCredential, redeemCode, hasToken, getJson, startStream, NetError } from "./net.js";
+import { validateModel, validatePage, pageStep } from "./logic.js";
 import { chainBanner, summaryBar, viewFeed, viewSessions, viewSession, viewBlocks, viewEgress,
   viewApprovals, viewQuarantine, viewPolicy } from "./views.js";
 
@@ -13,20 +16,24 @@ const FEED_KEEP = 300;           // events per session that the feed uses
 const PAGE_LIMIT = 500;
 const MAX_PAGES = 6;
 const SEQ_OK = (v) => Number.isInteger(v) && v >= 0 && v <= 1e9;
+const BAD = -2;                  // NetError status of an answer that is JSON but not what the page reads
 
 const st = {
   model: null, policy: undefined, conn: "connecting", retryAt: 0,
   paused: false, pausedKeys: new Set(),
   filters: { group: "", outcome: "", tool: "", control: "" },
   sort: { key: "start_ts", dir: -1 },
-  buckets: new Map(), detail: null, loadError: 0, unauthorized: false,
+  buckets: new Map(), detail: null, loadError: 0, unauthorized: false, readErrors: 0, dataVersion: 0,
   feedRows: () => feedRows(),
 };
 let dataVersion = 0;
+let bucketSeq = 0;
 let feedCache = { v: -1, rows: [] };
 let route = { view: "feed" };
 let view = null;
 let rafPending = false;
+let stream = null;
+let badShown = false;
 
 const TABS = [
   ["feed", "Live-Feed", "#/live"], ["sessions", "Sessions", "#/sessions"], ["session", "Session", null],
@@ -56,25 +63,41 @@ function cleanEvent(e) {
   };
 }
 
-function newBucket(after) {
-  return { events: [], seen: new Set(), after, loaded: false, error: false, modelEvents: -1 };
+function newBucket(cursor) {
+  bucketSeq += 1;
+  return { events: [], seen: new Set(), cursor, loaded: false, error: false, modelEvents: -1, id: bucketSeq };
 }
 
+// Reads the pages of one session by cursor (the index of the next row, not the seq: a log can repeat or
+// garble seq). true when it got to the end; false when a page brought no progress or could not be used (the
+// bucket says so and the next refresh tries again).
 async function pull(sid, bucket) {
   for (let i = 0; i < MAX_PAGES; i += 1) {
-    const q = (bucket.after === null ? "" : `after=${bucket.after}&`) + `limit=${PAGE_LIMIT}`;
-    const page = await getJson(`/api/v1/sessions/${sid}?${q}`);
-    if (!page || !Array.isArray(page.events)) throw new NetError(-1);
+    const page = await getJson(`/api/v1/sessions/${sid}?cursor=${bucket.cursor}&limit=${PAGE_LIMIT}`);
+    if (validatePage(page) !== null) throw new NetError(BAD);
+    const step = pageStep(bucket.cursor, page);
     for (const raw of page.events) {
       const e = cleanEvent(raw);
-      if (e.anchor && bucket.seen.has(e.anchor)) continue;       // never twice (rows without a seq come again)
+      if (e.anchor && bucket.seen.has(e.anchor)) continue;       // never twice
       if (e.anchor) bucket.seen.add(e.anchor);
       bucket.events.push(e);
     }
-    if (SEQ_OK(page.next_after)) bucket.after = page.next_after;
+    if (step.error) { bucket.error = true; return false; }
+    bucket.cursor = step.cursor;
     bucket.loaded = true;
-    if (!page.truncated || page.events.length === 0) break;
+    if (!step.more) return true;
   }
+  return true;
+}
+
+function pulled(bucket, sess) {
+  return pull(sess.sid, bucket).then((ok) => {
+    bucket.error = !ok;
+    if (ok) bucket.modelEvents = sess.events;
+  }).catch((e) => {
+    bucket.error = true;
+    if (e instanceof NetError && e.status === 404) bucket.loaded = true; else throw e;
+  });
 }
 
 function feedSids() {
@@ -113,13 +136,18 @@ async function refreshModel() {
     do {
       modelAgain = false;
       try {
-        const m = await getJson("/api/v1/model");
-        if (!m || typeof m !== "object" || !Array.isArray(m.sessions) || !m.chain || !m.summary) throw new NetError(-1);
+        const [m, health] = await Promise.all([getJson("/api/v1/model"), getJson("/api/v1/health").catch(() => null)]);
+        if (health && Number.isInteger(health.read_errors)) st.readErrors = Math.max(st.readErrors, health.read_errors);
+        if (validateModel(m) !== null) throw new NetError(BAD);
         st.model = m;
         st.loadError = 0;
         await syncData();
-      } catch (e) { fail(e); }
+      } catch (e) {
+        if (e instanceof NetError && e.status === BAD) st.model = null;     // nothing of an unreadable answer is shown
+        fail(e);
+      }
       dataVersion += 1;
+      st.dataVersion = dataVersion;
       scheduleRender();
     } while (modelAgain);
   } finally {
@@ -136,27 +164,26 @@ async function syncData() {
       const sess = m.sessions.find((x) => x.sid === sid);
       let b = st.buckets.get(sid);
       if (!b) {
-        const est = sess && SEQ_OK(sess.events - 1) ? sess.events - 1 : null;
-        b = newBucket(est === null ? null : Math.max(-1, est - FEED_TAIL));
+        b = newBucket(sess && SEQ_OK(sess.events) ? Math.max(0, sess.events - FEED_TAIL) : 0);
         st.buckets.set(sid, b);
       }
-      if (sess && b.modelEvents !== sess.events) jobs.push(pull(sid, b).then(() => { b.modelEvents = sess.events; b.error = false; }).catch((e) => { b.error = true; if (e instanceof NetError && e.status === 404) b.loaded = true; else throw e; }));
+      if (sess && b.modelEvents !== sess.events) jobs.push(pulled(b, sess));
     }
     for (const sid of Array.from(st.buckets.keys())) if (!keep.has(sid)) st.buckets.delete(sid);
   }
   if (route.view === "session") {
     const sid = route.sid;
-    if (!st.detail || st.detail.sid !== sid) st.detail = Object.assign(newBucket(null), { sid });
+    if (!st.detail || st.detail.sid !== sid) st.detail = Object.assign(newBucket(0), { sid });
     const d = st.detail;
     const sess = m.sessions.find((x) => x.sid === sid);
     if (sess && d.modelEvents !== sess.events) {
-      jobs.push(pull(sid, d).then(() => { d.modelEvents = sess.events; d.error = false; }).catch((e) => { d.error = true; if (e instanceof NetError && e.status === 404) d.loaded = true; else throw e; }));
+      jobs.push(pulled(d, sess));
     } else if (!sess) {
       d.loaded = true;
     }
   }
-  if (route.view === "policy" && st.policy === undefined) {
-    jobs.push(getJson("/api/v1/policy").then((p) => { st.policy = p; }).catch((e) => { st.policy = { error: true }; if (e instanceof NetError && e.status === 401) throw e; }));
+  if ((route.view === "policy" || route.view === "egress") && st.policy === undefined) {
+    jobs.push(getJson("/api/v1/policy").then((p) => { st.policy = p && typeof p === "object" ? p : { error: true }; }).catch((e) => { st.policy = { error: true }; if (e instanceof NetError && e.status === 401) throw e; }));
   }
   const results = await Promise.allSettled(jobs);
   for (const r of results) if (r.status === "rejected") throw r.reason;
@@ -190,9 +217,22 @@ function renderConn() {
     text = "kein gültiger Token: die URL aus dem Terminal erneut öffnen";
     cls = "conn-bad";
   }
-  if (st.loadError && st.conn !== "unauthorized") text += `; Daten konnten nicht geladen werden (${st.loadError > 0 ? `HTTP ${st.loadError}` : "unlesbare Antwort"})`;
+  if (st.loadError && st.conn !== "unauthorized") text += `; Daten konnten nicht geladen werden (${st.loadError > 0 ? `HTTP ${st.loadError}` : "unlesbare Antwort (Version?)"})`;
   t.className = `conn ${cls}`;
   if (t.textContent !== text) t.textContent = text;
+}
+
+function badPage() {
+  badShown = true;
+  view = null;
+  els.banner.replaceChildren(h("div", { class: "banner broken", role: "alert", id: "chain-status" }, [
+    h("h2", null, "Unlesbare Antwort (Version?)"),
+    h("p", null, "Die Antwort des Servers hat nicht die Form, die diese Seite liest (andere Version von mcpwarden-ui oder mcpwarden-gate?). Es wird nichts daraus gezeigt, auch kein Chain-Status."),
+  ]));
+  els.summary.replaceChildren();
+  lastBanner = "";
+  lastSummary = "";
+  clear(els.main).appendChild(h("p", { class: "notice", role: "alert" }, "Unlesbare Antwort (Version?): Server und Seite passen nicht zusammen. Starte mcpwarden-ui neu oder installiere zueinander passende Versionen."));
 }
 
 let lastBanner = "";
@@ -200,8 +240,16 @@ let lastSummary = "";
 function render() {
   rafPending = false;
   renderConn();
+  if (st.loadError === BAD && !st.model) {
+    if (!badShown) badPage();
+    return;
+  }
+  if (badShown && st.model) {                                  // an answer that can be read again: back to the view
+    badShown = false;
+    applyRoute(false);
+  }
   if (st.model) {
-    const banner = chainBanner(st.model);
+    const banner = chainBanner(st.model, { readErrors: st.readErrors });
     const bt = `${banner.className}|${banner.textContent}`;
     if (bt !== lastBanner) { lastBanner = bt; els.banner.replaceChildren(banner); }
     const sum = summaryBar(st.model);
@@ -319,7 +367,7 @@ function limitsBox() {
     h("ul", null, [
       li("Es zeigt nur, was im Log steht. Argument-Werte stehen weder im Log noch hier."),
       li("Chain-Status „ok“ beweist nicht, dass nichts geändert, gekürzt oder gelöscht wurde: es gibt keinen externen Anker."),
-      li("„laufend“ heißt nur: kein session_end im Log. Ein Absturz ist von einer langsamen oder pausierten Session nicht zu unterscheiden."),
+      li("„laufend“ heißt nur: kein session_end im Log. Ob eine Session beendet, unterbrochen oder nur langsam ist, steht nicht im Log."),
       li("Die Anzeige ist so aktuell wie das Log (Takt: eine Sekunde, bei sehr großen Logs länger). Eine Änderung in der Mitte einer Datei wird erst beim nächsten Vollcheck (alle 60 Sekunden) bemerkt."),
       li("Nur Lesen: keine Freigaben, keine Änderung von Policy oder Log."),
       li("Zeichenketten sind gekürzt; Steuer-, Bidi- und unsichtbare Zeichen erscheinen als \\uXXXX."),
@@ -329,6 +377,55 @@ function limitsBox() {
 }
 
 // ------------------------------------------------------------------ start
+function noCredentials(text) {
+  st.unauthorized = true;
+  setConn("unauthorized");
+  clear(els.main).appendChild(h("p", { class: "notice", role: "alert" }, text));
+}
+
+const NO_TOKEN = "Kein Token in der Adresse. Der Token steht in der URL, die mcpwarden-ui beim Start im Terminal ausgibt (…/#t=…); er wird aus der Adresszeile entfernt und nicht gespeichert. Öffne diese URL erneut.";
+
+// Starts (or restarts) everything after a token or a one-time code was taken from the address.
+async function begin(cred) {
+  if (cred && cred.kind === "c") {
+    setConn("connecting", 0);
+    if (!(await redeemCode(cred.value))) {
+      noCredentials("Der Einmal-Code aus dem Browser-Start ist ungültig oder abgelaufen (er gilt 30 Sekunden und einmal). Öffne die URL aus dem Terminal (…/#t=…).");
+      return;
+    }
+  }
+  if (!hasToken()) { noCredentials(NO_TOKEN); return; }
+  st.unauthorized = false;
+  setConn("connecting", 0);
+  applyRoute(false);
+  refreshModel();
+  stream = startStream({
+    state: (name, ms) => { setConn(name, ms); if (name === "unauthorized") st.unauthorized = true; },
+    hint: (hint) => {
+      if (Number.isInteger(hint.read_errors)) st.readErrors = Math.max(st.readErrors, hint.read_errors);
+      if (hint.rewritten) resetData();
+      refreshModel();
+    },
+  });
+}
+
+// A new token or code arrived while the page is open (a new URL from the terminal): forget what was loaded
+// with the old one and start again with the new one.
+function restartAll(cred) {
+  if (stream) { stream.stop(); stream = null; }
+  st.model = null;
+  st.policy = undefined;
+  st.loadError = 0;
+  st.readErrors = 0;
+  badShown = false;
+  lastBanner = "";
+  lastSummary = "";
+  els.banner.replaceChildren();
+  els.summary.replaceChildren();
+  resetData();
+  begin(cred);
+}
+
 function boot() {
   els.conn = document.getElementById("conn");
   els.banner = document.getElementById("banner");
@@ -337,24 +434,15 @@ function boot() {
   els.main = document.getElementById("main");
   document.getElementById("foot").appendChild(limitsBox());
   buildTabs();
-  const haveToken = takeToken();
-  window.addEventListener("hashchange", () => applyRoute(true));
-  if (!haveToken) {
-    st.unauthorized = true;
-    setConn("unauthorized");
-    els.main.appendChild(h("p", { class: "notice", role: "alert" }, "Kein Token in der Adresse. Der Token steht in der URL, die mcpwarden-ui beim Start im Terminal ausgibt (…/#t=…); er wird aus der Adresszeile entfernt und nicht gespeichert. Öffne diese URL erneut."));
-    return;
-  }
-  applyRoute(false);
-  refreshModel();
-  setInterval(() => { if (st.conn === "disconnected") renderConn(); }, 1000);
-  startStream({
-    state: (name, ms) => { setConn(name, ms); if (name === "unauthorized") st.unauthorized = true; },
-    hint: (hint) => {
-      if (hint.rewritten) resetData();
-      refreshModel();
-    },
+  window.addEventListener("hashchange", () => {
+    const cred = takeCredential();                       // a new #t=... or #c=... in the address: take it, drop it from the bar
+    if (cred) { restartAll(cred); return; }
+    applyRoute(true);
   });
+  setInterval(() => { if (st.conn === "disconnected") renderConn(); }, 1000);
+  const cred = takeCredential();
+  if (cred === null && !hasToken()) { noCredentials(NO_TOKEN); return; }
+  begin(cred);
 }
 
 boot();

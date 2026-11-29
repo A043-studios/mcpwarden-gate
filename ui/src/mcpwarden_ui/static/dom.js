@@ -3,6 +3,10 @@
 // fixed list; the only link target allowed is a "#..." made of safe characters (the page's own
 // routes and anchors); nothing from the log ever becomes markup, a URL or a handler.
 
+import { num, own, stateText, OUTCOME_TEXT } from "./logic.js";
+
+export { num, own, stateText, OUTCOME_TEXT };
+
 const HTML_TAGS = new Set([
   "a", "article", "aside", "button", "caption", "code", "dd", "details", "div", "dl", "dt", "em", "footer",
   "form", "h1", "h2", "h3", "h4", "header", "input", "label", "li", "main", "nav", "ol", "option", "p", "section",
@@ -80,10 +84,6 @@ export function clear(node) {
 }
 
 // ------------------------------------------------------------------ small formatting helpers
-export function num(x) {
-  return typeof x === "number" && Number.isFinite(x) ? String(x) : "–";
-}
-
 export function fmtTime(ts) {
   if (typeof ts !== "number" || !Number.isFinite(ts)) return "–";
   const d = new Date(ts * 1000);
@@ -118,24 +118,6 @@ export function anchorHref(anchor) {
   return validAnchor(anchor) ? `#${anchor}` : null;
 }
 
-export const OUTCOME_TEXT = {
-  allowed: "erlaubt", blocked: "blockiert", unknown: "unbekanntes Tool", failed: "fehlgeschlagen",
-  asked: "gefragt", granted: "freigegeben", stamped: "gestempelt (ohne Prüfung)", denied: "abgelehnt", "": "",
-};
-
-export function stateText(state) {
-  if (state === "ended") return "beendet";
-  if (state === "stale") return "inaktiv";
-  if (state === "open") return "laufend";
-  return "?";
-}
-
-export const STATE_HINT = {
-  ended: "Das Log enthält ein session_end.",
-  open: "Offen: kein session_end im Log. Ob die Session läuft oder abgebrochen wurde, steht nicht im Log.",
-  stale: "Inaktiv: kein session_end und die letzte Zeile ist älter als die eingestellte Zeit. Ob die Session pausiert, abgestürzt oder das Log abgeschnitten ist, steht nicht im Log.",
-};
-
 // a label set as text chips; null = the log did not carry the field
 export function labelChips(labels, none = "nicht protokolliert") {
   if (labels === null || labels === undefined) return h("span", { class: "muted", title: "Dieses Feld steht nicht im Log." }, none);
@@ -146,6 +128,44 @@ export function labelChips(labels, none = "nicht protokolliert") {
 export function tableOf(headers, rows, opts = {}) {
   const head = h("tr", null, headers.map((t) => h("th", { scope: "col" }, t)));
   const body = rows.map((r) => h("tr", r.attrs || null, r.cells.map((c) => h("td", c && c.attrs ? c.attrs : null, c && c.attrs ? c.child : c))));
-  return h("div", { class: "tablewrap", tabindex: 0, role: "region", "aria-label": opts.label || "Tabelle" },
+  return h("div", { class: "tablewrap", tabindex: 0, role: "region", "aria-label": opts.label || "Tabelle", "data-key": `wrap:${opts.label || "table"}` },
     h("table", null, [opts.caption ? h("caption", null, opts.caption) : null, h("thead", null, head), h("tbody", null, body)]));
+}
+
+// ------------------------------------------------------------------ rebuilding without losing the place
+// Runs build() (which replaces the content of root) and puts back what a person would miss: the element that
+// had the keyboard focus (found again by its stable data-key), the scroll position of the page and of the
+// scrollable tables. Views call it only when their content changed.
+function keyOf(el, root) {
+  for (let n = el; n && n !== root; n = n.parentElement) {
+    if (n.hasAttribute && n.hasAttribute("data-key")) return n;
+  }
+  return null;
+}
+
+export function keepFocus(root, build) {
+  const active = document.activeElement;
+  const holder = active && active !== document.body && root.contains(active) ? keyOf(active, root) : null;
+  const key = holder ? holder.getAttribute("data-key") : null;
+  let sel = null;
+  if (holder && typeof holder.selectionStart === "number") sel = [holder.selectionStart, holder.selectionEnd];
+  const wraps = Array.from(root.querySelectorAll(".tablewrap")).map((w) => [w.getAttribute("data-key"), w.scrollLeft, w.scrollTop]);
+  const pageX = window.scrollX;
+  const pageY = window.scrollY;
+  build();
+  for (const [k, left, top] of wraps) {
+    for (const w of root.querySelectorAll(".tablewrap")) {
+      if (w.getAttribute("data-key") === k) { w.scrollLeft = left; w.scrollTop = top; break; }
+    }
+  }
+  if (key !== null) {
+    for (const el of root.querySelectorAll("[data-key]")) {
+      if (el.getAttribute("data-key") === key) {
+        el.focus({ preventScroll: true });
+        if (sel && typeof el.setSelectionRange === "function") { try { el.setSelectionRange(sel[0], sel[1]); } catch (e) { /* not a text field */ } }
+        break;
+      }
+    }
+  }
+  if (window.scrollX !== pageX || window.scrollY !== pageY) window.scrollTo(pageX, pageY);
 }

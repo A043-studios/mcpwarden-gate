@@ -124,7 +124,8 @@ def test_health_shape(known):
     body = r.json()
     assert body["ok"] is True and body["model_version"] == 1
     assert isinstance(body["version"], str) and body["version"]
-    assert set(body) == {"ok", "model_version", "version"}
+    assert set(body) == {"ok", "model_version", "version", "read_errors"}      # read_errors: review 4b, A14a
+    assert body["read_errors"] == 0
 
 
 def test_health_ignores_query_string(known):
@@ -171,7 +172,11 @@ def test_model_values_for_the_known_log(known):
     assert s["sessions"] == 2 and s["sessions_unvouched"] == 0
     assert s["allowed"] == 3 and s["blocked"] == 2 and s["calls"] == 6
     assert s["asked"] == 1 and s["granted"] == 1 and s["stamped"] == 1
-    assert m["chain"]["ok"] is True and m["chain"]["unparsable"] == 0 and m["chain"]["ordered"] == []
+    # the second session has no session_end: that is the warning `unterminated` (correct), never a problem
+    ordered = m["chain"]["ordered"]
+    assert m["chain"]["ok"] is True and m["chain"]["unparsable"] == 0
+    assert [f for f in ordered if f["severity"] == "problem"] == []
+    assert [f["code"] for f in ordered] == ["unterminated"] and ordered[0]["severity"] == "warning"
     by = {x["sid"]: x for x in m["sessions"]}
     assert set(by) == {SID1, SID2}
     a, b = by[SID1], by[SID2]

@@ -3,7 +3,10 @@
     mcpwarden-ui [--policy gateway.toml] [--log PATH] [--port 8421] [--no-open] [--stale-after 300]
 
 Binds to 127.0.0.1 only (there is no option for another host). Prints one line with the URL; the token
-is in the fragment (``#t=``), so it never reaches a server log, a Referer header or a proxy.
+is in the fragment (``#t=``), so it never reaches a server log, a Referer header or a proxy. The browser
+that is started is NOT given the token (it would stand in the argument list of the starter and in the
+browser history) but a one-time code (``#c=``, valid 30 seconds, used once) that the page trades for the
+token (``Handoff`` in ``server.py``).
 Exit codes: 0 normal end (Ctrl-C, SIGTERM), 2 for a missing log, a policy that cannot be loaded, a
 port that is taken or an unusable argument.
 """
@@ -11,6 +14,7 @@ port that is taken or an unusable argument.
 from __future__ import annotations
 
 import argparse
+import errno
 import secrets
 import signal
 import sys
@@ -47,7 +51,7 @@ def main(argv: list[str] | None = None) -> int:
     from mcpwarden_gate.config import Policy
 
     from . import api, policyview
-    from .server import UIServer
+    from .server import Handoff, UIServer
 
     policy = None
     if args.policy:
@@ -70,11 +74,12 @@ def main(argv: list[str] | None = None) -> int:
 
     token = secrets.token_urlsafe(32)
     hub = api.Hub(log, stale_after=args.stale_after, allow=policy.egress_allow if policy else None)
+    handoff = Handoff()
     try:
-        server = UIServer(args.port, hub, token, policy_json)
+        server = UIServer(args.port, hub, token, policy_json, handoff)
     except OSError as exc:
-        print(f"mcpwarden-ui: cannot listen on 127.0.0.1:{args.port}: {_safe(exc.strerror or type(exc).__name__)}",
-              file=sys.stderr)
+        why = "port in use" if exc.errno == errno.EADDRINUSE else _safe(exc.strerror or type(exc).__name__)
+        print(f"mcpwarden-ui: cannot listen on 127.0.0.1:{args.port}: {why}", file=sys.stderr)
         return 2
     hub.start()                                                   # reads the log once before the first answer
     url = f"http://127.0.0.1:{server.port}/#t={token}"
@@ -88,8 +93,9 @@ def main(argv: list[str] | None = None) -> int:
             signal.signal(sig, stop)
         except (ValueError, OSError):
             pass
-    if not args.no_open:
-        threading.Thread(target=_open, args=(url,), daemon=True).start()
+    if not args.no_open:                                          # the browser gets a one-time code, not the token
+        code_url = f"http://127.0.0.1:{server.port}/#c={handoff.issue()}"
+        threading.Thread(target=_open, args=(code_url,), daemon=True).start()
     try:
         server.serve_forever(poll_interval=0.25)
     finally:

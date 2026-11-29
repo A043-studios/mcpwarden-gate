@@ -322,7 +322,7 @@ def test_directory_with_symlinks_fifos_and_odd_files(tmp_path, server_factory):
     os.mkfifo(d / f"{SID2}.jsonl")
     (d / "dir.jsonl").mkdir()
     (d / "notes.txt").write_text("not a log")
-    (d / ("<b>‮</b>.jsonl")).write_text("garbage\n")
+    (d / ("<b>‮bold.jsonl")).write_text("garbage\n")          # no "/" in a file name
     t0 = time.time()
     srv = server_factory(d)
     m = check_api_clean(srv, max_seconds=5)
@@ -350,15 +350,26 @@ def test_symlink_as_the_log_argument_does_not_crash_or_leak(tmp_path):
 
 
 def test_fifo_as_the_log_argument_does_not_hang(tmp_path):
+    """A FIFO as --log is never opened for reading (LogTail reads regular files only): the server starts as
+    planned, says `file_skipped`, answers, and ends on SIGTERM. (The process does not end by itself: it is a
+    server.)"""
     fifo = tmp_path / "fifo.jsonl"
     os.mkfifo(fifo)
     t0 = time.time()
+    srv = start_server(fifo, timeout=5)
     try:
-        r = run_cli(["--log", str(fifo), "--port", "0", "--no-open"], timeout=12)
-        assert b"Traceback" not in r.stderr
-    except subprocess.TimeoutExpired:
-        pytest.fail("the server hangs on a FIFO as log")
-    assert time.time() - t0 < 12
+        assert time.time() - t0 < 5
+        assert srv.api("/health").status == 200
+        m = srv.model()
+        codes = [f["code"] for f in m["chain"]["ordered"]]
+        assert "file_skipped" in codes, codes
+        assert m["summary"]["sessions"] == 0
+        assert "Traceback" not in srv.stderr_text
+    finally:
+        t1 = time.time()
+        rc = srv.stop(timeout=5)
+    assert time.time() - t1 < 3, "SIGTERM did not end the server within 3 s"
+    assert rc == 0
 
 
 def test_many_small_session_files_in_a_directory(tmp_path, server_factory):
@@ -626,4 +637,5 @@ def test_server_output_never_echoes_hostile_log_content(tmp_path, server_factory
     time.sleep(1.5)
     text = srv.output_after_first_line
     assert "MARKER-GARBAGE-LINE-9911" not in text and "<script>" not in text
-    assert not raw_dangerous(srv.stdout_text) and not raw_dangerous(srv.stderr_text)
+    # the line ending of the start line is the one control character the server prints
+    assert not raw_dangerous(srv.stdout_text.replace("\n", "")) and not raw_dangerous(srv.stderr_text.replace("\n", ""))

@@ -6,8 +6,10 @@ Rules the code keeps:
   to disk anywhere;
 * every request is checked against DNS rebinding and cross-site use (``Host``, ``Origin``,
   ``Sec-Fetch-Site``) before anything else; never a CORS header;
-* every ``/api/`` path needs ``Authorization: Bearer <token>`` (``hmac.compare_digest``); the static
-  files (a fixed list, read once at start) carry no data and need no token;
+* every ``/api/`` path needs ``Authorization: Bearer <token>`` (exactly ``Bearer `` and the token, compared
+  with ``hmac.compare_digest``, no blank is ignored), except ``/api/v1/handoff``, which trades the one-time
+  code that the browser starter was given for the token (see ``Handoff``); the static files (a fixed list,
+  read once at start) carry no data and need no token;
 * every answer carries the same security headers, the HTML a CSP without ``unsafe-*``;
 * errors are JSON ``{"error": "<code>"}``: never a traceback, a path or a part of the log;
 * limits: request line 2 KB, header block 16 KB, 10 s to send a request, 64 connections, 8 streams;
@@ -18,9 +20,11 @@ The request is parsed here (not by ``BaseHTTPRequestHandler``) so that the limit
 
 from __future__ import annotations
 
+import errno
 import hmac
 import json
 import re
+import secrets
 import select
 import socket
 import socketserver
@@ -50,6 +54,7 @@ STATIC_FILES = {
     "/dom.js": ("dom.js", "text/javascript; charset=utf-8"),
     "/net.js": ("net.js", "text/javascript; charset=utf-8"),
     "/views.js": ("views.js", "text/javascript; charset=utf-8"),
+    "/logic.js": ("logic.js", "text/javascript; charset=utf-8"),
     "/strip.js": ("strip.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
     "/favicon.svg": ("favicon.svg", "image/svg+xml"),
@@ -89,14 +94,85 @@ def error_response(status: int, code: str, *, extra: tuple = (), head_only: bool
     return build_response(status, json.dumps({"error": code}).encode("ascii"), extra=extra, head_only=head_only)
 
 
+class Handoff:
+    """The one-time code that the browser starter gets instead of the token (the token would stand in the
+    argument list of the starter and in the browser history). The page trades the code for the token once
+    (``GET /api/v1/handoff`` with ``X-Handoff: <code>``).
+
+    A code is ``secrets.token_urlsafe(16)``, valid for ``TTL`` seconds, redeemable once, compared in constant
+    time; after ``MAX_FAIL`` wrong attempts it is void. A new ``issue`` replaces the old code."""
+    TTL = 30.0
+    MAX_FAIL = 5
+
+    def __init__(self, clock=time.monotonic):
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._code: bytes | None = None
+        self._issued = 0.0
+        self._fails = 0
+
+    def issue(self) -> str:
+        code = secrets.token_urlsafe(16)
+        with self._lock:
+            self._code, self._issued, self._fails = code.encode("ascii"), self._clock(), 0
+        return code
+
+    def redeem(self, code) -> bool:
+        with self._lock:
+            if self._code is None:
+                return False
+            if self._clock() - self._issued > self.TTL:
+                self._code = None
+                return False
+            try:
+                given = code.encode("utf-8") if isinstance(code, str) and len(code) <= 256 else None
+            except UnicodeError:
+                given = None
+            if given is not None and hmac.compare_digest(given, self._code):
+                self._code = None
+                return True
+            self._fails += 1
+            if self._fails >= self.MAX_FAIL:
+                self._code = None
+            return False
+
+
+def port_taken(port: int) -> bool:
+    """Does anything answer on this port on loopback? A listener on the wildcard address (0.0.0.0 or ::) holds
+    the port for 127.0.0.1 too, but with ``SO_REUSEADDR`` the bind still succeeds, so we ask by connecting
+    (a connect that times out means a full backlog: somebody listens)."""
+    targets = [(socket.AF_INET, "127.0.0.1")]
+    if socket.has_ipv6:
+        targets.append((socket.AF_INET6, "::1"))
+    for family, addr in targets:
+        try:
+            s = socket.socket(family, socket.SOCK_STREAM)
+        except OSError:
+            continue
+        try:
+            s.settimeout(0.5)
+            s.connect((addr, port))
+            return True
+        except TimeoutError:
+            return True
+        except OSError:
+            pass
+        finally:
+            s.close()
+    return False
+
+
 class UIServer(ThreadingHTTPServer):
     """Loopback only, bounded, quiet. ``ctx`` is the shared state of the handlers."""
     daemon_threads = True
     block_on_close = False
     request_queue_size = 64
 
-    def __init__(self, port: int, hub: api.Hub, token: str, policy_json: bytes):
+    def __init__(self, port: int, hub: api.Hub, token: str, policy_json: bytes, handoff: Handoff | None = None):
+        if port and port_taken(port):
+            raise OSError(errno.EADDRINUSE, "Address already in use")
         self.hub = hub
+        self.handoff = handoff
         self.token = token.encode("ascii")
         self.policy_json = policy_json
         self.static = self._load_static()
@@ -224,7 +300,10 @@ class Handler(BaseHTTPRequestHandler):
             key = name.decode("ascii").lower()
             if key in headers:
                 raise _Bad(400, "bad_request")                    # a repeated header is never needed here
-            headers[key] = value.strip().decode("latin-1")
+            if key == "authorization":                           # compared exactly: only the blank after the colon goes
+                headers[key] = value.lstrip(b" \t").decode("latin-1")
+            else:
+                headers[key] = value.strip().decode("latin-1")
         return method, target.decode("ascii"), headers
 
     # ------------------------------------------------------------------ handling
@@ -242,8 +321,8 @@ class Handler(BaseHTTPRequestHandler):
                 sock.sendall(error_response(bad.status, bad.code))
                 return
             self._dispatch(srv, sock, method, target, headers)
-        except (OSError, ValueError):
-            pass
+        except OSError:
+            pass                                                  # the peer is gone: nothing to answer
         except Exception:
             srv.counters["errors"] += 1
             try:
@@ -276,10 +355,12 @@ class Handler(BaseHTTPRequestHandler):
             return send(error_response(405, "method_not_allowed", extra=(("Allow", "GET, HEAD"),)))
         path, _, query = target.partition("?")
         # 3. the API (token) or a static file (no token, no data)
+        if path == "/api/v1/handoff":
+            return self._handoff(srv, headers, head_only, send)
         if path.startswith("/api/") or path == "/api":
             sent = headers.get("authorization", "")
             given = sent[7:] if sent[:7].lower() == "bearer " else ""
-            if not hmac.compare_digest(given.strip().encode("latin-1", "replace"), srv.token):
+            if not hmac.compare_digest(given.encode("latin-1", "replace"), srv.token):
                 return send(error_response(401, "unauthorized", extra=(("WWW-Authenticate", "Bearer"),),
                                            head_only=head_only))
             if path == "/api/v1/stream":
@@ -288,14 +369,24 @@ class Handler(BaseHTTPRequestHandler):
                 body = api.route(srv.hub, srv.policy_json, path, query)
             except api.ApiError as exc:
                 return send(error_response(exc.status, exc.code, head_only=head_only))
+            except (ValueError, UnicodeError):                   # nothing ends without an answer
+                return send(error_response(400, "bad_request", head_only=head_only))
             if len(body) > api.MAX_BODY:
                 return send(error_response(500, "too_large", head_only=head_only))
             return send(build_response(200, body, head_only=head_only))
-        entry = srv.static.get(path)
-        if entry is None or query and path != "/":
+        entry = srv.static.get(path)                             # the query does not matter for a static file
+        if entry is None:
             return send(error_response(404, "not_found", head_only=head_only))
         body, ctype = entry
         return send(build_response(200, body, content_type=ctype, head_only=head_only))
+
+    def _handoff(self, srv: UIServer, headers: dict, head_only: bool, send) -> None:
+        """The one door in ``/api/`` that needs no bearer token: the one-time code for the token."""
+        if head_only:                                            # a HEAD must not use the code up
+            return send(error_response(405, "method_not_allowed", extra=(("Allow", "GET"),), head_only=True))
+        if srv.handoff is None or not srv.handoff.redeem(headers.get("x-handoff")):
+            return send(error_response(401, "unauthorized", extra=(("WWW-Authenticate", "Bearer"),)))
+        return send(build_response(200, json.dumps({"token": srv.token.decode("ascii")}).encode("ascii")))
 
     # ------------------------------------------------------------------ the stream
     def _stream(self, srv: UIServer, sock: socket.socket, head_only: bool, send) -> None:
@@ -310,7 +401,7 @@ class Handler(BaseHTTPRequestHandler):
             send(("\r\n".join(lines) + "\r\n\r\n").encode("latin-1"))
             hub = srv.hub
             version, rewrites, hint = hub.snapshot()
-            send(_event("update", hint))                          # the state now: the client may have missed some
+            send(_event("update", dict(hint, initial=True)))      # the state now: the client may have missed some
             last_beat = time.monotonic()
             while not hub.closed:
                 new_version = hub.wait(version, 1.0)
@@ -319,8 +410,8 @@ class Handler(BaseHTTPRequestHandler):
                     version, new_rewrites, hint = hub.snapshot()
                     if new_rewrites != rewrites:
                         rewrites = new_rewrites
-                        send(_event("rewritten", dict(hint, rewritten=True)))
-                    send(_event("update", hint))
+                        send(_event("rewritten", dict(hint, rewritten=True, initial=False)))
+                    send(_event("update", dict(hint, initial=False)))
                     last_beat = now
                 elif now - last_beat >= HEARTBEAT:
                     send(_event("heartbeat", {"ok": True}))

@@ -86,6 +86,10 @@ def all_js_text(js):
     return {k: v for k, v in js.items() if v is not None}
 
 
+def text_of(js, name):
+    return js[name]
+
+
 # =========================================================================== banned sinks and constructs
 BANNED_RAW = ["innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "javascript:", "localStorage",
               "sessionStorage", "srcdoc", "createContextualFragment", "DOMParser", "document.writeln", "execScript"]
@@ -250,10 +254,11 @@ def test_html_has_no_hardcoded_credentials(static):
 
 # =========================================================================== token handling and transport in app.js
 def test_app_reads_the_token_from_the_fragment_and_removes_it(js):
-    app = js["/app.js"]
-    assert "location.hash" in app
-    assert re.search(r"history\.replaceState\s*\(", app), "the token is not removed from the address bar"
-    assert re.search(r"#?t=", app)
+    # the spec allows "weitere Module": the code that takes the token lives in net.js, so every served module is searched
+    text = "\n".join(all_js_text(js).values())
+    assert "location.hash" in text
+    assert re.search(r"history\.replaceState\s*\(", text), "the token is not removed from the address bar"
+    assert re.search(r"#?t=", text)
 
 
 def test_app_keeps_the_token_in_memory_only(js):
@@ -323,11 +328,18 @@ def test_app_names_the_documented_views_and_features(js):
 
 def test_app_never_builds_href_or_src_from_log_strings(js):
     text = "\n".join(all_js_text(js).values())
+    # dom.js validates every href: sessionHref()/anchorHref() build "#..." from a checked session id or anchor
+    # (or give null), and put() sets an href only if it matches ^#[A-Za-z0-9/_.-]{1,160}$
+    dom = text_of(js, "/dom.js")
+    assert re.search(r"function sessionHref\(sid\)\s*\{\s*return validSid\(sid\)", dom)
+    assert re.search(r"function anchorHref\(anchor\)\s*\{\s*return validAnchor\(anchor\)", dom)
+    assert "SAFE_HREF.test(value)" in dom
     for m in re.finditer(r"""\b(?:href|src)\s*[:=]\s*([^,;)}\n]+)""", text):
         v = m.group(1).strip()
         ok = v[:1] in ("'", '"', "`") and (v[1:2] == "#" or v[1:].startswith(("/", "./", "data:image", "favicon", "app.js",
                                                                               "style.css")))
-        assert ok, f"href/src not a constant local target or an in-page anchor: {v!r}"
+        ok = ok or v.startswith(("sessionHref(", "anchorHref("))
+        assert ok, f"href/src not a constant local target, an in-page anchor or a validated helper: {v!r}"
 
 
 # =========================================================================== css

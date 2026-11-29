@@ -9,7 +9,7 @@ description = "A local, read-only dashboard for the mcpwarden-gate audit log: wh
 requires-python = ">=3.11"
 license = { text = "MIT" }
 authors = [{ name = "Tim Gelzleichter, A+43 Studios" }]
-dependencies = ["mcpwarden-gate"]
+dependencies = ["mcpwarden-gate>=1.1.0.dev0,<1.2"]
 
 [project.scripts]
 mcpwarden-ui = "mcpwarden_ui.__main__:main"
