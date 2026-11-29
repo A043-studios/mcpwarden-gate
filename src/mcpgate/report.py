@@ -385,7 +385,7 @@ def _state(labels: list[str]) -> str:
     return "U+D" if u and d else "U" if u else "D" if d else ""
 
 
-def _strip_svg(s: _Session, k: int) -> tuple[str, list, int]:
+def _strip(s: _Session, k: int) -> tuple[str, list, int]:
     """Label strip: x axis by seq, one segment per stretch with the same labels, text and a pattern
     in every segment (colour is never the only carrier), a marker at the first Rule-of-Two hit.
     At most ``MAX_SEGMENTS`` segments are drawn; the number of the others is returned."""
@@ -458,6 +458,12 @@ def _strip_svg(s: _Session, k: int) -> tuple[str, list, int]:
     return "".join(out), segs, hidden
 
 
+def _strip_svg(s: _Session, k: int) -> tuple[str, list]:
+    """The label strip and its segments (``_strip`` also says how many segments were left out)."""
+    svg, segs, _hidden = _strip(s, k)
+    return svg, segs
+
+
 def _session_stub(s: _Session) -> str:
     """A session without its details (the report would grow past its size limit): the anchor stays."""
     heading = "Session v1 (ohne Kette)" if s.pseudo else f"Session {_t(s.sid)}"
@@ -475,7 +481,7 @@ def _session_detail(s: _Session, k: int) -> str:
     elif not s.labelled:
         out.append("<p>Labels nicht protokolliert</p>")
     else:
-        svg, segs, hidden = _strip_svg(s, k)
+        svg, segs, hidden = _strip(s, k)
         out.append(svg)
         out.append("<p class=\"sub\">Legende: U = unvertrauenswürdige Eingabe, D = private Daten, "
                    "sonstige = andere Labels als U und D. "

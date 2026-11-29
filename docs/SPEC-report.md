@@ -8,17 +8,18 @@ Jedes Ereignis, das eine Entscheidung oder einen Aufruf betrifft (`call_allowed`
 ## 2. CLI
 `mcpgate report [--policy gateway.toml] [--log PFAD] [--out report.html] [--title TEXT]`
 - `--log`: Datei oder Verzeichnis; Standard `audit_log` aus der Policy (wie `evidence`). `--out` Standard `mcpgate-report.html`; `-` schreibt auf stdout.
-- Exit 0, wenn erzeugt; Exit 2 bei fehlendem oder leerem Log; **Exit 0 auch bei gebrochener Kette** (der Bericht zeigt dann das Banner), aber nie ein Bericht ohne Prüfergebnis.
+- Exit 0, wenn erzeugt; Exit 2 bei fehlendem oder leerem Log; **Exit 0 auch bei gebrochener Kette** (der Bericht zeigt dann das Banner), aber nie ein Bericht ohne Prüfergebnis. Exit 2 auch, wenn die Prüfung des Logs abstürzt (`log cannot be verified`, nie ein Traceback) und wenn `--out` das Eingabe-Log ist oder dorthin führt oder ein Symlink ist.
+- **Schreiben:** `--out` wird atomar geschrieben (Tempdatei im Zielverzeichnis, dann `os.replace`; bei einem Fehler bleibt eine vorhandene Ausgabe unverändert und es bleibt keine halbe Datei), mit Mode 0600. Der Bericht überschreibt nie das Eingabe-Log: der echte Pfad (`realpath`) von `--out` wird gegen jede gelesene Log-Datei, `index.jsonl` und das Log-Verzeichnis geprüft (Treffer: Exit 2 mit Meldung); ein Symlink als `--out` wird abgelehnt.
 - Ruft intern `evidence.load_log` und `evidence.verify_log` auf und zeigt deren Ergebnis; keine eigene Prüflogik.
 
 ## 3. Inhalt (Reihenfolge)
-1. **Kopf + Banner:** Titel, Zeitraum (`ts` min/max aus dem Log), Chain-Status (ok / BROKEN mit Problemcodes / Warnungen). Banner ganz oben und visuell eindeutig, wenn `verify_log` Probleme meldet oder mehr als ein `policy_sha256` im Log steht oder v1-Zeilen vorkommen.
-2. **Übersicht:** Anzahl Sessions, Aufrufe, Ergebnis (erlaubt / blockiert / gefragt / freigegeben), `policy_sha256` je Session (gekürzt auf 12 Zeichen, voller Wert im `title`-Attribut).
+1. **Kopf + Banner:** Titel, Zeitraum (`ts` min/max aus dem Log), Chain-Status (ok / BROKEN mit Problemcodes / Warnungen). Banner ganz oben und visuell eindeutig, wenn `verify_log` Probleme meldet oder mehr als ein `policy_sha256` im Log steht oder v1-Zeilen vorkommen. Der Text behauptet nicht mehr, als die Kette belegt: auch bei „ok“ steht dort, dass die Zeilen zueinander passen und das nicht beweist, dass nichts geändert oder gekürzt wurde (kein externer Anker). Nicht lesbare Zeilen (`unparsable_line`) sind keine gebrochene Kette: eigener Absatz „N Zeile(n) nicht lesbar (bei laufender Session evtl. halb geschriebene letzte Zeile)“; die Kette wird getrennt bewertet. Warnungscodes stehen mit einem erklärenden Satz da (`unterminated`: kein `session_end`, Absturz, laufende Session oder abgeschnittenes Log sind nicht unterscheidbar).
+2. **Übersicht:** Anzahl Sessions (nur gezeigte; ignorierte Pseudo-Sessions als Zusatz „(+N nicht belegt)“), Aufrufe, Ergebnis (erlaubt / blockiert / gefragt / gestempelt / freigegeben), `policy_sha256` je Session (gekürzt auf 12 Zeichen, voller Wert im `title`-Attribut).
 3. **Sessions:** Tabelle (Start, Profil, Policy-Hash, Aufrufe, Blockierungen, Freigaben, Labels am Ende, `session_end` ja/nein).
-4. **Session-Detail** je Session (Detail-Block mit Anker `#s-<session_id>`): Zeitleiste aller Ereignisse (seq, relative Zeit, Ereignis, Tool, Ergebnis, Kontrolle, Begründung) und darüber der **Label-Streifen** als SVG: Zeitachse nach `seq`, farbige Abschnitte für „kein Label", `U`, `D`, `U+D`, markiert die Stelle des ersten Rule-of-Two-Treffers (`control == "rule_of_two"`).
+4. **Session-Detail** je Session (Detail-Block mit Anker `#s-<session_id>`): Zeitleiste aller Ereignisse (seq, relative Zeit, Ereignis, Tool, Ergebnis, Kontrolle, Begründung) und darüber der **Label-Streifen** als SVG: Zeitachse nach `seq`, farbige Abschnitte für „kein Label", `U`, `D`, `U+D` und „sonstige“ (jedes andere Label als U/D, eigenes Muster und Text), markiert die Stelle des ersten Rule-of-Two-Treffers (`control == "rule_of_two"`).
 5. **Blockierungen:** Zähler je `control` und je Tool, mit Begründungen (eindeutige Texte, Häufigkeit).
 6. **Ziele (Egress):** alle `destinations` aus dem Log, je Host: Anzahl, Erstsichtung (Session, seq), ob in der Allowlist (nur wenn `--policy` angegeben; sonst „unbekannt").
-7. **Freigaben:** Anzahl angefragt / gestempelt / gewährt, Freigabequote je Kontrolle (Warnhinweis ab ≥ 95 % bei ≥ 10 Anfragen: Approval-Fatigue).
+7. **Freigaben:** Anzahl angefragt / gestempelt / gewährt, je Kontrolle gezählt, Freigabequote je Kontrolle (nie aufgerundet; Warnhinweis ab ≥ 95 % bei ≥ 10 Anfragen: Approval-Fatigue). Gestempelte Freigaben (`approval_stamped`, kein Mensch hat zugestimmt) sind in der Übersicht und je Kontrolle sichtbar und erzeugen je Kontrolle den Warnhinweis „ohne Prüfung durchgelassen“; „Keine Freigaben im Log.“ steht nur, wenn auch nichts gestempelt wurde.
 8. **Quarantäne und Drift:** `server_quarantined`, `tool_quarantined` mit Grund.
 9. **Fußzeile:** Version des Reports/Gateways, SHA-256 der Eingabelog-Bytes. **Kein Erzeugungszeitpunkt.**
 
@@ -27,10 +28,10 @@ Jedes Ereignis, das eine Entscheidung oder einen Aufruf betrifft (`call_allowed`
 - **Selbstenthaltend:** eine Datei, kein externes Laden (keine URLs in `src`/`href` außer `#`-Anker), Diagramme als Inline-SVG, **kein JavaScript**.
 - **Strikte CSP** als `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">` (kein `script-src`).
 - **Alle Log-Inhalte werden HTML-escaped** (Text und Attribute, inkl. `title`, SVG-Text, Anker-IDs). Anker-IDs nur aus validierten `session_id` (16 Hex), sonst Zähler.
-- **Lange Werte** werden auf 200 Zeichen gekürzt (mit Auslassungszeichen); Steuerzeichen und Bidi-Zeichen werden sichtbar als `\uXXXX` dargestellt, nicht gerendert.
+- **Lange Werte** werden auf 200 Zeichen gekürzt (mit Auslassungszeichen); Steuerzeichen, Bidi-Zeichen und unsichtbare oder leer wirkende Zeichen (alle Zs außer U+0020, U+115F/U+1160, U+3164, U+FFA0, U+2800, U+034F) werden sichtbar als `\uXXXX` dargestellt, nicht gerendert. Die Ausgabe eines Werts ist zusätzlich auf das Doppelte der Grenze begrenzt (Escapes wachsen).
 - **Nie mehr zeigen als im Log steht;** keine Argumentwerte.
 - Barrierearm: semantisches HTML (`table`, `th scope`, `h1..h3`), Kontrast ausreichend, Farbe nie einziger Träger (Label-Streifen mit Text/Muster), druckbar (`@media print`).
-- Größe: Bericht über 5.000 Ereignisse bleibt unter 10 MB; Zeitleiste je Session kürzt ab 2.000 Zeilen mit Hinweis.
+- Größe: Bericht über 5.000 Ereignisse bleibt unter 10 MB, auch bei feindlichem Log; Zeitleiste je Session kürzt ab 2.000 Zeilen mit Hinweis, die Tabellen Blockierungen, Ziele, Freigaben und Quarantäne zeigen höchstens 500 Zeilen (mit „N weitere nicht gezeigt“), der Label-Streifen höchstens 200 Abschnitte je Session (mit Hinweis), und Session-Details (Zeitleisten, Streifen) bekommen insgesamt höchstens 4 MB: weitere Sessions behalten Anker und Zähler, zeigen aber nur einen Hinweis. Zähler beziehen immer alle Ereignisse ein.
 
 ## 5. Abnahme
 1. Alle bisherigen Tests laufen (200).
@@ -53,3 +54,28 @@ Jedes Ereignis, das eine Entscheidung oder einen Aufruf betrifft (`call_allowed`
 9. **Sortierung**: Sessions nach erstem `ts`, dann `session_id` (Pseudo-Session zuerst); Tabellen nach Anzahl absteigend, dann Text; Hosts alphabetisch; Zeitleiste in Eingabereihenfolge der Session.
 10. **Quarantäne**: nur `server_quarantined` (Server, `reason`) und `tool_quarantined` (Tool, `status`); `server_failed` gehört nicht dazu.
 11. **Beispiel**: `docs/examples/report-demo.html` entsteht aus `docs/examples/make_report_demo.py` (echtes Gateway mit In-Process-Tools, feste Uhr und feste Session-IDs); ein Test prüft, dass die Datei dem Skript entspricht.
+12. **Review-Befunde (Fixer, I1-I3, P1, P2, N1-N8):**
+    - *I1* Schreiben wie in §2: Prüfung gegen Log-Dateien, `index.jsonl` und Log-Verzeichnis über `realpath` und `samefile`; Symlink als `--out` abgelehnt (auch ein hängender); Tempdatei `.mcpgate-report-*.tmp` im Zielverzeichnis, `fsync`, `os.replace`; Mode 0600 (von `mkstemp`). Fehler beim Schreiben, ein Verzeichnis als `--out` und ein fehlendes Zielverzeichnis: Exit 2. `--out -` ist unverändert.
+    - *I2* Die Zeile „gestempelt“ steht in der Übersicht; in der Freigaben-Tabelle gibt es eine Spalte „gestempelt“; Kontrollen mit nur gestempelten Freigaben erscheinen in der Tabelle.
+    - *I3* Banner-Text auch bei „ok“ wie in §3.1. Kopf bleibt „Chain-Status: ok“ bzw. „ok (mit Hinweisen)“ bzw. „BROKEN“.
+    - *P1* `evidence` hasht mit `encode("utf-8", "surrogatepass")`: einzelne Surrogate in Log-Werten stürzen nicht ab, die Hashes gültiger Logs bleiben gleich (`seal`, `verify`, `verify_log`). `report` fängt Ausnahmen der Prüfung ab (Exit 2, `log cannot be verified`) und Ausnahmen beim Rendern (Exit 2, `cannot render the report`). Eine zu tief verschachtelte JSON-Zeile (`RecursionError`) zählt als nicht lesbare Zeile.
+    - *P2* `start_ts` im Index gilt nur als endliche Zahl (`int`/`float`, nicht `bool`, nicht NaN/Inf, keine zu große Ganzzahl); sonst gilt die Datei als „nicht im Index“ und folgt nach Dateiname.
+    - *N1* Die Quote wird abgerundet (ganze Prozent): 53 von 56 sind „94 %“. Anzeige und Schwelle (`gewährt * 100 >= 95 * angefragt` bei ≥ 10) stimmen überein.
+    - *N2* „Sessions“ in Kopf und Übersicht zählt die gezeigten Sessions; was `verify_log` zusätzlich zählt (v1-Zeilen nach v2-Zeilen) steht als „(+N nicht belegt)“ daneben.
+    - *N3* Probleme mit dem Präfix `unparsable_line:` gehören nicht zur Kette: ohne andere Probleme ist die Kette „ok (mit Hinweisen)“ und der Absatz „N Zeile(n) nicht lesbar“ steht darunter; mit Kettenproblemen bleibt „BROKEN“ und die nicht lesbaren Zeilen stehen separat. Die CLI-Zeile `report: ...` zählt nur Kettenprobleme und nennt nicht lesbare Zeilen getrennt.
+    - *N4* Zustand „sonstige“ gilt für jede Labelmenge, die ein anderes Label als U oder D enthält (auch `U+X`); der genaue Satz steht im Titel des Abschnitts und in der Liste unter dem Streifen. Eigenes Muster (Linien) und Text.
+    - *N5* Obergrenzen: `MAX_TABLE_ROWS = 500`, `MAX_SEGMENTS = 200`, `MAX_DETAIL_BYTES = 4 MB`, Ausgabe je Wert höchstens `2 * Grenze` Zeichen; Profil und Ereignisname werden auf 80 Zeichen, der Policy-Hash auf 64 gekürzt. Muster im Streifen werden nur definiert, wenn der Streifen sie nutzt. Liegt ein Rule-of-Two-Treffer hinter dem gezeigten Ausschnitt des Streifens, steht der Hinweis „außerhalb des gezeigten Ausschnitts“ statt des Markers.
+    - *N6* Zusätzlich zu Cc/Cf/Zl/Zp/Cs werden alle Zs außer U+0020 sowie U+115F, U+1160, U+3164, U+FFA0, U+2800 und U+034F als `\uXXXX` gezeigt.
+    - *N7* Relative Zeit mit Vorzeichen: `+x.xxxs` oder `-x.xxxs` (nie `+-`, nie `-0.000s`); nicht endliche Differenzen zeigen `?`.
+    - *N8* Dateinamen und Problemzeilen in Meldungen von `report` und `evidence` (stderr und die Problem-/Warnzeilen auf stdout) werden mit `\xNN`/`\uNNNN` maskiert, wenn sie nicht druckbar sind.
+
+## Offen für Stufe 4 (Dashboard)
+Bewusst nicht umgesetzt (Review-Befunde und Folgerungen); ein Dashboard müsste das klären:
+- **Stabile JSON-Datenschicht** getrennt vom HTML: Sessions, Zähler, Streifen-Segmente, Egress, Freigaben. Der Bericht rechnet heute alles beim Rendern; ein Dashboard braucht dieselben Zahlen als versionierte Struktur, die HTML und andere Clients teilen.
+- **Live-Semantik:** halb geschriebene letzte Zeile (heute `unparsable_line`), `unterminated` bei einer laufenden Session (heute nicht von einem Absturz unterscheidbar), inkrementelle Verifikation mit Offset und Kettenfortsetzung statt vollständigem Neulesen.
+- **Zeilen-Adressierung:** `#s-<sid>-<seq>` für eine Zeile, Dateiname je Session (bei Verzeichnis-Logs), damit Meldungen und Links auf eine Zeile zeigen können.
+- **Ereigniskatalog:** `outbound_filtered`, `result_cleaned`/`result_filtered`, `approval_*.mode`, `owner_reply`, `server_failed` werden heute nur in der Zeitleiste als Rohname gezeigt; Zähler, Abschnitte und Texte dafür fehlen.
+- **„Labels vor/nach Aufruf“:** `labels` gilt nach dem Ereignis; für „welche Labels hatte die Session, als der Aufruf entschieden wurde?“ fehlt ein Feld (z. B. `labels_before`).
+- **`render(verify=...)`** prüft nicht, ob `verify` zu `records` passt; ein falsches Prüfergebnis erzeugt einen Bericht mit falschem Banner. Ein Dashboard sollte Prüfergebnis und Records gemeinsam erzeugen.
+- **N9 Fremde `session_id` in einer Datei:** die Zuordnung Datei zu Session wird nicht geprüft; eine Datei, die Zeilen einer anderen Session enthält, wird zusammengeführt statt als Auffälligkeit gemeldet.
+- **N10 Reihenfolge der Warnungen:** Banner, Hinweise und Warnungen stehen in der Reihenfolge ihrer Entstehung, nicht nach Schwere.
