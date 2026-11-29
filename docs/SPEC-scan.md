@@ -1,0 +1,98 @@
+# Spec: `mcpgate scan` (C1)
+
+Ziel: Client-Konfigurationen lesen (Claude Desktop, Claude Code, Cursor, VS Code), die darin eingetragenen MCP-Server statisch bewerten und melden, was **vor** dem Gateway liegt: ungepinnte Starts, Klartext-Geheimnisse, Shell-Wrapper, unsichere Orte, Server ohne Gateway. Optional eine Start-`gateway.toml` ableiten. Zusammenspiel: `scan` (was ist installiert und riskant?) → `derive`/`export` → `review`/`lock` → `test`/`probe`.
+
+## 0. Grenzen dieser Stufe (Entscheidungen)
+- **Nur statisch.** `scan` startet nie einen Prozess, öffnet nie eine Netzverbindung, importiert nichts aus den gelesenen Dateien. Es liest nur Dateien.
+- **`--run` (dynamische Prüfungen D001 ff.) ist in dieser Stufe nicht umgesetzt.** Das Flag existiert, bricht aber mit Exit 2 und der Meldung `--run is not implemented yet` ab, ohne etwas zu starten. Ein Test sichert, dass nie ein Prozess startet.
+- Kein Schreiben außer `--out` und `--suggest-policy` (Abschnitt 5).
+- Keine neuen Laufzeit-Abhängigkeiten.
+
+## 1. CLI
+`mcpgate scan [--root DIR] [--home DIR] [--path FILE ...] [--client NAME ...] [--format text|json|sarif] [--out FILE|-] [--fail-on LEVEL] [--policy gateway.toml] [--suggest-policy FILE] [--force] [--run]`
+
+- `--root` (Standard: aktuelles Verzeichnis) ist der Projektstart; `--home` (Standard: `Path.home()`) das Benutzerverzeichnis. Beides, damit Tests keine echte Home-Datei lesen.
+- `--path` (wiederholbar): nur diese Dateien lesen, keine automatische Suche. Der Client wird am Dateinamen erraten (siehe 2), sonst `generic`; unlesbare oder fehlende explizite Pfade: Exit 2.
+- `--client` (wiederholbar, `claude-desktop|claude-code|cursor|vscode|generic`): Suche auf diese Clients beschränken.
+- `--format` Standard `text`. `--out` Standard `-` (stdout). Dateiausgabe atomar, Mode 0600, überschreibt nie eine gelesene Config (realpath-Vergleich, Symlink als Ziel abgelehnt), Exit 2 sonst.
+- `--fail-on` (`critical|high|medium|low|info|never`, Standard `high`): Exit 1, wenn mindestens ein Befund diese Stufe oder höher hat. Exit 0 sonst. Exit 2 bei Bedienfehlern, explizit angegebenem, aber unlesbarem Pfad, `--run`, `--suggest-policy` ohne Erlaubnis zum Schreiben.
+- Findet die automatische Suche keine Config: Hinweis auf stderr, Exit 0, leerer Bericht (gültiges JSON/SARIF mit null Befunden).
+
+## 2. Quellen (automatische Suche)
+Je Quelle: Pfad, Client, Schlüssel der Serverliste. Nur reguläre Dateien; Symlinks werden gelesen, der Befund-Pfad nennt den Linkpfad; Dateien über 1 MB oder tiefer als 64 Ebenen verschachtelt werden nicht gelesen (Befund S001).
+
+| Client | Pfad | Server-Schlüssel |
+|---|---|---|
+| claude-desktop | `<home>/Library/Application Support/Claude/claude_desktop_config.json`, `<home>/.config/Claude/claude_desktop_config.json`, `<home>/AppData/Roaming/Claude/claude_desktop_config.json` | `mcpServers` |
+| claude-code | `<root>/.mcp.json` und `.mcp.json` in allen Elternverzeichnissen bis zum Dateisystem- oder Home-Wurzel; `<home>/.claude.json` | `mcpServers`; in `.claude.json` zusätzlich `projects.<pfad>.mcpServers` |
+| cursor | `<home>/.cursor/mcp.json`, `<root>/.cursor/mcp.json` | `mcpServers` |
+| vscode | `<root>/.vscode/mcp.json`, `<home>/Library/Application Support/Code/User/mcp.json`, `<home>/.config/Code/User/mcp.json` | `servers` |
+
+Dateien werden als JSON mit Kommentaren (`//`, `/* */`) und Schlusskommas gelesen (VS Code). Kein anderer Dialekt.
+
+Ein Eintrag ist **stdio** (`command`, optional `args`, `env`) oder **remote** (`url` oder `serverUrl`, optional `headers`, `type`). Weder noch: Befund S002 (Eintrag nicht lesbar). Namen kommen aus fremdem Input: nie als Code, nie ungeescaped, und nur in der Form `[A-Za-z0-9._-]` in `--suggest-policy` (Abschnitt 5).
+
+## 3. Prüfungen (statisch)
+Normalisierung vor allen Prüfungen: `command` + `args` zu einer Liste; Windows-Endungen (`.cmd`, `.exe`, `.bat`) und Pfadpräfix für den Programmnamen ignorieren (`C:\x\npx.cmd` = `npx`); `env VAR=wert prog ...` und `sudo`/`doas` werden aufgelöst (Programm dahinter wird geprüft, `sudo`/`doas` selbst meldet P011).
+
+| ID | Stufe | Bedeutung |
+|---|---|---|
+| **P001** | high | Paket-Starter ohne feste Version: `npx`, `bunx`, `pnpm dlx`, `yarn dlx`, `uvx`, `pipx run`, `uv tool run`, `deno run` mit URL: kein Versionsanteil, `@latest`, `@next`, jeder Tag, der keine exakte Version ist, oder ein Bereich (`^`, `~`, `>=`, `*`, `x`). Exakt: npm/bunx `pkg@1.2.3`, uvx/pipx `pkg==1.2.3` oder `pkg@1.2.3`. `docker`/`podman run IMAGE`: ohne Tag, `:latest` oder nur Tag ohne Digest ist **P001 medium** bei Tag mit Version, **high** ohne Tag oder `latest`; `@sha256:` ist fest. |
+| **P002** | medium | Auto-Bestätigung: `npx -y`/`--yes`, `pnpm dlx` ohne Rückfrage, `uvx` ohne Version bleibt P001. Meldet auch bei fester Version (Installationsfragen entfallen). |
+| **P003** | high | Klartext-Geheimnis in `env`-Werten, `args` oder `headers`: (a) Schlüsselname passt auf `key|token|secret|password|passwd|pwd|credential|auth|bearer` (case-insensitiv) und der Wert ist kein Platzhalter (leer, `${VAR}`, `$VAR`, `${env:VAR}`, `${input:ID}`, `<...>`, `env:...`); (b) Wertmuster unabhängig vom Namen: `sk-...`(≥20 Zeichen), `ghp_`, `gho_`, `github_pat_`, `xox[baprs]-`, `AKIA[0-9A-Z]{16}`, `AIza...`, JWT (`eyJ...\..*\..*`), `-----BEGIN ... PRIVATE KEY-----`, `://user:pass@` in URLs; (c) `--token=X`, `--api-key X`, `--password X`, `-p X` mit Wert im Folgeargument; (d) `Authorization: Bearer <literal>` in `headers`. **Der Wert erscheint nie in Ausgabe, SARIF, JSON, Log oder `--suggest-policy`.** Befund nennt nur Ort und Schlüsselname, `evidence` ist `value redacted (N chars)`. Kein Hash des Werts (kurze Geheimnisse wären so ableitbar). |
+| **P004** | high | Shell-Wrapper: Programm ist `sh`, `bash`, `zsh`, `dash`, `fish`, `cmd`, `powershell`, `pwsh` mit `-c`, `/c`, `/k`, `-Command`, `-EncodedCommand`. Auch `curl ... | sh`-Muster in einem `args`-Element: eigener `evidence`-Hinweis. |
+| **P005** | high / info | Remote-Server: `url` mit `http://` und nicht Loopback (`localhost`, `127.0.0.0/8`, `::1`) = **high**. `https://` Remote = **info** („umgeht das stdio-Gateway; HTTP-Upstream erst ab B1“). |
+| **P006** | medium | Programm aus unsicherem Ort: relativer Pfad mit `/` (`./x`, `../x`), `/tmp/`, `/var/tmp/`, `/dev/shm/`, `%TEMP%`, `~/Downloads/`, ein Pfad in einem für alle beschreibbaren Verzeichnis (World-writable-Bit, wenn die Datei existiert; **nur Metadaten lesen, nie ausführen**). |
+| **P007** | high | `docker`/`podman run` mit `--privileged`, `--network host`/`--net=host`, `-v /:...`, `-v /var/run/docker.sock`, `--pid=host`, `--cap-add=ALL`/`SYS_ADMIN`, Montage von `$HOME` oder `~`. |
+| **P008** | info | Server läuft nicht über `mcpgate` (Programm ist weder `mcpgate` noch `python -m mcpgate`): „nicht durch das Gateway geschützt“. Je Server genau eine Zeile, nie für Server, die bereits `mcpgate run` aufrufen. |
+| **P009** | medium | Nur mit `--policy`: Server der Client-Config kommt in der Policy nicht vor (Vergleich über den normalisierten Start, nicht über den Namen). |
+| **P010** | medium | Nur mit `--policy`: Server steht in der Policy, aber kein Tool davon ist in irgendeinem Profil erlaubt („außerhalb jedes Profils“). |
+| **P011** | high | Erhöhte Rechte: Start über `sudo` oder `doas`. |
+| **S001** | medium | Config unlesbar, zu groß, zu tief verschachtelt, kein JSON, Serverliste kein Objekt: der Befund hält fest, dass dieser Pfad **nicht geprüft** wurde; nie still überspringen. |
+| **S002** | medium | Serverintrag weder stdio noch remote oder von falschem Typ (z. B. `args` kein Array). Der Eintrag wird nicht bewertet, aber gemeldet. |
+
+Ein Eintrag kann mehrere Befunde haben. Derselbe Server in mehreren Configs gibt je Config eigene Befunde. Stufen: `critical > high > medium > low > info`; `critical` ist in dieser Stufe unbelegt (reserviert).
+
+Prüfungen sind **konservativ**: lieber ein Befund zu viel mit klarem Text als ein stiller Fehlschlag, aber jede Regel nennt in `evidence` die auslösende Stelle (ohne Geheimniswert).
+
+## 4. Ausgabe
+**Text** (Standard): gruppiert nach Config-Pfad (mit `~` für Home), je Server die Befunde `ID  stufe  Text`, am Ende eine Zusammenfassung (Zähler je Stufe, Anzahl Configs und Server, Anzahl ungeprüfter Pfade). Alle Strings aus Fremd-Input werden gegen Terminal-Injection geschützt: Steuer-, Format- und Bidi-Zeichen als `\uXXXX` (Kleinbuchstaben-Hex), Länge je Wert höchstens 200 Zeichen, gekürzt mit „…“.
+
+**JSON** (`--format json`):
+```
+{"scan_version": 1,
+ "configs": [{"path", "client", "status": "ok|unreadable|invalid|too_large|too_deep", "servers": N}],
+ "servers": [{"config", "client", "name", "kind": "stdio|remote", "command": [..maskiert..], "url": "..." }],
+ "findings": [{"id", "severity", "config", "client", "server", "title", "detail", "evidence"}],
+ "summary": {"critical":N,"high":N,"medium":N,"low":N,"info":N,"configs":N,"servers":N,"unchecked":N}}
+```
+`command`/`url`/`headers` sind **maskiert**: ein als Geheimnis erkannter Teil wird zu `***`. Schlüssel sortiert, Findings sortiert nach (config, server, id, evidence). **Deterministisch:** gleiche Dateien, gleiche Optionen → bitgleiche Ausgabe; kein Zeitstempel, kein Zufall.
+
+**SARIF 2.1.0** (`--format sarif`): ein `run`, `tool.driver.name = "mcpgate"`, `rules` je vorkommender ID mit `shortDescription`, `defaultConfiguration.level` (`critical`/`high` → `error`, `medium` → `warning`, `low`/`info` → `note`); `results` mit `ruleId`, `level`, `message.text`, `locations[0].physicalLocation.artifactLocation.uri` (Pfad relativ zu `--root`, wenn darunter, sonst absolut mit `file://`; ohne `~`) und `logicalLocations` für den Servernamen. Keine Geheimniswerte.
+
+## 5. `--suggest-policy FILE`
+Schreibt eine Start-`gateway.toml` aus allen stdio-Servern der gefundenen Configs (remote-Server werden als Kommentar „remote, nicht unterstützt bis B1“ aufgeführt, nicht als Server):
+- `[gateway]`: `owner = ""`, `egress_allow = []`, `lockfile = "mcp.lock.json"`, `audit_log = "audit/"` (Verzeichnismodus), `initial_labels = ["D"]`.
+- Je Server `[servers.<name>]` mit `command = [...]` (Programm + Args, unverändert bis auf Geheimnisse, siehe unten) und `trust = "third_party"`; **keine** Tools (die kennt `scan` nicht: die liefert `review`/`derive`); ein Profil `[profiles.default]` mit `allow = []` (deny by default) und einem Kommentar, wie man es füllt.
+- **Geheimnisse und `env`:** `env`-Werte werden nie kopiert; die Namen stehen in einem Kommentar „env: NAME1, NAME2 (zur Laufzeit aus der Umgebung setzen, nie einchecken)“. Ein als Geheimnis erkanntes Argument wird im `command` durch den Platzhalter `__SET_AT_RUNTIME__` ersetzt, mit Kommentar; der Platzhalter ist absichtlich ungültig, damit niemand unbemerkt mit ihm startet.
+- **Namen:** auf `[A-Za-z0-9_-]` abgebildet (alles andere → `_`), Kollisionen mit Suffix `_2`, `_3` ... Server mit demselben normalisierten Start in mehreren Configs werden **einmal** geführt.
+- Erzeugte Datei wird mit `Policy.load` ohne Fehler wieder gelesen (Round-Trip-Test); der Header sagt „Erzeugt von `mcpgate scan`. Unvollständig: keine Tools, kein Profil mit Rechten. Dann `review`/`derive`.“
+- Schreibt atomar mit Mode 0600; verweigert (Exit 2), wenn das Ziel existiert (außer `--force`), ein Symlink ist oder eine gelesene Config ist. Mit `--force` überschreibt es nur eine Datei, die keine gelesene Config ist.
+- Enthält `{python}` o. ä. Platzhalter in fremden Argumenten: die geschweiften Klammern werden belassen; Dokument in „Grenzen“: das Gateway ersetzt `{python}`.
+
+## 6. Eigenschaften
+- **Read-only und hermetisch:** keine Prozesse, keine Netzverbindungen, kein Import fremder Dateien; Test mit gepatchtem `subprocess`/`socket`/`os.exec*`.
+- **Robust gegen feindliche Configs:** riesige Dateien, tiefe Verschachtelung, `NaN`/`Infinity`, doppelte Schlüssel, Nicht-UTF-8, BOM, Surrogate, Steuer- und Bidi-Zeichen in Namen/Argumenten, Zyklen durch Symlinks, FIFO/Device als Config (nie öffnen, S001) → nie ein Traceback, nie ein Hängenbleiben.
+- **Begrenzung:** höchstens 2.000 Server je Config und 20.000 Befunde insgesamt; darüber ein Befund S001 „abgeschnitten“ mit Zählern.
+- **Geheimnisse:** nirgends im Klartext (Ausgabe, Fehlermeldungen, Tracebacks, SARIF, `--suggest-policy`). Auch kein Fragment (kein Präfix, keine Länge außer bei `evidence`).
+- **Deterministisch** wie oben.
+
+## 7. Abnahme
+1. Alle bisherigen Tests laufen (367 + 8 xpassed).
+2. Je Prüf-ID P001–P011, S001, S002 mindestens ein positiver und ein negativer Fall (Fixture-Configs unter `tests/fixtures/scan/`).
+3. Geheimnis-Test: jede Ausgabeform (text, json, sarif, suggest-policy, Fehlermeldungen) mit einer Config voller Geheimnisse; eine Suche nach den Werten (auch Teilstrings ≥ 4 Zeichen) findet nichts.
+4. Terminal-Injection-Test: Namen/Args mit ESC-Sequenzen und Bidi → in der Textausgabe nur als `\uXXXX`.
+5. Hermetik-Test (kein Prozess, kein Socket) und `--run` startet nichts.
+6. Determinismus: zweimal scannen → bitgleich, in allen drei Formaten.
+7. Round-Trip: `--suggest-policy` → `Policy.load` ok; Server-`command` gleich dem Original (außer Geheimnis-Platzhalter).
+8. SARIF validiert gegen das Mindestschema (Schlüssel, Typen); `--fail-on` und Exit-Codes wie oben.
