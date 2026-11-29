@@ -1,0 +1,2 @@
+{"mcpServers":{"filesystem":{"command":"npx","args":["-y","@modelcontextprotocol/server-filesystem@1.0.0","@E2E@/files"]},
+"mail":{"command":"@REPO@/.venv/bin/python","args":["@REPO@/demo/servers/mail.py"],"env":{"API_KEY":"sk-demo1234567890abcdefghij"}}}}

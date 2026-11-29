@@ -1,0 +1,9 @@
+<e2e>/root/.mcp.json  (claude-code)  [ok, 2 server(s)]
+  filesystem  (stdio)
+    P002  medium  Package install confirmed automatically: npx -y/--yes
+    P008  info    Not routed through the gateway: program npx
+  mail  (stdio)
+    P003  high    Plaintext secret in configuration: env API_KEY: value redacted (27 chars)
+    P008  info    Not routed through the gateway: program <repo>/.venv/bin/python
+
+Summary: 0 critical, 1 high, 1 medium, 0 low, 2 info; 1 config(s), 2 server(s), 0 path(s) not checked
