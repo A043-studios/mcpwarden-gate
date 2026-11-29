@@ -6,6 +6,7 @@ it can be changed by the model or by an MCP server.
 
 from __future__ import annotations
 
+import hashlib
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -55,11 +56,14 @@ class Policy:
     initial_labels: set[str] = field(default_factory=lambda: {"D"})   # the request itself is private
     controls: Controls = field(default_factory=Controls)
     base_dir: Path = Path(".")
+    audit_log_dir: bool = False           # audit_log names a directory (written as "dir/" or already one)
+    source_sha256: str = ""               # SHA-256 of the policy file's bytes, as loaded
 
     @classmethod
     def load(cls, path: str | Path) -> "Policy":
         path = Path(path).resolve()
-        raw = tomllib.loads(path.read_text(encoding="utf-8"))
+        data = path.read_bytes()
+        raw = tomllib.loads(data.decode("utf-8"))
         gw = raw.get("gateway", {})
         servers = {}
         for name, s in raw.get("servers", {}).items():
@@ -93,4 +97,7 @@ class Policy:
             initial_labels=set(gw.get("initial_labels", ["D"])),
             controls=controls,
             base_dir=root,
+            audit_log_dir=bool(gw.get("audit_log")) and (str(gw["audit_log"]).endswith(("/", "\\"))
+                                                         or (path.parent / gw["audit_log"]).is_dir()),
+            source_sha256=hashlib.sha256(data).hexdigest(),
         )

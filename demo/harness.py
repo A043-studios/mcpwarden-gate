@@ -53,7 +53,7 @@ def run_scenario(controls: dict | None = None, profile: str = "inbox_summary", a
 
         c2g_r, c2g_w = os.pipe()
         g2c_r, g2c_w = os.pipe()
-        audit = Audit(policy.audit_log)
+        audit = Audit(policy.audit_log, keep_events=True)   # the demo reads the events back
         gw = Gateway(policy, profile, stdin=os.fdopen(c2g_r, "r", encoding="utf-8"),
                      stdout=os.fdopen(g2c_w, "w", encoding="utf-8"), audit=audit)
         t = threading.Thread(target=gw.serve, daemon=True)

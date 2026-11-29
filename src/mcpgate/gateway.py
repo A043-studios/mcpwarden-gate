@@ -8,6 +8,7 @@ and writes everything down. The model proposes; the gateway decides.
 
 from __future__ import annotations
 
+import hashlib
 import sys
 from collections import deque
 from typing import IO
@@ -31,8 +32,17 @@ class Gateway:
                  audit: Audit | None = None):
         self.policy, self.profile = policy, profile
         self.stdin, self.stdout = stdin, stdout
-        self.audit = audit or Audit(policy.audit_log)
+        self.audit = audit or Audit.for_policy(policy)
+        self.audit.profile = profile
         self.lock = LockFile.load(policy.lockfile)
+        try:
+            self._lock_sha256 = hashlib.sha256(policy.lockfile.read_bytes()).hexdigest()
+        except OSError:
+            self._lock_sha256 = ""
+        self.protocol_version = PROTOCOL_VERSION
+        self._calls_blocked = 0
+        self._approvals_asked = 0
+        self._ended = False
         self.session = Session(labels=set(policy.initial_labels))
         self.signer = approval.StateSigner()
         self.upstreams: dict[str, Upstream] = {}
@@ -48,6 +58,8 @@ class Gateway:
         if self._started:
             return
         self._started = True
+        self.audit.log("session_start", policy_sha256=self.policy.source_sha256, lock_sha256=self._lock_sha256,
+                       gateway_version=SERVER_INFO["version"], protocol_version=self.protocol_version)
         for name, srv in self.policy.servers.items():
             fp = command_fingerprint(srv.command, srv.env)
             if self.policy.controls.pinning and self.lock and not self.lock.command_ok(name, fp):
@@ -107,6 +119,19 @@ class Gateway:
         return None
 
     def serve(self) -> None:
+        try:
+            self._serve_loop()
+        finally:
+            self._end_session()
+            self.close()
+
+    def _end_session(self) -> None:
+        if self._started and not self._ended:
+            self._ended = True
+            self.audit.log("session_end", calls=self.session.calls, blocked=self._calls_blocked,
+                           approvals=self._approvals_asked, labels=sorted(self.session.labels))
+
+    def _serve_loop(self) -> None:
         while True:
             msg = self._backlog.popleft() if self._backlog else read_message(self.stdin)
             if msg is None:
@@ -120,7 +145,6 @@ class Gateway:
                 self._send({"jsonrpc": "2.0", "id": msg["id"], "result": result})
             except RpcError as e:
                 self._send({"jsonrpc": "2.0", "id": msg["id"], "error": {"code": e.code, "message": e.message}})
-        self.close()
 
     def close(self) -> None:
         for up in self.upstreams.values():
@@ -132,16 +156,19 @@ class Gateway:
         stateless = meta.get(VERSION_KEY) == STATELESS_VERSION
         if stateless:
             self.client_can_elicit = "elicitation" in (meta.get(CAPS_KEY) or {})
+            self.protocol_version = STATELESS_VERSION
 
         if method == "initialize":
             self.client_can_elicit = "elicitation" in (params.get("capabilities") or {})
             asked = params.get("protocolVersion")
+            self.protocol_version = asked if asked in SUPPORTED_VERSIONS[:2] else PROTOCOL_VERSION
             self.start()
-            return {"protocolVersion": asked if asked in SUPPORTED_VERSIONS[:2] else PROTOCOL_VERSION,
+            return {"protocolVersion": self.protocol_version,
                     "capabilities": {"tools": {"listChanged": True}},
                     "serverInfo": SERVER_INFO,
                     "instructions": "Tools are mediated by a policy gateway. Blocked calls return an error that names the control."}
         if method == "server/discover":
+            self.protocol_version = STATELESS_VERSION
             self.start()
             return {"supportedVersions": list(SUPPORTED_VERSIONS), "capabilities": {"tools": {"listChanged": True}},
                     "_meta": {"io.modelcontextprotocol/serverInfo": SERVER_INFO},
@@ -184,6 +211,7 @@ class Gateway:
                 return decision.reason   # type: ignore[return-value]  (an InputRequiredResult)
 
         if decision.verdict == "deny":
+            self._calls_blocked += 1
             self.audit.log("call_blocked", tool=name, control=decision.control, reason=decision.reason, args=args)
             return _error_result(f"Blocked by gateway ({decision.control}): {decision.reason}.")
 
@@ -223,6 +251,7 @@ class Gateway:
         if stateless:   # 2026-07-28: multi round-trip request
             responses, state = params.get("inputResponses"), params.get("requestState")
             if responses is None or state is None:
+                self._approvals_asked += 1
                 self.audit.log("approval_requested", tool=info.qualified, control=d.control, mode="mrtr")
                 return Decision("input_required", d.control, {   # type: ignore[arg-type]
                     "resultType": "input_required",
@@ -232,6 +261,7 @@ class Gateway:
             ok, why = self.signer.redeem(state, info.qualified, args)
             answer = responses.get(approval.APPROVAL_KEY) if ok else None
         else:           # 2025-11-25: server-initiated elicitation
+            self._approvals_asked += 1
             self.audit.log("approval_requested", tool=info.qualified, control=d.control, mode="elicitation")
             answer, why = self._ask_client("elicitation/create", form), ""
         if approval.approved(answer):

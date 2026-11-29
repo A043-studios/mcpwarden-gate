@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from pathlib import Path
 
 _GENESIS = "mcpgate-evidence-v1"
 
@@ -62,6 +63,68 @@ def verify(sealed: dict) -> tuple[bool, str]:
     return True, "intact"
 
 
+def load_log(path: str | Path) -> tuple[list[dict], list[str]]:
+    """Read an audit log: one file, or a directory of per-session files (``index.jsonl`` is the
+    index, not a log). Returns the records and a description of every line that is not a JSON
+    object. Within a file the order is the file's; directory files are read in name order."""
+    path = Path(path)
+    files = sorted(f for f in path.glob("*.jsonl") if f.name != "index.jsonl") if path.is_dir() else [path]
+    records: list[dict] = []
+    bad: list[str] = []
+    for f in files:
+        for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+            if not line.strip():
+                continue
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                rec = None
+            if isinstance(rec, dict):
+                records.append(rec)
+            else:
+                bad.append(f"{f.name}:{n}")
+    return records, bad
+
+
+def verify_log(records: list[dict]) -> dict:
+    """Check the chain the audit writes into every v2 row. Per session (grouped by ``session_id``;
+    rows without one form the pseudo-session "v1", which has no chain and only earns a warning):
+    ``seq`` gap-free from 0, every ``hash`` recomputes, every ``prev_hash`` is the previous
+    ``hash``, a ``session_start`` first. Problems and warnings are strings that start with a code
+    (``seq_gap``, ``hash_mismatch``, ``chain_break``, ``no_session_start``, ``unterminated``,
+    ``no chain (v1)``) followed by the session and the 0-based row index within it."""
+    groups: dict[str, list[dict]] = {}
+    for rec in records:
+        sid = rec.get("session_id")
+        groups.setdefault(sid if isinstance(sid, str) and sid else "v1", []).append(rec)
+    problems: list[str] = []
+    warnings: list[str] = []
+    for sid, rows in groups.items():
+        if sid == "v1":
+            warnings.append(f"no chain (v1): {len(rows)} row(s) without session_id")
+            continue
+        prev_hash, prev_seq = _GENESIS, -1
+        for i, rec in enumerate(rows):
+            seq = rec.get("seq")
+            ok_seq = isinstance(seq, int) and not isinstance(seq, bool)
+            if not ok_seq or seq != prev_seq + 1:
+                problems.append(f"seq_gap: session {sid} index {i} (expected seq {prev_seq + 1}, got {seq!r})")
+            prev_seq = seq if ok_seq else prev_seq + 1
+            body = {k: v for k, v in rec.items() if k not in ("hash", "prev_hash")}
+            stated = rec.get("prev_hash")
+            want = hashlib.sha256((f"{stated}" + "\n" + _canonical(body)).encode()).hexdigest()
+            if rec.get("hash") != want:
+                problems.append(f"hash_mismatch: session {sid} index {i}")
+            if stated != prev_hash:
+                problems.append(f"chain_break: session {sid} index {i}")
+            prev_hash = rec["hash"] if isinstance(rec.get("hash"), str) else want
+        if rows[0].get("event") != "session_start":
+            problems.append(f"no_session_start: session {sid} index 0")
+        if not any(r.get("event") == "session_end" for r in rows):
+            warnings.append(f"unterminated: session {sid}")
+    return {"ok": not problems, "problems": problems, "warnings": warnings, "sessions": len(groups)}
+
+
 def decisions(records: list[dict]) -> list[dict]:
     """The decisions in the log, one per call, with where data would have gone."""
     out = []
@@ -99,7 +162,15 @@ def report(records: list[dict], egress_allow: list[str] | None = None) -> str:
     counts: dict[str, int] = {}
     for d in ds:
         counts[d["verdict"]] = counts.get(d["verdict"], 0) + 1
-    lines = [f"{len(ds)} decisions: " + (", ".join(f"{n} {v}" for v, n in sorted(counts.items())) or "none")]
+    lines = []
+    sessions = {r["session_id"] for r in records if isinstance(r.get("session_id"), str)}
+    if sessions:
+        lines.append(f"{len(sessions)} session(s)")
+        hashes = sorted({r["policy_sha256"] for r in records
+                         if r.get("event") == "session_start" and r.get("policy_sha256")})
+        if hashes:
+            lines.append("policy sha256: " + ", ".join(hashes))
+    lines.append(f"{len(ds)} decisions: " + (", ".join(f"{n} {v}" for v, n in sorted(counts.items())) or "none"))
     hosts = sorted({h for d in ds for h in d["destinations"]})
     lines.append("destinations reached: " + (", ".join(hosts) if hosts else "none"))
     if egress_allow is not None:

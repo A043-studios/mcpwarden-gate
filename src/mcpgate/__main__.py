@@ -142,7 +142,7 @@ def export_cmd(policy: Policy, out_path: str) -> int:
     return 0
 
 
-def evidence_cmd(policy: Policy, seal_path: str, verify_path: str) -> int:
+def evidence_cmd(policy: Policy, seal_path: str, verify_path: str, verify_log: bool = False) -> int:
     """Seal the audit log into a tamper-evident bundle, verify one, or report what happened."""
     import json
     from . import evidence as ev
@@ -154,7 +154,17 @@ def evidence_cmd(policy: Policy, seal_path: str, verify_path: str) -> int:
     if not policy.audit_log or not policy.audit_log.exists():
         print("no audit log to report on")
         return 0
-    records = [json.loads(l) for l in policy.audit_log.read_text().splitlines() if l.strip()]
+    records, bad = ev.load_log(policy.audit_log)
+    if verify_log:
+        res = ev.verify_log(records)
+        problems = [f"unparsable_line: {b}" for b in bad] + res["problems"]
+        print(f"log: {'OK' if not problems else 'BROKEN'} ({res['sessions']} session(s), "
+              f"{len(problems)} problem(s), {len(res['warnings'])} warning(s))")
+        for line in problems:
+            print("  problem: " + line)
+        for line in res["warnings"]:
+            print("  warning: " + line)
+        return 0 if not problems else 1
     if seal_path:
         Path(seal_path).write_text(json.dumps(ev.seal(records), indent=2) + "\n")
         print(f"sealed {len(records)} records -> {seal_path}")
@@ -196,6 +206,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--out", default="-", help="derive/export: output path, or - for stdout")
     p.add_argument("--seal", help="evidence: write a sealed bundle to this path")
     p.add_argument("--verify", help="evidence: verify a sealed bundle at this path")
+    p.add_argument("--verify-log", action="store_true",
+                   help="evidence: check the audit log's own hash chain (exit 1 on any problem)")
     a = p.parse_args(argv)
     if a.command == "derive":
         return derive_cmd(a.traces, a.meta, a.out)
@@ -217,9 +229,9 @@ def main(argv: list[str] | None = None) -> int:
     if a.command == "export":
         return export_cmd(policy, a.out)
     if a.command == "evidence":
-        return evidence_cmd(policy, a.seal, a.verify)
+        return evidence_cmd(policy, a.seal, a.verify, a.verify_log)
     from .gateway import Gateway
-    Gateway(policy, a.profile, audit=Audit(policy.audit_log, echo=a.verbose)).serve()
+    Gateway(policy, a.profile, audit=Audit.for_policy(policy, echo=a.verbose)).serve()
     return 0
 
 

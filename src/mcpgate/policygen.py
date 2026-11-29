@@ -102,7 +102,8 @@ def policy_to_toml(policy: Policy) -> str:
     L.append(f"egress_allow = {_arr(policy.egress_allow)}")
     L.append(f"lockfile = {_s(policy.lockfile.name)}")
     if policy.audit_log:
-        L.append(f"audit_log = {_s(policy.audit_log.name)}")
+        suffix = "/" if policy.audit_log_dir else ""
+        L.append(f"audit_log = {_s(policy.audit_log.name + suffix)}")
     L.append(f"initial_labels = {_arr(sorted(policy.initial_labels))}")
     L.append("")
 
