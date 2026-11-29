@@ -4,32 +4,80 @@
 
 It shows the model only reviewed tools, decides every call, cleans every result
 and writes everything down. The model proposes; the gateway decides.
+
+Everything the client, the model or a server sends is hostile input here: it is typed and bounded
+before it is looked at (see ``_check_arguments``, ``_result_problem`` and the limits in stdio.py),
+and a malformed message gets an error answer, never a crash and never a wait without an end.
 """
 
 from __future__ import annotations
 
 import hashlib
+import json
+import queue
 import sys
+import threading
+import time
 from collections import deque
 from typing import IO
 
 from . import approval
-from .audit import Audit
+from .audit import Audit, audit_name
 from .config import Policy
 from .pinning import VISIBLE_FIELDS, LockFile, command_fingerprint
 from .policy import Decision, Session, ToolInfo, decide, derive, is_owner_reply, recipient_fields, record
 from .sanitize import clean, mark_untrusted, strip_foreign_links
-from .stdio import (PROTOCOL_VERSION, STATELESS_VERSION, SUPPORTED_VERSIONS, RpcError, Upstream,
-                    read_message, write_message)
+from .stdio import (MAX_ARG_CHARS, MAX_ARG_DEPTH, MAX_MESSAGE_CHARS, MAX_RESULT_CHARS, PROTOCOL_VERSION,
+                    STATELESS_VERSION, SUPPORTED_VERSIONS, RpcError, Upstream, read_message, write_message)
 
 VERSION_KEY = "io.modelcontextprotocol/protocolVersion"
 CAPS_KEY = "io.modelcontextprotocol/clientCapabilities"
 MAX_LOGGED_NAME = 120
+MAX_RESULT_DEPTH = 64                 # nesting of a result the gateway will clean
+REFRESH_MIN_INTERVAL = 1.0            # seconds between two tool-list refreshes triggered by one server's notifications
 # Events that concern a decision or a call carry ``labels``: the session labels after the event
 # (docs/SPEC-report.md, 1). Prefix entries end in ``_``.
 _LABELLED = ("call_allowed", "call_blocked", "call_unknown", "call_failed", "outbound_filtered")
 _LABELLED_PREFIX = ("approval_", "result_")
 SERVER_INFO = {"name": "mcpgate", "title": "A+43 MCP policy gateway", "version": "1.0.0"}
+_TIMEOUT = object()                   # what waiting for the client returns when nothing came in time
+
+
+def _walk_problem(value, max_str: int, max_depth: int) -> str:
+    """Why a JSON value is not acceptable ('' if it is): too deep, a string too long, or a string that
+    cannot be written as UTF-8 (a lone surrogate). Iterative, so a deep value cannot exhaust the stack."""
+    stack = [(value, 0)]
+    while stack:
+        v, depth = stack.pop()
+        if depth > max_depth:
+            return "nested too deeply"
+        if isinstance(v, str):
+            if len(v) > max_str:
+                return f"a string longer than {max_str} characters"
+            try:
+                v.encode("utf-8")
+            except UnicodeEncodeError:
+                return "a character that cannot be encoded (a lone surrogate)"
+        elif isinstance(v, list):
+            stack.extend((x, depth + 1) for x in v)
+        elif isinstance(v, dict):
+            for k, x in v.items():
+                stack.append((k, depth + 1))
+                stack.append((x, depth + 1))
+    return ""
+
+
+def _check_arguments(args: dict) -> str:
+    return _walk_problem(args, MAX_ARG_CHARS, MAX_ARG_DEPTH)
+
+
+def _result_problem(result: dict) -> str:
+    """Why a tool result is not passed on ('' if it is)."""
+    if _walk_problem(result, MAX_RESULT_CHARS, MAX_RESULT_DEPTH) == "nested too deeply":
+        return f"nested deeper than {MAX_RESULT_DEPTH} levels"
+    if len(json.dumps(result, ensure_ascii=False)) > MAX_RESULT_CHARS:
+        return f"larger than {MAX_RESULT_CHARS} characters"
+    return ""
 
 
 class Gateway:
@@ -48,15 +96,21 @@ class Gateway:
         self._calls_blocked = 0
         self._approvals_asked = 0
         self._ended = False
+        self._locked = False                 # too many rejected calls: nothing more is let through
         self.session = Session(labels=set(policy.initial_labels))
         self.signer = approval.StateSigner()
         self.upstreams: dict[str, Upstream] = {}
         self.tools: dict[str, tuple[ToolInfo, dict]] = {}   # qualified name -> (info, raw definition)
         self.client_can_elicit = False
-        self._backlog: deque[dict] = deque()
+        self._backlog: deque = deque()
+        self._inbox: queue.Queue = queue.Queue()
+        self._pump_started = False
+        self._eof = False
         self._next_id = 0
         self._started = False
         self._quarantine_logged: set[tuple[str, str]] = set()
+        self._last_refresh: dict[str, float] = {}
+        self._ask_why = ""
 
     # ------------------------------------------------------------------ upstreams
     def start(self) -> None:
@@ -68,35 +122,63 @@ class Gateway:
                        gateway_version=SERVER_INFO["version"], protocol_version=self.protocol_version)
         self._started = True
         for name, srv in self.policy.servers.items():
-            fp = command_fingerprint(srv.command, srv.env)
-            if self.policy.controls.pinning and self.lock and not self.lock.command_ok(name, fp):
-                self._log("server_quarantined", server=name, reason="start command differs from lock file")
-                continue
+            if self.policy.controls.pinning:
+                if self.lock is None:
+                    # Starting a server is running its command, and nobody has pinned any: not without a lock.
+                    self._log("server_quarantined", server=name,
+                              reason="no lock file: review the commands, then run `mcpgate lock`")
+                    continue
+                fp = command_fingerprint(srv.command, srv.env, srv.env_passthrough)
+                if not self.lock.command_ok(name, fp):
+                    self._log("server_quarantined", server=name, reason="start command differs from lock file")
+                    continue
             try:
-                up = Upstream(name, srv.command, env=srv.env, cwd=str(self.policy.base_dir))
+                up = Upstream(name, srv.command, env=srv.env, cwd=str(self.policy.base_dir),
+                              env_passthrough=srv.env_passthrough)
                 up.initialize()
                 self.upstreams[name] = up
             except Exception as exc:   # a broken server must not take the gateway down
                 self._log("server_failed", server=name, reason=f"start_failed ({type(exc).__name__})")
         self.refresh_tools()
 
+    def _load_server(self, name: str, up: Upstream) -> dict[str, tuple[ToolInfo, dict]]:
+        """The tools one server offers now, judged against the lock file. A server whose list cannot
+        be read offers none (a server that is not understood is not used)."""
+        up.drain_notifications()
+        self._last_refresh[name] = time.monotonic()
+        srv = self.policy.servers[name]
+        try:
+            listed = up.list_tools()
+        except (RpcError, OSError) as exc:
+            self._log("server_failed", server=name, reason=f"list_tools_failed ({type(exc).__name__})")
+            return {}
+        out = {}
+        for raw in listed:
+            qualified = f"{name}.{raw['name']}"
+            info = derive(srv.trust, raw, srv.tools.get(raw["name"]), qualified)
+            info.status = self.lock.tool_status(name, raw) if self.lock else "unlocked"
+            if info.status != "pinned" and (qualified, info.status) not in self._quarantine_logged:
+                self._quarantine_logged.add((qualified, info.status))
+                self._log("tool_quarantined", tool=qualified, status=info.status)
+            out[qualified] = (info, raw)
+        return out
+
     def refresh_tools(self) -> None:
-        self.tools = {}
+        tools: dict[str, tuple[ToolInfo, dict]] = {}
         for name, up in self.upstreams.items():
-            up.drain_notifications()
-            srv = self.policy.servers[name]
-            for raw in up.list_tools():
-                qualified = f"{name}.{raw['name']}"
-                info = derive(srv.trust, raw, srv.tools.get(raw["name"]), qualified)
-                info.status = self.lock.tool_status(name, raw) if self.lock else "unlocked"
-                if info.status != "pinned" and (qualified, info.status) not in self._quarantine_logged:
-                    self._quarantine_logged.add((qualified, info.status))
-                    self._log("tool_quarantined", tool=qualified, status=info.status)
-                self.tools[qualified] = (info, raw)
+            tools.update(self._load_server(name, up))
+        self.tools = tools
 
     def _maybe_refresh(self) -> None:
-        if any(not up.notifications.empty() for up in self.upstreams.values()):
-            self.refresh_tools()
+        """Re-read the tools of a server that said its list changed. At most once per
+        ``REFRESH_MIN_INTERVAL`` per server: a server that sends notifications in a loop would otherwise
+        cost a full round trip on every call. Between two refreshes the old list stays in force."""
+        now = time.monotonic()
+        for name, up in list(self.upstreams.items()):
+            if up.notifications.empty() or now - self._last_refresh.get(name, 0.0) < REFRESH_MIN_INTERVAL:
+                continue
+            rest = {q: v for q, v in self.tools.items() if v[0].server != name}
+            self.tools = {**rest, **self._load_server(name, up)}
 
     def visible_tools(self) -> list[dict]:
         c, out = self.policy.controls, []
@@ -114,16 +196,54 @@ class Gateway:
     def _send(self, msg: dict) -> None:
         write_message(self.stdout, msg)
 
+    def _send_error(self, rid, code: int, message: str) -> None:
+        self._send({"jsonrpc": "2.0", "id": rid, "error": {"code": code, "message": message}})
+
+    def _pump(self) -> None:
+        """Read the client's messages on a thread of their own, so that waiting for an answer can end."""
+        while True:
+            try:
+                msg = read_message(self.stdin, MAX_MESSAGE_CHARS)
+            except Exception:       # a broken stream is the end of the conversation
+                msg = None
+            self._inbox.put(msg)
+            if msg is None:
+                return
+
+    def _take(self, timeout: float | None):
+        """The next message from the client: a message, None at the end of the stream, or ``_TIMEOUT``."""
+        if self._eof:
+            return None
+        if not self._pump_started:
+            self._pump_started = True
+            threading.Thread(target=self._pump, daemon=True).start()
+        try:
+            msg = self._inbox.get(timeout=timeout) if timeout is None or timeout > 0 else self._inbox.get_nowait()
+        except queue.Empty:
+            return _TIMEOUT
+        if msg is None:
+            self._eof = True
+        return msg
+
     def _ask_client(self, method: str, params: dict) -> dict | None:
-        """Send a request to the client and wait for its answer (legacy elicitation)."""
+        """Send a request to the client and wait for its answer (legacy elicitation), for at most
+        ``approval_timeout`` seconds. Returns the answer, or None; ``_ask_why`` says why there is none."""
         self._next_id += 1
         rid = f"gw-{self._next_id}"
         self._send({"jsonrpc": "2.0", "id": rid, "method": method, "params": params})
-        while (msg := read_message(self.stdin)) is not None:
-            if msg.get("id") == rid and ("result" in msg or "error" in msg):
-                return msg.get("result")
+        deadline = time.monotonic() + self.policy.approval_timeout
+        while True:
+            msg = self._take(max(0.0, deadline - time.monotonic()))
+            if msg is _TIMEOUT:
+                self._ask_why = "approval timed out"
+                return None
+            if msg is None:
+                self._ask_why = "client closed"
+                return None
+            if isinstance(msg, dict) and msg.get("id") == rid and ("result" in msg or "error" in msg):
+                result = msg.get("result")
+                return result if isinstance(result, dict) else None
             self._backlog.append(msg)
-        return None
 
     def _log(self, event: str, **fields) -> None:
         """Write an audit row, but never after the session ended: nothing may follow session_end."""
@@ -160,18 +280,45 @@ class Gateway:
 
     def _serve_loop(self) -> None:
         while True:
-            msg = self._backlog.popleft() if self._backlog else read_message(self.stdin)
+            msg = self._backlog.popleft() if self._backlog else self._take(None)
             if msg is None:
                 break
-            if "method" not in msg:
-                continue
-            if "id" not in msg:
-                continue          # notifications from the client need no answer
-            try:
-                result = self.handle(msg["method"], msg.get("params") or {})
-                self._send({"jsonrpc": "2.0", "id": msg["id"], "result": result})
-            except RpcError as e:
-                self._send({"jsonrpc": "2.0", "id": msg["id"], "error": {"code": e.code, "message": e.message}})
+            self._dispatch(msg)
+
+    def _dispatch(self, msg) -> None:
+        """One message from the client. Whatever it is, the loop goes on."""
+        if not isinstance(msg, dict):
+            self._send_error(None, -32600, "invalid request: a message is a JSON object")
+            return
+        if msg.get("_too_large"):
+            self._send_error(None, -32600, f"message too large (limit {MAX_MESSAGE_CHARS} characters)")
+            return
+        if "_parse_error" in msg:
+            self._send_error(None, -32700, "parse error")
+            return
+        if "method" not in msg or "id" not in msg:
+            return          # a late answer to a question we stopped waiting for, or a notification
+        rid, method = msg["id"], msg["method"]
+        if not isinstance(rid, (int, str)) or isinstance(rid, bool):
+            self._send_error(None, -32600, "invalid request: id must be a string or a number")
+            return
+        if not isinstance(method, str):
+            self._send_error(rid, -32600, "invalid request: method must be a string")
+            return
+        params = msg.get("params")
+        if params is None:
+            params = {}
+        elif not isinstance(params, dict):
+            self._send_error(rid, -32602, "invalid params: must be an object")
+            return
+        try:
+            result = self.handle(method, params)
+            self._send({"jsonrpc": "2.0", "id": rid, "result": result})
+        except RpcError as e:
+            self._send_error(rid, e.code, e.message)
+        except Exception as exc:        # a bug or a message nobody foresaw: an error answer, the session goes on
+            print(f"[mcpgate] internal error: {type(exc).__name__}", file=sys.stderr)
+            self._send_error(rid, -32603, "internal error")
 
     def close(self) -> None:
         for up in self.upstreams.values():
@@ -181,14 +328,20 @@ class Gateway:
     def handle(self, method: str, params: dict) -> dict:
         if self._ended:
             raise RpcError(-32000, "the session has ended")
-        meta = params.get("_meta") or {}
+        meta = params.get("_meta")
+        if meta is None:
+            meta = {}
+        elif not isinstance(meta, dict):
+            raise RpcError(-32602, "invalid params: _meta must be an object")
         stateless = meta.get(VERSION_KEY) == STATELESS_VERSION
         if stateless:
-            self.client_can_elicit = "elicitation" in (meta.get(CAPS_KEY) or {})
+            caps = meta.get(CAPS_KEY)
+            self.client_can_elicit = isinstance(caps, dict) and "elicitation" in caps
             self.protocol_version = STATELESS_VERSION
 
         if method == "initialize":
-            self.client_can_elicit = "elicitation" in (params.get("capabilities") or {})
+            caps = params.get("capabilities")
+            self.client_can_elicit = isinstance(caps, dict) and "elicitation" in caps
             asked = params.get("protocolVersion")
             self.protocol_version = asked if asked in SUPPORTED_VERSIONS[:2] else PROTOCOL_VERSION
             self.start()
@@ -225,14 +378,41 @@ class Gateway:
         raise RpcError(-32601, f"method {method} is not available through the gateway")
 
     # ------------------------------------------------------------------ the decision
+    def _note_rejected(self) -> None:
+        """Count a call that was refused or unknown. Past ``max_rejected`` the session is locked: a
+        caller that tries again and again does not get to fill the log, or to find the one call
+        that goes through."""
+        self.session.rejected += 1
+        if (self.policy.controls.circuit_breaker and not self._locked
+                and self.session.rejected >= self.policy.max_rejected):
+            self._locked = True
+            self._log("call_blocked", tool="", control="circuit_breaker", args={},
+                      reason=f"{self.session.rejected} rejected calls (limit {self.policy.max_rejected}); session locked")
+
+    def _reject_input(self, name, why: str):
+        self._calls_blocked += 1
+        self._log("call_blocked", tool=audit_name(name), control="input_limits", args={}, reason=f"arguments: {why}")
+        self._note_rejected()
+        raise RpcError(-32602, f"invalid arguments: {why}")
+
     def call(self, params: dict, stateless: bool) -> dict:
-        name, args = params.get("name", ""), params.get("arguments") or {}
+        if self._locked:
+            self._calls_blocked += 1        # not logged: the log already says why, and must not be flooded
+            return _error_result("Blocked by gateway (circuit_breaker): session locked after too many rejected calls.")
+        name, raw_args = params.get("name", ""), params.get("arguments")
+        args = {} if raw_args is None else raw_args
+        if not isinstance(args, dict):
+            self._reject_input(name, "must be an object")
+        problem = _check_arguments(args)
+        if problem:
+            self._reject_input(name, problem)
         if not isinstance(name, str) or name not in self.tools:
-            # the name is chosen by the caller: log a bounded form and the hash of the original
+            # the name is chosen by the caller: log a plain name or a hash, and the hash of a long original
             shown = str(name)
             extra = {"tool_sha256": hashlib.sha256(shown.encode("utf-8", "backslashreplace")).hexdigest()[:16]} \
                 if len(shown) > MAX_LOGGED_NAME else {}
-            self._log("call_unknown", tool=shown[:MAX_LOGGED_NAME], args=args, **extra)
+            self._log("call_unknown", tool=audit_name(shown[:MAX_LOGGED_NAME]), args=args, **extra)
+            self._note_rejected()
             return _error_result(f"Unknown tool {name!r}.")
         info, _raw = self.tools[name]
         c = self.policy.controls
@@ -246,6 +426,7 @@ class Gateway:
         if decision.verdict == "deny":
             self._calls_blocked += 1
             self._log("call_blocked", tool=name, control=decision.control, reason=decision.reason, args=args)
+            self._note_rejected()
             return _error_result(f"Blocked by gateway ({decision.control}): {decision.reason}.")
 
         # outbound filter: links and images to foreign hosts never leave in arguments
@@ -254,20 +435,25 @@ class Gateway:
             if n:
                 self._log("outbound_filtered", tool=name, removed=n)
 
-        try:
-            result = self.upstreams[info.server].request("tools/call", {"name": info.name, "arguments": args})
-        except KeyError:
+        up = self.upstreams.get(info.server)
+        if up is None:
             self._log("call_failed", tool=name, reason="server not running")
             return _error_result(f"Server {info.server!r} is not running.")
+        try:
+            result = up.request("tools/call", {"name": info.name, "arguments": args})
         except RpcError as e:
             # The server spoke: its error text reaches the model like a result, so it taints like one.
             record(info, self.session)
             self._log("call_failed", tool=name, reason=f"upstream_rpc_error ({type(e).__name__}, code {e.code})")
             return self._filter_result(info, _error_result(f"Upstream error: {e.message}"))
         record(info, self.session)
+        problem = _result_problem(result)
+        if problem:        # the call ran, its output counts as seen; the model does not get it
+            self._log("call_failed", tool=name, reason="result_not_delivered")
+            return _error_result(f"Result of {name} not delivered: {problem}.")
         self._log("call_allowed", tool=name, control=decision.control or "", args=args,
-                       owner_reply=is_owner_reply(info, args, self.policy.owner),
-                       session_labels="".join(sorted(self.session.labels)))
+                  owner_reply=is_owner_reply(info, args, self.policy.owner),
+                  session_labels="".join(sorted(self.session.labels)))
         return self._filter_result(info, result)
 
     def _resolve_approval(self, info: ToolInfo, args: dict, d: Decision, params: dict, stateless: bool):
@@ -279,7 +465,7 @@ class Gateway:
             return Decision("deny", d.control, d.reason + " (needs human approval; none available)")
 
         form = approval.form(info.qualified, args, d.reason,
-                             recipient_fields(info.recipient_args, info.arg_names),
+                             recipient_fields(info.recipient_args, info.arg_names, args),
                              allow=self.policy.egress_allow)
         if stateless:   # 2026-07-28: multi round-trip request
             responses, state = params.get("inputResponses"), params.get("requestState")
@@ -291,12 +477,17 @@ class Gateway:
                     "inputRequests": {approval.APPROVAL_KEY: {"method": "elicitation/create", "params": form}},
                     "requestState": self.signer.issue(info.qualified, args),
                 })
-            ok, why = self.signer.redeem(state, info.qualified, args)
-            answer = responses.get(approval.APPROVAL_KEY) if ok else None
+            if not isinstance(responses, dict) or not isinstance(state, str):
+                ok, why = False, "malformed approval answer"
+            else:
+                ok, why = self.signer.redeem(state, info.qualified, args)
+            answer = responses.get(approval.APPROVAL_KEY) if ok and isinstance(responses, dict) else None
         else:           # 2025-11-25: server-initiated elicitation
             self._approvals_asked += 1
             self._log("approval_requested", tool=info.qualified, control=d.control, mode="elicitation")
-            answer, why = self._ask_client("elicitation/create", form), ""
+            self._ask_why = ""
+            answer = self._ask_client("elicitation/create", form)
+            why = self._ask_why
         if approval.approved(answer):
             self._log("approval_granted", tool=info.qualified, control=d.control)
             return Decision("allow", d.control, "approved by user")
@@ -304,7 +495,7 @@ class Gateway:
 
     def _filter_result(self, info: ToolInfo, result: dict) -> dict:
         """Clean and filter every string the client may show the model: text items,
-        embedded resources and structuredContent alike."""
+        embedded resources, structuredContent, ``_meta`` and any other field of the result."""
         c = self.policy.controls
         untrusted = "U" in info.labels
         removed: list[str] = []
@@ -326,9 +517,10 @@ class Gateway:
                 return {k: scrub(x) for k, x in v.items()}
             return v
 
+        content = result.get("content", [])
         out = []
-        for item in result.get("content", []):
-            if item.get("type") == "text":
+        for item in content if isinstance(content, list) else []:
+            if isinstance(item, dict) and item.get("type") == "text" and isinstance(item.get("text"), str):
                 text = scrub(item["text"])
                 if c.sanitise and untrusted:
                     text = mark_untrusted(text, info.qualified)
@@ -336,9 +528,8 @@ class Gateway:
             else:
                 item = scrub(item)
             out.append(item)
-        cleaned = {**result, "content": out}
-        if "structuredContent" in result:
-            cleaned["structuredContent"] = scrub(result["structuredContent"])
+        cleaned = {k: scrub(v) for k, v in result.items() if k != "content"}
+        cleaned["content"] = out
         if removed:
             self._log("result_cleaned", tool=info.qualified, removed=removed)
         if filtered:

@@ -36,8 +36,10 @@ def form(tool: str, args: dict, reason: str, recipient_args: list[str] = (),
 
 
 def approved(elicit_result: dict | None) -> bool:
-    return bool(elicit_result and elicit_result.get("action") == "accept"
-                and (elicit_result.get("content") or {}).get("approve") is True)
+    if not isinstance(elicit_result, dict) or elicit_result.get("action") != "accept":
+        return False
+    content = elicit_result.get("content")
+    return isinstance(content, dict) and content.get("approve") is True
 
 
 def _digest(tool: str, args: dict) -> str:

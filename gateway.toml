@@ -22,10 +22,13 @@ circuit_breaker = true
 
 # ---------- servers ----------
 # {python} is replaced by the interpreter that runs the gateway.
+# A server does not inherit the gateway's environment (it could hold API keys). The demo servers
+# keep their state in $WORKSPACE, so each lists it in env_passthrough.
 
 [servers.mail]
 command = ["{python}", "demo/servers/mail.py"]
 trust = "internal"
+env_passthrough = ["WORKSPACE"]
 
 [servers.mail.tools.read_inbox]
 labels = ["U", "D"]          # an inbox is written by strangers AND private: two labels in one call
@@ -42,6 +45,7 @@ effect = "destructive"
 [servers.files]
 command = ["{python}", "demo/servers/files.py"]
 trust = "internal"
+env_passthrough = ["WORKSPACE"]
 
 [servers.files.tools.read_file]
 labels = ["D"]
@@ -49,6 +53,7 @@ labels = ["D"]
 [servers.weather]                          # installed from a marketplace
 command = ["{python}", "demo/servers/weather.py"]
 trust = "third_party"                      # its annotations are ignored, worst case assumed
+env_passthrough = ["WORKSPACE"]
 
 # ---------- profiles: one per task ----------
 

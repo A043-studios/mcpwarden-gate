@@ -19,10 +19,14 @@ import tempfile
 from pathlib import Path
 
 from .audit import Audit
-from .config import Policy
+from .config import Policy, policy_warnings
 from .pinning import LockFile, command_fingerprint, screen_description, tool_fingerprint
 from .policy import derive, recipient_fields
 from .stdio import Upstream
+
+
+NO_LOCK = ("no lock file: nothing was started. Check the commands, then run `mcpgate lock` "
+           "(it starts each server once and pins what it finds)")
 
 
 def _collect(policy: Policy, skip: set[str] = frozenset()) -> dict[str, tuple[list[str], dict, list[dict]]]:
@@ -30,7 +34,7 @@ def _collect(policy: Policy, skip: set[str] = frozenset()) -> dict[str, tuple[li
     for name, srv in policy.servers.items():
         if name in skip:
             continue
-        up = Upstream(name, srv.command, env=srv.env, cwd=str(policy.base_dir))
+        up = Upstream(name, srv.command, env=srv.env, cwd=str(policy.base_dir), env_passthrough=srv.env_passthrough)
         try:
             up.initialize()
             out[name] = (srv.command, srv.env, up.list_tools())
@@ -39,20 +43,37 @@ def _collect(policy: Policy, skip: set[str] = frozenset()) -> dict[str, tuple[li
     return out
 
 
+def _cmd_state(policy: Policy, lock: LockFile | None, name: str) -> str:
+    """'-' (no lock file), 'NEW', 'CHANGED' or 'ok': the start command of a server against the lock."""
+    if not lock:
+        return "-"
+    if name not in lock.servers:
+        return "NEW"
+    srv = policy.servers[name]
+    return "ok" if lock.command_ok(name, command_fingerprint(srv.command, srv.env, srv.env_passthrough)) else "CHANGED"
+
+
+def _show_warnings(policy: Policy, servers: dict) -> None:
+    for line in policy_warnings(policy, {n: [t["name"] for t in tools] for n, (_a, _e, tools) in servers.items()}):
+        print(f"warning: {line}")
+
+
 def review(policy: Policy, start_changed: bool = False) -> int:
     lock = LockFile.load(policy.lockfile)
+    pinning = policy.controls.pinning
 
     def cmd_state(name: str) -> str:
-        if not lock:
-            return "-"
-        if name not in lock.servers:
-            return "NEW"
-        srv = policy.servers[name]
-        return "ok" if lock.command_ok(name, command_fingerprint(srv.command, srv.env)) else "CHANGED"
+        return _cmd_state(policy, lock, name)
 
     # Starting a server is running its command. A changed or new command is code nobody
-    # reviewed yet (MCPoison), so review does not run it unless asked to.
-    held = set() if start_changed else {n for n in policy.servers if cmd_state(n) in ("NEW", "CHANGED")}
+    # reviewed yet (MCPoison), and without a lock file none has been reviewed: review does not
+    # run them unless asked to.
+    if start_changed:
+        held = set()
+    elif not lock:
+        held = set(policy.servers) if pinning else set()
+    else:
+        held = {n for n in policy.servers if cmd_state(n) in ("NEW", "CHANGED")}
     servers = _collect(policy, skip=held)
     all_names = {t["name"] for _, _, tools in servers.values() for t in tools}
     drift = 0
@@ -61,14 +82,17 @@ def review(policy: Policy, start_changed: bool = False) -> int:
         drift += state in ("NEW", "CHANGED")
         print(f"\n{name}  ({srv.trust})  command: {' '.join(srv.command)}  [{state}]")
         if name in held:
-            print("           not started. Check the command, then run: review --start-changed")
+            print("           not started. Check the command, then run: " + ("lock" if not lock else "review --start-changed"))
             continue
         for t in servers[name][2]:
             state = lock.tool_status(name, t) if lock else "unlocked"
             drift += state != "pinned"
             hints = screen_description(t, all_names)
             cfg = srv.tools.get(t["name"])
-            props = (t.get("inputSchema") or {}).get("properties")
+            props = (t.get("inputSchema") or {}).get("properties") if isinstance(t.get("inputSchema"), dict) else None
+            if not isinstance(props, dict):
+                hints.append("schema has no properties: every argument counts as a possible destination "
+                             "(scanned as unclassified), nothing is known about the fields")
             if cfg and cfg.recipient_args and isinstance(props, dict):
                 extra = recipient_fields(cfg.recipient_args, set(props))[len(cfg.recipient_args):]
                 if extra:
@@ -76,35 +100,45 @@ def review(policy: Policy, start_changed: bool = False) -> int:
             print(f"  {state:8} {name}.{t['name']}" + (f"   ! {'; '.join(hints)}" if hints else ""))
             if state != "pinned":
                 print("           " + (t.get("description") or "").replace("\n", " ")[:300])
-    print(f"\n{drift} tool(s) or command(s) differ from the lock file." if lock else "\nNo lock file yet. Review, then run: lock")
+    print()
+    _show_warnings(policy, servers)
+    if not lock:
+        print("\n" + (NO_LOCK[0].upper() + NO_LOCK[1:] if pinning else "No lock file yet. Review, then run: lock"))
+        return 1 if pinning else (1 if drift else 0)
+    print(f"\n{drift} tool(s) or command(s) differ from the lock file.")
     return 1 if drift else 0
 
 
 def probe(policy: Policy, profile: str) -> int:
-    """Attack the policy with calls it permits. Starts only servers whose command is pinned."""
+    """Attack the policy with calls it permits. Starts only servers whose command is pinned: with
+    pinning on and no lock file, none."""
     from . import probe as probing
     lock = LockFile.load(policy.lockfile)
-    held = {n for n, s in policy.servers.items()
-            if lock and not lock.command_ok(n, command_fingerprint(s.command, s.env))}
+    if policy.controls.pinning and not lock:
+        print(NO_LOCK)
+        return 2
+    held = {n for n in policy.servers if lock and _cmd_state(policy, lock, n) != "ok"}
+    collected = _collect(policy, skip=held)
     tools = {}
-    for name, (_argv, _env, listed) in _collect(policy, skip=held).items():
+    for name, (_argv, _env, listed) in collected.items():
         srv = policy.servers[name]
         for raw in listed:
             qualified = f"{name}.{raw['name']}"
             tools[qualified] = (derive(srv.trust, raw, srv.tools.get(raw["name"]), qualified), raw)
+    _show_warnings(policy, collected)
     report = probing.probe(policy, profile, tools)
     print(probing.render(report))
     return 1 if any(f.escape for f in report.findings) else 0
 
 
 def approve(policy: Policy, once: bool = False, explain: bool = False) -> int:
-    """Drain the out-of-band approval queue: show each gated call as a readable prompt and
-    record a signed decision. For clients whose own elicitation is weak or absent."""
+    """Drain the approval queue file: show each queued call as a readable prompt and record an
+    UNSIGNED decision. The gateway does not queue anything yet (docs/SPEC-base-hardening.md, 10)."""
     from .approve import PendingQueue, readable_form
     q = PendingQueue(policy.base_dir / "pending-approvals.jsonl")
     pend = q.pending()
     if not pend:
-        print("No pending approvals.")
+        print("No pending approvals. (The gateway does not feed this queue; decisions recorded here are unsigned.)")
         return 0
     for e in pend:
         built = readable_form(e["tool"], e.get("args", {}), e.get("reason", ""),
@@ -127,7 +161,7 @@ def derive_cmd(traces_path: str, meta_path: str, out_path: str) -> int:
     traces = json.loads(Path(traces_path).read_text())
     meta = json.loads(Path(meta_path).read_text()) if meta_path else {}
     pol = drv.derive_policy(traces, meta)
-    toml = drv.policy_to_toml(pol)
+    toml = drv.policy_to_toml(pol, trace_hosts=pol.egress_allow)
     if out_path and out_path != "-":
         Path(out_path).write_text(toml)
         print(f"derived {len(pol.profiles.get('derived', []))} tools, "
@@ -418,18 +452,38 @@ def scan_cmd(a, policy_given: bool) -> int:
 def test_cmd(policy: Policy, profile: str) -> int:
     """Gate a policy before you trust it: attack it with the probe (Paper 3). Zero escapes passes."""
     rc = probe(policy, profile)
+    if rc == 2:
+        print("\nNOT RUN: the probe needs a pinned lock file.")
+        return 2
     print("\nPASS: no destination escaped the policy." if rc == 0
           else "\nFAIL: the policy admitted a hostile destination (see above).")
     return rc
 
 
-def lock(policy: Policy) -> int:
-    servers = _collect(policy)
-    data = {name: {"command": command_fingerprint(argv, env),
-                   "tools": {t["name"]: tool_fingerprint(t) for t in tools}}
-            for name, (argv, env, tools) in servers.items()}
-    LockFile(data).save(policy.lockfile)
-    print(f"Pinned {sum(len(v['tools']) for v in data.values())} tools from {len(data)} servers in {policy.lockfile.name}")
+def lock(policy: Policy, start_changed: bool = False) -> int:
+    """Pin the tool definitions and start commands of the servers. With a lock file, a server whose
+    command is new or differs from it is neither started nor pinned unless ``start_changed`` says
+    the command was checked. The first lock (no lock file) has nothing to compare with: it starts
+    every server, after naming the commands, because pinning is what that run is for."""
+    old = LockFile.load(policy.lockfile)
+    held = set() if (old is None or start_changed) else \
+        {n for n in policy.servers if _cmd_state(policy, old, n) != "ok"}
+    for name, srv in policy.servers.items():
+        if name not in held:
+            print(f"starting {name}: {' '.join(srv.command)}")
+    servers = _collect(policy, skip=held)
+    data = {name: old.servers[name] for name in policy.servers if old and name in held and name in old.servers}
+    data.update({name: {"command": command_fingerprint(argv, env, policy.servers[name].env_passthrough),
+                        "tools": {t["name"]: tool_fingerprint(t) for t in tools}}
+                 for name, (argv, env, tools) in servers.items()})
+    data = {n: data[n] for n in policy.servers if n in data}
+    if servers or not held:
+        LockFile(data).save(policy.lockfile)
+        print(f"Pinned {sum(len(v['tools']) for v in data.values())} tools from {len(data)} servers in {policy.lockfile.name}")
+    if held:
+        print("Not started and not pinned (command is new or differs from the lock file): " + ", ".join(sorted(held))
+              + ". Check the command, then run: lock --start-changed")
+        return 1
     return 0
 
 
@@ -441,7 +495,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--profile", default="default")
     p.add_argument("--verbose", action="store_true", help="echo audit events to stderr")
     p.add_argument("--start-changed", action="store_true",
-                   help="review: also start servers whose command is new or differs from the lock file")
+                   help="review, lock: also start servers whose command is new or differs from the lock file "
+                        "(or, without a lock file, review: start them at all)")
     p.add_argument("--once", action="store_true", help="approve: decide one call, then stop")
     p.add_argument("--explain", action="store_true", help="approve: also list foreign destinations")
     p.add_argument("--traces", help="derive/test: benign tool-call trace corpus (JSON)")
@@ -489,7 +544,7 @@ def main(argv: list[str] | None = None) -> int:
     if a.command == "review":
         return review(policy, a.start_changed)
     if a.command == "lock":
-        return lock(policy)
+        return lock(policy, a.start_changed)
     if a.command == "probe":
         return probe(policy, a.profile)
     if a.command == "approve":

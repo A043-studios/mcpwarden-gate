@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import secrets
 import sys
 import threading
@@ -44,6 +45,19 @@ def _clean(value):
     if isinstance(value, (list, tuple)):
         return [_clean(v) for v in value]
     return value
+
+
+_PLAIN_NAME = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
+
+
+def audit_name(name) -> str:
+    """A name chosen by a caller (argument name, tool name) as it may appear in the log: plain
+    characters up to 64 of them as they are, anything else as ``sha256:`` and 12 hex digits of its
+    hash. The name never reaches the log in a form that can carry control characters, markup or text."""
+    text = str(name)
+    if _PLAIN_NAME.fullmatch(text):
+        return text
+    return "sha256:" + hashlib.sha256(text.encode("utf-8", "backslashreplace")).hexdigest()[:12]
 
 
 def _ends_with_newline(path: Path) -> bool:
@@ -127,7 +141,7 @@ class Audit:
     def log(self, event: str, **fields) -> None:
         if "args" in fields:
             args = fields.pop("args") or {}
-            fields["arg_names"] = sorted(args)
+            fields["arg_names"] = sorted(audit_name(n) for n in args)
             fields["args_sha256"] = hashlib.sha256(json.dumps(args, sort_keys=True).encode()).hexdigest()[:16]
             fields["destinations"] = sorted(set(destinations(args)))
         for key in _RESERVED:                # a caller cannot spoof the framing fields

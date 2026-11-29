@@ -29,8 +29,14 @@ def tool_fingerprint(tool: dict) -> str:
     return "sha256:" + hashlib.sha256(_canonical(visible).encode()).hexdigest()
 
 
-def command_fingerprint(argv: list[str], env: dict[str, str]) -> str:
-    return "sha256:" + hashlib.sha256(_canonical({"argv": argv, "env": env}).encode()).hexdigest()
+def command_fingerprint(argv: list[str], env: dict[str, str], passthrough=()) -> str:
+    """What starts a server: the argv text, the env the policy declares and, when there are any, the
+    names it passes through from the gateway's environment. (Not the resolved path of the program,
+    not the content of a script it names: see docs/SPEC-base-hardening.md, 11g.)"""
+    body = {"argv": argv, "env": env}
+    if passthrough:          # absent when empty, so lock files made before env_passthrough stay valid
+        body["env_passthrough"] = sorted(passthrough)
+    return "sha256:" + hashlib.sha256(_canonical(body).encode()).hexdigest()
 
 
 @dataclass
