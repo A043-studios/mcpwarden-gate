@@ -19,7 +19,7 @@ Siehe `AGENTS.md`. Kurz: Jede Stufe hat eine Spec in `docs/`. Ein Builder setzt 
 | 0 | Baseline importieren, Tests grün | – | fertig |
 | 1 | **Audit v2** (session_id, seq, profile, policy-Hash, Hash-Kette beim Schreiben, Datei je Session, Index) | `docs/SPEC-audit-v2.md` | fertig (200 Tests, Review-Befunde behoben) |
 | 2 | `mcpgate report` (statisches HTML, deterministisch, XSS-fest) | `docs/SPEC-report.md` | fertig (367 Tests, Review-Befunde behoben) |
-| 3 | `mcpgate scan` (Client-Configs) | folgt | offen |
+| 3 | `mcpgate scan` (Client-Configs) | fertig (statisch, `--run` offen), 1257 Tests | erledigt |
 | 4 | `mcpgate-ui` lokales Dashboard (nur lesend) | folgt | offen |
 | 5 | Policy-Diff, `explain`, Approvals-Inbox lokal | folgt | offen |
 | 6+ | B1–B7, D2, F1, UI-4b/5 laut Roadmap | – | später |
