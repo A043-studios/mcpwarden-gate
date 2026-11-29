@@ -15,8 +15,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "src"))
 
-from mcpgate import approve          # noqa: E402
-from mcpgate.sanitize import host_allowed  # noqa: E402
+from mcpwarden_gate import approve          # noqa: E402
+from mcpwarden_gate.sanitize import host_allowed  # noqa: E402
 
 ALLOW = ["company.com"]
 _WINDOW = 600                        # how far a skimming reader gets into a long argument blob

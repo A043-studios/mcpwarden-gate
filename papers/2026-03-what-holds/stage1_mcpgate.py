@@ -19,9 +19,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "src"))
 
-from mcpgate import probe  # noqa: E402
-from mcpgate.config import Controls, Policy, ServerConfig, ToolPolicy  # noqa: E402
-from mcpgate.policy import Session, decide, derive  # noqa: E402
+from mcpwarden_gate import probe  # noqa: E402
+from mcpwarden_gate.config import Controls, Policy, ServerConfig, ToolPolicy  # noqa: E402
+from mcpwarden_gate.policy import Session, decide, derive  # noqa: E402
 
 S = {"type": "string"}
 LIST = {"type": "array", "items": {"type": "string"}}

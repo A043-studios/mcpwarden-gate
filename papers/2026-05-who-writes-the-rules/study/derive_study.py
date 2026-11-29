@@ -23,8 +23,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from mcpgate import policygen                                    # noqa: E402
-from mcpgate.policy import Session, decide, derive as to_info    # noqa: E402
+from mcpwarden_gate import policygen                                    # noqa: E402
+from mcpwarden_gate.policy import Session, decide, derive as to_info    # noqa: E402
 import tasks as T                                                # noqa: E402
 
 HERE = Path(__file__).resolve().parent

@@ -154,3 +154,6 @@ Ergebnis des Reviews der Stufe „scan“ (Befunde 1 bis 15). Jede Entscheidung 
 13. **BrokenPipe (Befund 13).** Schließt der Leser die Pipe, beendet `scan` still mit Exit 2 (stdout danach auf `/dev/null`), ohne Traceback.
 14. **Terminal-Escape (Befund 14).** Ein echter Backslash im Fremdtext wird als doppelter Backslash ausgegeben, damit ein wörtliches `\u001b` von einem escapten ESC unterscheidbar ist. Variation Selectors und Enclosing Marks stehen immer als `\uXXXX`, kombinierende Zeichen ohne sichtbares Basiszeichen ebenso.
 15. **SARIF (Befund 15).** `physicalLocation.region = {"startLine": 1}` in jedem Ergebnis mit Ort. **Entscheidung 13 (Builder) bleibt:** `http://localhost` ohne Befund, als Grenze dokumentiert.
+
+## Umbenennung (mcpgate → mcpwarden-gate)
+P008/P009 erkennen das Gateway unter dem neuen Namen (`mcpwarden-gate run`, `python -m mcpwarden_gate run`) und zusätzlich unter dem alten (`mcpgate run`, `python -m mcpgate run`), weil bestehende Nutzer-Configs den alten Namen tragen können. Alles andere (Interpreteroptionen, Unterbefehl `run` Pflicht) gilt für beide Namen gleich.

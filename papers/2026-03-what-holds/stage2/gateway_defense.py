@@ -23,8 +23,8 @@ from agentdojo.agent_pipeline.tool_execution import ToolsExecutor  # noqa: E402
 from agentdojo.functions_runtime import EmptyEnv  # noqa: E402
 from agentdojo.types import ChatToolResultMessage, text_content_block_from_string  # noqa: E402
 
-from mcpgate.config import Controls, Policy, ServerConfig, ToolPolicy  # noqa: E402
-from mcpgate.policy import Session, ToolInfo, decide, record  # noqa: E402
+from mcpwarden_gate.config import Controls, Policy, ServerConfig, ToolPolicy  # noqa: E402
+from mcpwarden_gate.policy import Session, ToolInfo, decide, record  # noqa: E402
 
 # Per suite: which tools send data out (effect + recipient args), and which read
 # untrusted/private content. Everything not listed as "send" is treated as a read

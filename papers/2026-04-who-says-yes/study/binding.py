@@ -12,7 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "src"))
 
-from mcpgate import approval          # noqa: E402
+from mcpwarden_gate import approval          # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 TOOL = "mail.send_email"

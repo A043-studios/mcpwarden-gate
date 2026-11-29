@@ -1,5 +1,7 @@
 # mcpgate-ops: Plan
 
+> Umbenennung: Das Produkt heißt jetzt **mcpwarden-gate** (Fork von mcp-policy-gateway, Version `1.1.0.dev0`, Paket `mcpwarden_gate`, Befehl `mcpwarden-gate`). Das Arbeitsverzeichnis `mcpgate-ops` behält seinen Namen.
+
 Basis: `A043-studios/mcp-policy-gateway` @ Tag `paper-2026-05` (5690968), 2.004 Zeilen, 60 Tests grün.
 Quelle der Anforderungen: `Claude Code Roadmap.md` (Stand 2026-11-28). Dieses Repo ist ein eigenes Repo; das Original wird nicht verändert.
 
@@ -18,10 +20,10 @@ Siehe `AGENTS.md`. Kurz: Jede Stufe hat eine Spec in `docs/`. Ein Builder setzt 
 |---|---|---|---|
 | 0 | Baseline importieren, Tests grün | – | fertig |
 | 1 | **Audit v2** (session_id, seq, profile, policy-Hash, Hash-Kette beim Schreiben, Datei je Session, Index) | `docs/SPEC-audit-v2.md` | fertig (200 Tests, Review-Befunde behoben) |
-| 2 | `mcpgate report` (statisches HTML, deterministisch, XSS-fest) | `docs/SPEC-report.md` | fertig (367 Tests, Review-Befunde behoben) |
-| 3 | `mcpgate scan` (Client-Configs) | `docs/SPEC-scan.md`; fertig (statisch, `--run` offen), Review-Befunde behoben | fertig |
+| 2 | `mcpwarden-gate report` (statisches HTML, deterministisch, XSS-fest) | `docs/SPEC-report.md` | fertig (367 Tests, Review-Befunde behoben) |
+| 3 | `mcpwarden-gate scan` (Client-Configs) | `docs/SPEC-scan.md`; fertig (statisch, `--run` offen), Review-Befunde behoben | fertig |
 | 3b | Härtung der Upstream-Basis (Review: Schema ohne properties, Egress-Formen, Markdown, lock/Lockfile, Limits, Umgebung, strikte Policy) | `docs/SPEC-base-hardening.md` | fertig (1539 Tests) |
-| 4 | `mcpgate-ui` lokales Dashboard (nur lesend) | folgt | offen |
+| 4 | `mcpwarden-gate-ui` lokales Dashboard (nur lesend) | folgt | offen |
 | 5 | Policy-Diff, `explain`, Approvals-Inbox lokal | folgt | offen |
 | 6+ | B1–B7, D2, F1, UI-4b/5 laut Roadmap | – | später |
 
@@ -33,4 +35,4 @@ Siehe `AGENTS.md`. Kurz: Jede Stufe hat eine Spec in `docs/`. Ein Builder setzt 
 
 ## Offene Entscheidungen (bei dir)
 - Name und GitHub-Ort des neuen Repos (jetzt nur lokal: `mcpgate-ops`).
-- Lizenz/Paketname, solange es kein Fork sein soll (Paketname `mcpgate` ist derzeit belegt durch das Original).
+- Lizenz. Paketname entschieden: `mcpwarden-gate` (Fork).

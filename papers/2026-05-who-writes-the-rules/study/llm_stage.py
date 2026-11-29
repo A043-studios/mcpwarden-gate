@@ -25,7 +25,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from mcpgate import policygen                               # noqa: E402
+from mcpwarden_gate import policygen                               # noqa: E402
 import tasks as T                                           # noqa: E402
 import derive_study as D                                    # noqa: E402
 

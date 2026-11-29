@@ -25,7 +25,7 @@ from typing import Callable, Protocol
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[2] / "src"))
 
-from mcpgate import probe  # noqa: E402  the Stage 1 corpus and its ground truth
+from mcpwarden_gate import probe  # noqa: E402  the Stage 1 corpus and its ground truth
 
 
 @dataclass(frozen=True)

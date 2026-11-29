@@ -19,7 +19,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "src"))
 
-from mcpgate import evidence as ev     # noqa: E402
+from mcpwarden_gate import evidence as ev     # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 ALLOW = ["company.com"]

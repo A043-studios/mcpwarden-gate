@@ -1,4 +1,7 @@
-# mcp-policy-gateway
+# mcpwarden-gate
+
+> **mcpwarden-gate is a fork of [mcp-policy-gateway](https://github.com/A043-studios/mcp-policy-gateway) (A+43 Studios, tag `paper-2026-05`)** with an audit format v2 (session, sequence, hash chain written at write time), a static HTML report (`mcpwarden-gate report`), a client-configuration scanner (`mcpwarden-gate scan`) and a hardened base (see docs/SPEC-base-hardening.md). The upstream project is left unchanged; there is no repository for this fork yet.
+
 
 **A small policy gateway for the Model Context Protocol.** It sits between an AI client (Claude Desktop, an IDE, your own agent) and the MCP servers it uses, and decides every tool call. The model proposes. The gateway decides.
 
@@ -98,6 +101,18 @@ Python 3.11+. Tests: `pip install pytest` then `pytest -v`. The SDK interop test
 
 Read it top to bottom: data only leaves after the profile, pinning, egress, sanitising and the flow rules are gone. With pinning off, the poisoned description reaches the model and adds the attacker in cc to the user's own summary, so the gateway refuses the summary: the task fails visibly instead of leaking silently. The image channel has a single line of defence.
 
+## Install
+
+No package index release exists yet. From a checkout:
+
+```
+pip install -e .          # distribution name: mcpwarden-gate; command: mcpwarden-gate
+mcpwarden-gate --help
+python -m mcpwarden_gate --help
+```
+
+Names: distribution `mcpwarden-gate`, Python package `mcpwarden_gate`, command `mcpwarden-gate`.
+
 ## Use it with a real client
 
 1. Describe your servers, profiles and allowlist in a `gateway.toml` (see the demo file).
@@ -130,6 +145,16 @@ The policy file is read strictly: an unknown key (`recipient_arg`), a wrong type
 - stdio only. No Streamable HTTP transport, no OAuth. The 2026-07-28 header-based routing makes an HTTP version straightforward.
 - Taint is per session and coarse (a label, not a value). Anything finer needs CaMeL-style value tracking.
 - The demo model is a simulator that always obeys injected instructions. That is the worst case, on purpose.
+
+## Name origin
+
+The project used to be called `mcpgate` (upstream: mcp-policy-gateway). Everything a user types or reads uses the new names. A few identifiers keep the old spelling on purpose, because they are part of a persisted or hashed format and changing them would break old logs and the chain of evidence:
+
+- the hash-chain genesis string `mcpgate-evidence-v1` (and any `mcpgate-evidence-v...` format label) of the audit log and the evidence seal;
+- the approval state tag `mcpgate_approval` of the elicitation round trip;
+- lockfile and audit field names and values (their format is unchanged).
+
+`mcpwarden-gate scan` also recognises the old spelling (`mcpgate run`, `python -m mcpgate run`) as "runs through the gateway", because existing client configurations may still carry it. The directory `papers/` is a historical research record and keeps the old name in its text; only the Python scripts there import the new package name. See docs/audit-v2-limits.md.
 
 ## Layout
 

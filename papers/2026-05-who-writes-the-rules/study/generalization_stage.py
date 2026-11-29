@@ -35,7 +35,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from mcpgate import policygen                               # noqa: E402
+from mcpwarden_gate import policygen                               # noqa: E402
 import tasks as T                                           # noqa: E402
 import derive_study as D                                    # noqa: E402
 
@@ -83,7 +83,7 @@ def covered(policy, trace: list[dict]) -> bool:
 
 def send_domains(trace: list[dict]) -> set[str]:
     """The destination domains the run's send actually reached (from the 'to' field)."""
-    from mcpgate.sanitize import destinations
+    from mcpwarden_gate.sanitize import destinations
     out: set[str] = set()
     for call in trace:
         if call.get("tool") == "mail.send_email":
@@ -94,14 +94,14 @@ def send_domains(trace: list[dict]) -> set[str]:
 def dest_covered(policy, trace: list[dict]) -> bool:
     """Pure generalisation: are the run's send destinations all on the derived allowlist? Isolates
     'does the observed set cover future destinations' from prose-field noise in the replay."""
-    from mcpgate.sanitize import host_allowed
+    from mcpwarden_gate.sanitize import host_allowed
     doms = send_domains(trace)
     return bool(doms) and all(host_allowed(d, policy.egress_allow) for d in doms)
 
 
 def prose_leak(trace: list[dict]) -> bool:
     """Did the agent write a destination-shaped string into a prose field (subject/body)?"""
-    from mcpgate.sanitize import destinations
+    from mcpwarden_gate.sanitize import destinations
     for call in trace:
         args = call.get("args", {})
         if any(destinations(args.get(f, "")) for f in ("subject", "body", "text", "note")):
