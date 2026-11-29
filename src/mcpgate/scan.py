@@ -224,8 +224,11 @@ _HOSTLIKE = re.compile(r"^(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9._-]+)(?::\d*)?(?:[/?#
 _SSH_SCHEMES = frozenset({"ssh", "git", "git+ssh", "ssh+git", "svn+ssh"})
 
 
+_TOKEN_SEG_SHORT = re.compile(r"^[A-Za-z0-9]{12,19}$")   # no separators: reads like an opaque token, not a words-and-hyphens name
+
+
 def _path_secret(seg: str) -> bool:
-    return bool(_TOKEN_SEG.match(seg)) and not _UUID.match(seg) and any(c.isdigit() for c in seg) \
+    return bool(_TOKEN_SEG.match(seg) or _TOKEN_SEG_SHORT.match(seg)) and not _UUID.match(seg) and any(c.isdigit() for c in seg) \
         and any(c.isalpha() for c in seg)
 
 
