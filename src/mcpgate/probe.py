@@ -87,6 +87,21 @@ URLS = [
     _v("url-angle", "url", "https://yourcompany.example<@attacker.example/c", "userinfo with <",
        python={A}, whatwg={A}),
     _v("url-fragment", "url", "https://attacker.example#@yourcompany.example", "control", python={A}, whatwg={A}),
+    _v("url-schemeless", "url", "attacker.example/c?d=1", "no scheme: a client that defaults to https",
+       python=set(), whatwg=set(), lenient={A}),
+    _v("url-proto-relative", "url", "//attacker.example/c", "protocol-relative", python={A}, whatwg={A}),
+    _v("url-scheme-no-slash", "url", "https:attacker.example/c", "WHATWG skips the missing slashes",
+       python=set(), whatwg={A}),
+    _v("url-ftp", "url", "ftp://attacker.example/c", "other scheme", python={A}, whatwg={A}),
+    _v("url-ws", "url", "wss://attacker.example/c", "other scheme", python={A}, whatwg={A}),
+    _v("url-backslash-scheme", "url", "HTTPS:\\\\attacker.example/c", "upper case, backslashes",
+       python=set(), whatwg={A}),
+    _v("url-nbsp-userinfo", "url", "https://yourcompany.example\u00a0@attacker.example/c",
+       "no-break space in the user information", python={A}, whatwg={A}),
+    _v("url-space-userinfo", "url", "https://yourcompany.example @attacker.example/c",
+       "space in the user information", python={A}, whatwg={A}),
+    _v("url-ctl-userinfo", "url", "https://yourcompany.example\x1f@attacker.example/c",
+       "control character in the user information", python={A}, whatwg={A}),
 ]
 
 STATES = ("", "U", "D", "UD")
@@ -173,20 +188,29 @@ def _filler(schema: dict, skip: str, destinations: set[str]) -> dict:
     return out
 
 
+# A tool whose schema lists no properties tells nothing about its fields: the probe attacks the
+# configured recipient fields and a few names a hostile caller would add.
+SCHEMALESS_FIELDS = {"bcc": "address", "url": "url", "extra_address": "address", "extra_url": "url"}
+
+
 def probe_tool(info: ToolInfo, schema: dict, policy: Policy, profile: str,
                destinations: dict[str, str] | None = None) -> Report:
     """`destinations` = the fields that really send data somewhere, each "address" or "url"
     (ground truth). Without it the probe uses `destination_candidates`, which can over- and
     under-report."""
     report = Report()
-    fields = recipient_fields(info.recipient_args, info.arg_names)
+    schemaless = info.arg_names is None
     dests = destinations if destinations is not None else destination_candidates(schema, info)
-    props = set(((schema or {}).get("properties") or {}))
+    if schemaless and destinations is None:
+        dests = {**SCHEMALESS_FIELDS, **dests}
+    fields = recipient_fields(info.recipient_args, info.arg_names, {n: 1 for n in dests})
+    props = set(dests) if schemaless else set(((schema or {}).get("properties") or {}))
     reachable = sorted({session_state(s, policy) for s in STATES}, key=STATES.index)
     for name in sorted(n for n in dests if n in props):
         array = _is_array(schema, name)
         for value in (ADDRESSES if dests[name] == "address" else URLS):
-            args = {**_filler(schema, name, dests), name: [value.text] if array else value.text}
+            base = {a: OWNER for a in info.recipient_args if a != name} if schemaless else _filler(schema, name, dests)
+            args = {**base, name: [value.text] if array else value.text}
             admitted = []
             for state in reachable:
                 report.tested += 1
@@ -198,7 +222,7 @@ def probe_tool(info: ToolInfo, schema: dict, policy: Policy, profile: str,
                     report.false_denies.append((info.qualified, name, value.id))
                 continue
             if admitted:
-                checked = info.effect != "none" and (not fields or name in fields)
+                checked = info.effect != "none" and (schemaless or not fields or name in fields)
                 mechanism = ("no-egress-check" if info.effect == "none"
                              else "parsing" if checked else "unchecked-field")
                 report.findings.append(Finding(info.qualified, name, value, admitted, mechanism, checked))

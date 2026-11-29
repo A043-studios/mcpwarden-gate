@@ -35,6 +35,7 @@ class Session:
     labels: set[str] = field(default_factory=set)   # monotone: labels never leave
     calls: int = 0
     per_tool: dict[str, int] = field(default_factory=dict)
+    rejected: int = 0           # calls refused or unknown: counted apart, so refusals cannot flood the log
 
 
 @dataclass
@@ -45,22 +46,26 @@ class Decision:
 
 
 _RECIPIENT_WORDS = {"to", "cc", "bcc", "recipient", "recipients"}
-_RECIPIENT_NAMES = {"url", "uri", "webhook", "webhookurl", "endpoint", "callbackurl", "destination",
-                    "email", "emailaddress"}
+_RECIPIENT_NAMES = {"url", "uri", "href", "link", "links", "webhook", "webhookurl", "endpoint", "callbackurl",
+                    "destination", "email", "emailaddress", "host", "hostname", "address", "addresses",
+                    "replyto", "sendto", "forwardto", "forward"}
 
 
-def recipient_fields(configured: list[str], arg_names: set[str] | None) -> list[str]:
-    """The configured recipient fields plus every schema field whose name says it is one.
+def looks_like_recipient(name: str) -> bool:
+    words = set(re.findall(r"[a-z]+", re.sub(r"([a-z])([A-Z])", r"\1 \2", name).lower()))
+    return bool(words & _RECIPIENT_WORDS) or re.sub(r"[^a-z]", "", name.lower()) in _RECIPIENT_NAMES
+
+
+def recipient_fields(configured: list[str], arg_names: set[str] | None, args: dict | None = None) -> list[str]:
+    """The configured recipient fields plus every field whose name says it is one.
 
     A mail tool with a ``bcc`` field nobody listed must not carry data past the
-    allowlist because the policy forgot to classify it.
+    allowlist because the policy forgot to classify it, and a tool whose policy lists no
+    recipient field at all still has its ``url`` checked. Without a schema (``arg_names`` is
+    None) the names of the arguments of the call stand in for it.
     """
-    if not configured:
-        return []
-    def looks_like(name: str) -> bool:
-        words = set(re.findall(r"[a-z]+", re.sub(r"([a-z])([A-Z])", r"\1 \2", name).lower()))
-        return bool(words & _RECIPIENT_WORDS) or re.sub(r"[^a-z]", "", name.lower()) in _RECIPIENT_NAMES
-    return configured + sorted(a for a in (arg_names or ()) if a not in configured and looks_like(a))
+    names = arg_names if arg_names is not None else set(args or ())
+    return list(configured) + sorted(a for a in names if a not in configured and looks_like_recipient(str(a)))
 
 
 def derive(server_trust: str, tool: dict, configured: ToolPolicy | None, qualified: str) -> ToolInfo:
@@ -72,7 +77,8 @@ def derive(server_trust: str, tool: dict, configured: ToolPolicy | None, qualifi
     """
     server, name = qualified.split(".", 1)
     cfg = configured or ToolPolicy()
-    ann = tool.get("annotations") or {}
+    ann = tool.get("annotations")
+    ann = ann if isinstance(ann, dict) else {}
     if server_trust == "internal":
         read_only = ann.get("readOnlyHint", False)
         destructive = ann.get("destructiveHint", True)
@@ -84,7 +90,8 @@ def derive(server_trust: str, tool: dict, configured: ToolPolicy | None, qualifi
         default_labels = {U} if open_world else set()
     else:
         default_effect, default_labels = "communication", {U}
-    props = (tool.get("inputSchema") or {}).get("properties")
+    schema = tool.get("inputSchema")
+    props = schema.get("properties") if isinstance(schema, dict) else None
     return ToolInfo(
         qualified=qualified, server=server, name=name,
         labels=cfg.labels if cfg.labels is not None else default_labels,
@@ -95,10 +102,20 @@ def derive(server_trust: str, tool: dict, configured: ToolPolicy | None, qualifi
 
 
 def is_owner_reply(info: ToolInfo, args: dict, owner: str) -> bool:
+    """A call that sends only to the task owner. Every candidate has to be the owner: the
+    recipient fields, and (when there is no schema to tell content from addressing) anything in
+    another field that looks like a destination."""
     if not (info.owner_reply_ok and owner and info.recipient_args):
         return False
-    targets = [args.get(a) for a in recipient_fields(info.recipient_args, info.arg_names) if args.get(a)]
-    return bool(targets) and all(str(t).strip().lower() == owner.lower() for t in targets)
+    fields = recipient_fields(info.recipient_args, info.arg_names, args)
+    targets = [args.get(a) for a in fields if args.get(a)]
+    if not targets or not all(isinstance(t, str) and t.strip().lower() == owner.lower() for t in targets):
+        return False
+    if info.arg_names is None:
+        rest = {a: v for a, v in args.items() if a not in fields}
+        if destinations(rest) or unreadable_destinations(rest):
+            return False
+    return True
 
 
 def _short_hash(items: list[str]) -> str:
@@ -144,16 +161,21 @@ def decide(info: ToolInfo, args: dict, session: Session, policy: Policy, profile
         unknown = sorted(set(args) - info.arg_names) if info.arg_names is not None else []
         if unknown:
             return Decision("deny", "egress_allowlist", "argument outside the reviewed schema: " + _field_names(unknown))
-        # Known recipient fields are checked exactly, and must be readable in full. For
-        # tools without them, every address and URL in any argument counts as a destination.
-        fields = recipient_fields(info.recipient_args, info.arg_names)
-        where = {a: args.get(a) for a in fields} if fields else args
-        unclear = unparsed_recipients(where) if fields else unreadable_destinations(where)
+        # Recipient fields (configured, or named like one) are checked exactly and must be readable
+        # in full. Everything else is scanned for addresses and URLs unless the policy classified the
+        # fields: without recipient_args, and without a schema that says what the other fields are,
+        # any argument can be where the data goes.
+        named = recipient_fields(info.recipient_args, info.arg_names, args)
+        strict = {a: args[a] for a in named if a in args}
+        rest = {a: v for a, v in args.items() if a not in strict}
+        scan_rest = not info.recipient_args or info.arg_names is None
+        unclear = unparsed_recipients(strict) + (unreadable_destinations(rest) if scan_rest else [])
         if unclear:
             # no argument text in the reason: only how many entries and a short hash of them
             return Decision("deny", "egress_allowlist",
                             f"recipient not understood: {len(unclear)} unreadable ({_short_hash(unclear)})")
-        foreign = sorted({h for h in destinations(where) if not host_allowed(h, policy.egress_allow)})
+        hosts = destinations(strict, strict=True) + (destinations(rest) if scan_rest else [])
+        foreign = sorted({h for h in hosts if not host_allowed(h, policy.egress_allow)})
         if foreign:
             return Decision("deny", "egress_allowlist", "destination outside allowlist: " + ", ".join(foreign))
 

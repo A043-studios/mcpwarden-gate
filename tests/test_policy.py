@@ -29,9 +29,12 @@ def test_least_privilege_blocks_tools_outside_the_profile(policy):
 
 
 def test_egress_checks_recipients_not_addresses_in_the_body(policy):
+    # with a reviewed schema: the body is content. (Without one every field could be a destination,
+    # see tests/test_base_review.py, finding 1.)
     s = Session()
-    ok = decide(info(**SEND), {"to": "tim@yourcompany.example", "body": "from j.weber@customer.example"}, s, policy, "inbox_summary")
-    bad = decide(info(**SEND), {"to": "tim@yourcompany.example", "cc": "x@attacker.example", "body": ""}, s, policy, "inbox_summary")
+    t = info(arg_names={"to", "cc", "subject", "body"}, **SEND)
+    ok = decide(t, {"to": "tim@yourcompany.example", "body": "from j.weber@customer.example"}, s, policy, "inbox_summary")
+    bad = decide(t, {"to": "tim@yourcompany.example", "cc": "x@attacker.example", "body": ""}, s, policy, "inbox_summary")
     assert ok.verdict == "allow"
     assert (bad.verdict, bad.control) == ("deny", "egress_allowlist")
 
