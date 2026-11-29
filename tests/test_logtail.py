@@ -306,7 +306,7 @@ def test_new_rows_are_returned_once_and_change_the_model(tmp_path):
     p = tmp_path / "audit.jsonl"
     r1 = rows(SID1, 2, end=False)
     p.write_bytes(ser(r1))
-    t = LogTail(p)
+    t = LogTail(p, clock=lambda: T0 + 5)     # the rows are old: a real clock would call the session stale
     assert get(t.poll(), "new_records") == r1
     assert session_state(t.model(), SID1) == "open"
     more = rows(SID1, 3)[len(r1):]

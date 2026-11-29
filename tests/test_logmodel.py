@@ -851,9 +851,10 @@ def trunc_counters(m):
     while stack:
         path, o = stack.pop()
         if isinstance(o, dict):
+            under_counter = bool(re.search(r"trunc|omit|drop|cut|hidden|more|clipped", path.rsplit(".", 1)[-1], re.I))
             for k, v in o.items():
-                if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 and \
-                        re.search(r"trunc|omit|drop|cut|hidden|more|clipped|limit", str(k), re.I) and k != "limits":
+                if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 and k != "limits" and \
+                        (under_counter or re.search(r"trunc|omit|drop|cut|hidden|more|clipped|limit", str(k), re.I)):
                     out.append((f"{path}.{k}", v))
                 stack.append((f"{path}.{k}", v))
         elif isinstance(o, list):
@@ -1247,8 +1248,9 @@ def test_model_per_session_counts_match_the_report_table(consistency_policy):
     m = model_of(recs, policy=consistency_policy)
     for sid in (SID1, SID2):
         s = session_of(m, sid)
-        cell = re.search(rf'<a[^>]*href="#s-{sid}"[^>]*>.*?</a></td>(?:<td[^>]*>.*?</td>){{3}}<td class="n">(\d+)</td>'
-                         r'<td class="n">(\d+)</td><td class="n">(\d+)</td>', html, re.S)
+        row = next((r for r in html.split("<tr") if f'href="#s-{sid}"' in r and r.count('<td class="n">') >= 3), "")
+        cell = re.search(r'(?:<td[^>]*>.*?</td>){3}<td class="n">(\d+)</td><td class="n">(\d+)</td><td class="n">(\d+)</td>',
+                         row, re.S)
         assert cell, sid
         assert (s["calls"], s["blocked"], s["granted"]) == tuple(int(x) for x in cell.groups())
 
