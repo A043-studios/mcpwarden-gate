@@ -1,0 +1,137 @@
+# Spec: Stufe 4, Datenschicht und lokales Dashboard `mcpwarden-ui` (UI-2)
+
+Ziel: Ein lokales, **nur lesendes** Dashboard, das zeigt, was das Gateway entschieden hat und warum. Es ist ein eigenes Paket; der Kern (`mcpwarden-gate`) bleibt ohne Abhängigkeiten. Stufe 4a liefert die gemeinsame Datenschicht im Kern, Stufe 4b das Paket `mcpwarden-ui`.
+
+Leitlinien (aus `docs/SPEC-report.md`, Abschnitt „Offen für Stufe 4“, und der Roadmap):
+- Das Log ist **feindlicher Input**. Jede Zeichenkette aus dem Log ist Daten, nie Markup, nie Code.
+- Das Dashboard **zeigt nur, was im Log steht**, und sagt nie mehr, als die Kette belegt (kein externer Anker, siehe `docs/audit-v2-limits.md`).
+- Das Dashboard **ändert nichts**: kein Schreiben ins Log, in die Policy, ins Lock, keine Freigaben (die Inbox kommt in Stufe 5).
+- Der Unterschied zu fremden Dashboards ist die Durchsetzung: Label-Streifen, Rule-of-Two-Marke, Begründung je Blockierung, Chain-Status.
+
+---
+
+# Teil A: Datenschicht (Stufe 4a, im Kern)
+
+## A1. Gateway: Feld `labels_before` (additiv, Schema bleibt v2)
+Jedes Ereignis, das heute `labels` trägt (`call_allowed`, `call_blocked`, `call_unknown`, `call_failed`, `approval_*`, `result_*`, `outbound_filtered`), bekommt zusätzlich `labels_before`: sortierte Liste der Session-Labels **vor** diesem Ereignis (also die Labels, mit denen entschieden wurde). Fehlt das Feld (ältere Logs), zeigt das Modell „nicht protokolliert“, nie einen geratenen Wert. Keine weiteren Felder, kein Argument-Klartext.
+
+## A2. Prüfung (`evidence.verify_log`)
+1. **N9, fremde `session_id` in einer Datei (Verzeichnis-Modus):** Der Dateiname ist `<session_id>.jsonl`. Eine Zeile mit anderer `session_id` ist Problem `foreign_session` (Datei und Zeile nennen). Im Legacy-Modus (eine Datei, mehrere Sessions erlaubt) entfällt die Prüfung. `load_log` liefert dafür je Datensatz die Herkunft (Dateiname, Zeilennummer), ohne das Format der Records zu ändern (z. B. paralleler Rückgabewert oder `load_log_ex`; `load_log` bleibt unverändert nutzbar).
+2. **N10, Reihenfolge nach Schwere:** `problems` bleibt in Entstehungsreihenfolge (Kompatibilität); neu `verify_log(...)["ordered"]`: Liste von `{code, severity, ...}` sortiert nach Schwere (`problem` vor `warning`, innerhalb nach Code und Position). Banner und Dashboard nutzen `ordered`.
+
+## A3. Modul `mcpwarden_gate.logmodel` (neu, ohne Abhängigkeiten)
+`build_model(records, *, verify=None, policy=None, unparsable=0, origin=None) -> dict`
+- Rechnet `verify` selbst (`evidence.verify_log`), wenn `None`; **übergebenes `verify` muss zu `records` passen** (Prüfung per `records`-Zähler und `sessions`-Zähler; Abweichung → `ValueError`). Ein Prüfergebnis, das nicht zu den Records gehört, erzeugt nie ein Modell.
+- `load_model(path, *, policy=None) -> dict`: lädt (`load_log`), prüft und baut in einem Schritt (Records und Prüfergebnis stammen aus derselben Quelle). `report_cmd` nutzt `load_model`-konsistent denselben Pfad (kein getrenntes Laden und Prüfen mehr; Ausgabe des Berichts bleibt bitgleich).
+- Ausgabe: reines JSON-Objekt (dict/list/str/int/float/bool/None), **deterministisch** (gleiche Eingabe → gleiche Bytes bei `json.dumps(sort_keys=True)`), **versioniert**: `model_version: 1`.
+
+### Struktur (`model_version` 1)
+```
+{
+ "model_version": 1,
+ "origin": {"kind": "file|directory|memory", "sha256": "<hex>|''"},   // Eingabebytes, wenn bekannt
+ "chain": {"ok": bool,
+           "ordered": [{"code","severity":"problem|warning","text","detail"}],   // nach Schwere
+           "unparsable": N, "has_v1": bool, "policy_hashes": [..]},
+ "summary": {"sessions": N, "sessions_unvouched": N, "calls": N,
+             "allowed": N, "blocked": N, "asked": N, "stamped": N, "granted": N,
+             "first_ts": float|null, "last_ts": float|null},
+ "sessions": [ {
+    "sid": "<16 hex>", "anchor": "s-<sid>", "file": "<name>|null",
+    "state": "ended|open|stale",
+    "start_ts", "end_ts", "profile", "policy_sha256", "lock_sha256", "gateway_version",
+    "events": N, "calls": N, "blocked": N, "asked": N, "stamped": N, "granted": N,
+    "labels_end": ["D","U"]|null, "rule_of_two_seq": int|null,
+    "strip": {"known": bool, "segments": [{"from_seq","to_seq","state":"none|U|D|UD|other","labels":[..]}], "truncated": N}
+ } ],
+ "events": {"<sid>": [ { "seq","anchor":"s-<sid>-<seq>","ts","rel_ms","kind","group","label",
+                        "tool","outcome","control","reason","labels","labels_before","mode"} ]},
+ "blocks": [{"control","count","tools":[..],"reasons":[{"text","count"}]}],
+ "egress": [{"host","count","first":{"sid","seq"},"allowed":true|false|null}],
+ "approvals": [{"control","asked","granted","stamped","rate_percent","fatigue":bool,"unreviewed":bool}],
+ "quarantine": [{"sid","seq","kind","server","tool","reason"}],
+ "limits": {"events_per_session": 2000, "table_rows": 500, "strip_segments": 200}
+}
+```
+- **Alle Zeichenketten sind bereits sichtbar gemacht** (wie `report._visible`: Steuer-, Format-, Bidi- und unsichtbare Zeichen als `\uXXXX`, Werte über 200 Zeichen gekürzt mit „…“), damit **jeder Client** sie ungefährlich anzeigen kann, auch einer, der Fehler beim Einfügen macht. Das Modell enthält nie Argumentwerte (sie stehen nicht im Log).
+- **Zustand einer Session:** `ended` mit `session_end`; sonst `open` (Log wird noch beschrieben oder die Session endete ohne `session_end`); `stale` nur, wenn der Aufrufer `now` und `stale_after` mitgibt (`build_model(..., now=ts, stale_after=300)`) und die letzte Zeile älter ist. **Das Modell behauptet nie „abgestürzt“** (`unterminated` und Absturz sind im Log nicht unterscheidbar; dieselbe Warnung wie im Bericht).
+- **Ereigniskatalog:** Tabelle `EVENT_CATALOG` in `logmodel` mit je bekanntem `kind`: `group` (`session|call|decision|approval|result|egress|quarantine|server|limit|other`), `label` (kurzer Satz), und für Anzeige: `severity` (`info|notice|block`). Abgedeckt sind alle Ereignisse des Gateways: `session_start`, `session_end`, `call_allowed`, `call_blocked`, `call_unknown`, `call_failed`, `approval_requested`, `approval_granted`, `approval_stamped`, `approval_denied` (falls vorhanden), `result_cleaned`, `result_filtered`, `result_not_delivered`, `outbound_filtered`, `server_failed`, `server_quarantined`, `tool_quarantined`, `circuit_breaker`, `input_limits`, `input_required`, `owner_reply`. Unbekannte Ereignisse (feindliches oder neueres Log) bekommen `group: "other"`, `label` = sichtbar gemachter Rohname, nie einen Fehler. Zähler und Abschnitte für die bisher nur als Rohname gezeigten Ereignisse (`outbound_filtered`, `result_cleaned`/`result_filtered`, `approval_*.mode`, `owner_reply`, `server_failed`) stehen im Modell (`summary.by_kind` und je Session `kinds`) und in der Ansicht.
+- **Anker:** `s-<sid>` je Session, `s-<sid>-<seq>` je Zeile; nur aus validierten Session-IDs (16 Hex) und ganzzahligem `seq`.
+- **Grenzen** wie im Bericht (2.000 Ereignisse je Session, 500 Tabellenzeilen, 200 Streifenabschnitte); jede Kürzung als Zähler im Modell, nie still.
+- Pseudo-Sessions ohne Beleg (v1-Zeilen nach v2, v2 ohne gültige `session_id`) zählen nur in `summary.sessions_unvouched` und im Prüfergebnis.
+- Der Bericht (`report.render`) darf auf das Modell umgestellt werden, **muss aber bitgleich** bleiben (`docs/examples/report-demo.html`-Test und alle Report-Tests grün); ist das nicht ohne Risiko möglich, bleibt `report.py` unverändert, und ein Konsistenztest stellt sicher, dass die Zahlen von Modell und Bericht für dieselben Eingaben übereinstimmen (Sessions, Aufrufe, Blockierungen, Freigaben, Ziele).
+
+## A4. Live-Lesen: `mcpwarden_gate.logtail` (neu)
+`LogTail(path, *, stale_after=300.0)` liest ein Legacy-Log (Datei) oder ein Verzeichnis-Log inkrementell.
+- `poll() -> TailUpdate` mit `new_records` (nur neue, vollständige Zeilen), `model_changed: bool`, `rewritten: bool`. Ein Aufruf liest höchstens **die neuen Bytes** (Offset je Datei), nicht die ganze Datei neu.
+- **Halb geschriebene letzte Zeile:** Nur Zeilen, die mit `\n` enden, werden verarbeitet. Ein unvollständiges Ende wird **gehalten** (nicht als `unparsable_line` gezählt) und beim nächsten `poll()` vervollständigt. Ein dauerhaft unvollständiges Ende über 1 MB oder älter als `stale_after` Sekunden wird als `unparsable_line` gemeldet.
+- **Inkrementelle Verifikation:** Je Session hält `LogTail` `next_seq`, `prev_hash` und den Zustand (`started`, `ended`); neue Zeilen werden gegen diesen Zustand geprüft (gleiche Regeln und Codes wie `verify_log`: `seq_gap`, `hash_mismatch`, `chain_break`, `after_session_end`, `foreign_session`, …). Für jedes Log gilt: **das Ergebnis des inkrementellen Lesens in beliebigen Schritten ist gleich dem Ergebnis von `verify_log` über die ganze Datei** (Pflichttest, mit Zufallsschnitten der Datei und gestückelten Schreibvorgängen).
+- **Umschreiben/Abschneiden/Rotation:** Schrumpft eine Datei, ändert sich ihr Inode oder passen die bisher gelesenen Bytes nicht mehr (Prüfung der letzten gelesenen Zeile per Hash), setzt `LogTail` alles zurück, liest vollständig neu und meldet `rewritten=True` plus Problem `log_rewritten` im Modell (sichtbar als Warnung: „die Datei wurde seit dem letzten Lesen verändert“). Das Log verhält sich dabei **append-only erwartet**; eine Veränderung ist ein Befund, kein Normalfall.
+- **Verzeichnis-Modus:** Neue Dateien erscheinen beim nächsten `poll()`; `index.jsonl` wird mitgelesen (nur Anzeige der Reihenfolge, keine Beglaubigung); Dateien, die verschwinden, sind Problem `file_removed`.
+- Nur Lesen: `LogTail` öffnet Dateien nie zum Schreiben, folgt keinen Symlinks als Logdatei (`O_NOFOLLOW`), liest nur reguläre Dateien (kein FIFO, Device), und begrenzt: höchstens 8 MB je `poll()`, höchstens 1.000 Dateien, Zeile höchstens 1 MB (längere → `unparsable_line`).
+- `model() -> dict` liefert den aktuellen Modellstand (wie `build_model`) ohne die Datei neu zu lesen.
+
+## A5. Abnahme Teil A
+1. Alle bisherigen Tests laufen (1556 + 1 xfail + 24 xpass).
+2. `labels_before` in jedem labelled Ereignis, additiv; v2-Logs ohne das Feld bleiben les- und prüfbar (Modell: `labels_before: null`).
+3. `foreign_session` (Verzeichnis-Modus), `ordered` nach Schwere.
+4. `build_model`: Struktur, Determinismus, `model_version`, passende/unpassende `verify` (`ValueError`), alle Katalogereignisse, unbekannte Ereignisse, Anker, Grenzen, Zeichen sichtbar gemacht (feindliches Log mit Steuer-/Bidi-/Markup-Zeichen: keine rohen gefährlichen Zeichen in irgendeiner Zeichenkette des Modells).
+5. Konsistenz Modell ↔ Bericht (Zahlen); Bericht bitgleich zum Beispiel.
+6. `LogTail`: gestückelte Schreibvorgänge (Zufallsschnitte) ≙ `verify_log`; halbe Zeile wird gehalten, nicht gezählt; Abschneiden/Rotation/Umschreiben → `log_rewritten`; Verzeichnis-Modus; Limits; kein Schreiben (Test mit gepatchtem `open`); FIFO/Symlink.
+7. Adversarial-Review ohne offene „important“-Befunde.
+
+---
+
+# Teil B: Paket `mcpwarden-ui` (Stufe 4b)
+
+## B1. Paket
+Eigene Distribution im selben Repo unter `ui/` (`ui/pyproject.toml`, Name `mcpwarden-ui`, Import `mcpwarden_ui`, **einzige Abhängigkeit `mcpwarden-gate`**, keine Drittpakete, kein Build-Schritt fürs Frontend, keine CDN-Zugriffe zur Laufzeit). Befehl `mcpwarden-ui`; `python -m mcpwarden_ui` gleichwertig. Im Repo-Test lässt sich das Paket über `pythonpath` laden (`tests/` des UI-Pakets unter `ui/tests/`, gemeinsame `pytest`-Konfiguration erweitert).
+
+`mcpwarden-ui [--policy gateway.toml] [--log PFAD] [--port 8421] [--no-open] [--stale-after 300]`
+- `--log` wie bei `report` (Datei oder Verzeichnis; Standard `audit_log` der Policy); `--policy` optional (Allowlist-Vergleich und Policy-Ansicht; ohne: „unbekannt“).
+- Beim Start: Token erzeugen (`secrets.token_urlsafe(32)`), URL `http://127.0.0.1:<port>/#t=<token>` auf stdout ausgeben (Fragment, damit der Token nie im Server-Log, Referer oder Proxy landet), Browser nur mit Zustimmung öffnen (Standard: ja, `--no-open` verhindert; geöffnet wird die URL mit Fragment über `webbrowser.open`). Port belegt → Exit 2 (kein stilles Ausweichen). Fehlendes Log → Exit 2 mit Klartext; ein Log, das noch nicht existiert, ist ein Fehler.
+- **Bindet ausschließlich an `127.0.0.1`** (nie `0.0.0.0`, kein `--host`, kein IPv6-Wildcard); ein Argument dafür gibt es nicht.
+
+## B2. Server (Standardbibliothek: `http.server.ThreadingHTTPServer`)
+- **Nur `GET` und `HEAD`**; alles andere → 405 (`Allow: GET, HEAD`). Kein Request-Body wird je gelesen. Keine Schreibpfade irgendwo im Server (Test: `open` im Schreibmodus ist gepatcht und wird nie aufgerufen; Ausnahme: nichts).
+- **Anti-DNS-Rebinding und CSRF:** jede Anfrage prüft `Host`: genau `127.0.0.1:<port>` oder `localhost:<port>`, sonst 421. Ist `Origin` gesetzt, muss er `http://127.0.0.1:<port>` oder `http://localhost:<port>` sein, sonst 403. `Sec-Fetch-Site`, wenn vorhanden, darf nicht `cross-site` sein. **Nie CORS-Header** (kein `Access-Control-*`), auch nicht auf dem Stream.
+- **Token:** Alle `/api/`-Pfade brauchen `Authorization: Bearer <token>` (konstantzeitiger Vergleich, `hmac.compare_digest`); sonst 401 ohne Details. Statische Dateien (HTML, JS, CSS) brauchen keinen Token (sie enthalten keine Daten). Der Token steht nie in Pfad, Query oder Log des Servers; Zugriffsprotokoll des Servers ist aus (kein `log_message` mit Pfaden und Köpfen auf stderr, höchstens Zähler).
+- **Header jeder Antwort:** `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cross-Origin-Resource-Policy: same-origin`, `X-Frame-Options: DENY`; HTML zusätzlich `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'` (**kein** `unsafe-inline`, **kein** `unsafe-eval`; alle Skripte und Stile in eigenen Dateien).
+- **Statische Dateien:** nur aus `mcpwarden_ui/static/`, per fester Liste (`index.html`, `app.js`, `style.css`, `favicon.svg`); kein Verzeichnislisting, keine Traversierung (`..`, `%2e`, Backslash, doppelte Slashes → 404), `Content-Type` fest nach Endung.
+- **Grenzen:** Header zusammen ≤ 16 KB, Pfad ≤ 2 KB, höchstens 8 gleichzeitige Streams, höchstens 64 gleichzeitige Verbindungen, Lese-Timeout 10 s je Anfrage; Antworten ≤ 5 MB.
+
+## B3. API (alle JSON, `GET`, Präfix `/api/v1`)
+- `/api/v1/health`: `{"ok": true, "model_version": 1, "version": "<mcpwarden-ui>"}`.
+- `/api/v1/model`: Übersicht ohne `events` (Zusammenfassung, Sessions, Blockierungen, Ziele, Freigaben, Quarantäne, Prüfergebnis).
+- `/api/v1/sessions/<sid>?after=<seq>&limit=<n>`: Ereignisse der Session (`sid` validiert: 16 Hex, sonst 404), `limit` Standard 200, höchstens 500; Antwort enthält `next_after` und `truncated`.
+- `/api/v1/policy`: Zusammenfassung der Policy: Server (Name, `trust`, Programmname, **maskierter** Start: Geheimnisse in Argumenten durch dieselbe Maskierung wie `scan` ersetzt, `env`-Werte nie, nur Namen), Profile mit erlaubten Tools, `egress_allow`, Kontrollen, `owner`; Tool-Policies (`effect`, `labels`, `recipient_args`). Ohne `--policy`: `{"known": false}`. Nie Lock- oder Dateipfade außerhalb des Policy-Verzeichnisses.
+- `/api/v1/stream`: `text/event-stream`. Ereignisse: `update` (kompakter Hinweis `{ "changed": true, "last_seq": {...}, "chain_ok": bool }`, der Client holt Details per `/model` und `/sessions/<sid>?after=`), `rewritten`, `heartbeat` alle 15 s. **Nie Rohdaten im Stream**, nur Hinweise; Daten kommen nur über die geprüften Endpunkte.
+- Fehler: JSON `{"error": "<kurz>"}` mit passendem Statuscode, nie ein Traceback, nie Pfade, nie Teile des Logs.
+- Intern wird **einmal** pro Intervall (1 s) per `LogTail.poll()` gelesen und das Modell gecacht; alle Clients lesen aus dem Cache (ein feindlich großes Log wird nicht je Client neu verarbeitet). Antworten sind begrenzt wie im Modell.
+
+## B4. Frontend (`mcpwarden_ui/static/`)
+- **Kein Framework, keine Bibliothek**: reines ES-Modul-JavaScript (`app.js`, ggf. weitere Module) mit einem kleinen Helfer `h(tag, attrs, children)`, der **ausschließlich** `createElement`, `textContent` und `setAttribute` mit Allowlist nutzt. **Kein `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`, `eval`, `new Function`, kein `setTimeout`/`setInterval` mit String, keine `javascript:`-URLs, kein dynamisches `href`/`src` aus Log-Daten** (Test: statische Suche im Quelltext, plus ein Browser-Test mit feindlichem Log, in dem keine Elemente aus Log-Strings entstehen). Entscheidung: Das Spike „Preact+HTM gegen server-gerendertes HTML“ entfällt; ein Framework bringt keinen Nutzen, der die Prüfbarkeit aufwiegt. Wird die Oberfläche später zu groß, wird neu entschieden.
+- Token aus `location.hash` (`#t=...`) lesen, **sofort** per `history.replaceState` aus der Adresszeile entfernen, im Speicher halten (kein `localStorage`). API-Aufrufe per `fetch` mit `Authorization`; der Stream per `fetch` + `ReadableStream` (EventSource kann keinen Header setzen).
+- **Ansichten:** (1) Kopf mit Chain-Banner (Texte wie im Bericht: „ok“ beweist nichts ohne externen Anker; Schwere vorn; `log_rewritten` auffällig), (2) **Live-Feed** (neueste Ereignisse über alle Sessions, Filter nach Art, Ergebnis, Tool, Kontrolle, Pause-Knopf, Anzeige „laufend/inaktiv“ je Session, keine Behauptung „abgestürzt“), (3) **Sessions** (Tabelle wie im Bericht, Sortierung per Klick), (4) **Session-Detail** (Label-Streifen als SVG via `createElementNS`, Rule-of-Two-Marke, Zeitleiste mit Spalte „Warum“ aus `control`/`reason`, `labels_before`/`labels`, Anker `#s-<sid>-<seq>`), (5) **Blockierungen**, **Ziele (Egress)**, **Freigaben** (inkl. Approval-Fatigue-Hinweis und „ohne Prüfung durchgelassen“), **Quarantäne**, (6) **Policy** (aus `/api/v1/policy`, maskiert). Auf jeder Seite der Hinweis, was nicht belegt ist (Link auf die Grenzen).
+- **Barrierefrei:** semantisches HTML, Tastaturbedienung (Tabs, Pfeile, Fokus sichtbar), Farbe nie einziger Träger (Muster/Text im Label-Streifen), `prefers-color-scheme` hell/dunkel, `prefers-reduced-motion`, ausreichender Kontrast, druckbar.
+- **Robustheit:** Verbindung weg → sichtbarer Zustand „getrennt“ mit Wiederverbinden (Backoff, höchstens 30 s); keine Endlosschleife bei kaputten Antworten; Kürzungen („N weitere nicht gezeigt“) immer sichtbar; riesige Modelle werden seitenweise geladen.
+
+## B5. Eigenschaften und Grenzen (in `docs/ui-limits.md` festhalten)
+- Nur lokal, ein Nutzer; kein Auth über Konten; der Token schützt nur vor anderen Webseiten und fremden lokalen Nutzern, nicht vor Schadcode des Nutzers selbst oder einem Prozess mit Leserecht auf die Arbeitsspeicher-/Terminalausgabe.
+- Zeigt nur Protokolliertes; Kette „ok“ ohne externen Anker beweist nicht, dass nichts fehlt (D2).
+- Kein Schreiben, keine Freigaben, keine Policy-Änderung (Stufe 5).
+- Live-Daten sind so aktuell wie das Log (1 s Intervall); eine laufende Session erscheint als „offen“, ein Absturz ist nicht von einer langsamen Session unterscheidbar.
+- Kein Mehrbenutzerbetrieb, kein Netzzugriff, keine HTTPS-Terminierung (loopback only).
+
+## B6. Abnahme Teil B
+1. Alle bisherigen Tests laufen, Teil A grün.
+2. API-Verträge (Statuscodes, Struktur, Grenzen, Fehlerformat); Pagination; Token (fehlt/falsch/richtig, konstantzeitig); Host-/Origin-/Sec-Fetch-Prüfung (DNS-Rebinding-Fälle: fremder Host, `localhost.evil`, Port-Variationen, Origin `null`); nur GET/HEAD; keine CORS-Header; Header-Satz vollständig; CSP ohne `unsafe-*`; statische Dateien nur aus der Liste, Traversierung 404; Stream (Heartbeat, `update`, `rewritten`, Client-Grenze, sauberes Ende beim Beenden, kein Rohdatenleck); Bindung nur an 127.0.0.1; Port belegt → Exit 2.
+3. **Feindliches Log:** Steuer-/Bidi-/Markup-Zeichen, überlange Werte, unbekannte Ereignisse, 100.000 Zeilen, halb geschriebene Zeile, Umschreiben während des Laufs: kein Traceback, keine rohen gefährlichen Zeichen in API-Antworten, Antwortzeiten begrenzt, ein Log wird je Intervall nur einmal verarbeitet.
+4. **Statische Frontend-Prüfung** (Quelltext-Suche, siehe B4) und, wo verfügbar, ein Browser-Test (eingebauter Browser oder headless): Seite lädt unter der CSP ohne Verstoß (Konsole leer), feindliches Log erzeugt nur Textknoten, Label-Streifen und Zeitleiste zeigen die richtigen Stellen, Tastaturbedienung, Hell/Dunkel.
+5. Nur lesen: kein Schreibzugriff auf Log, Policy, Lock (Test mit gepatchtem `open`/`os`-Funktionen und Dateirechten 0400).
+6. Adversarial-Review ohne offene „important“-Befunde.
+
+---
+
+# Reihenfolge und Zuständigkeit
+Stufe 4a (Teil A) zuerst: Builder (Kern) + Spec-Tester parallel, Merge, Review, Fixer. Danach Stufe 4b (Teil B) mit demselben Ablauf; der Browser-Test läuft am Ende durch den Hauptagenten im eingebauten Browser.
