@@ -35,12 +35,38 @@ const BAD: [string, string][] = [
   ["title built from several parts", "export const A = ({ a }: { a: string }) => <span title={`x ${a}`}>x</span>;"],
   ["title concatenated", "export const A = ({ a }: { a: string }) => <span title={'x' + a}>x</span>;"],
   ["DOMParser", "export const t = (s: string) => new DOMParser().parseFromString(s, 'text/html');"],
+  // review V6: ways around the plain patterns
+  ["computed innerHTML", "export function f(el: HTMLElement, t: string) { el['inner' + 'HTML'] = t; }"],
+  ["Reflect.set innerHTML", "export function f(el: HTMLElement, t: string) { Reflect.set(el, 'innerHTML', t); }"],
+  ["a.href = x", "export function f(a: HTMLAnchorElement, t: string) { a.href = t; }"],
+  ["setAttribute href", "export function f(a: HTMLElement, t: string) { a.setAttribute('href', t); }"],
+  ["setAttribute onclick", "export function f(a: HTMLElement, t: string) { a.setAttribute('onclick', t); }"],
+  ["location.href = x", "export function f(t: string) { window.location.href = t; }"],
+  ["location.assign", "export function f(t: string) { location.assign(t); }"],
+  ["window.location.replace", "export function f(t: string) { window.location.replace(t); }"],
+  ["createElement script", "export function f(t: string) { const s = document.createElement('script'); s.src = t; document.body.append(s); }"],
+  ["globalThis Function", "export function f(t: string) { return globalThis['Func' + 'tion'](t)(); }"],
+  ["target blank without rel", "export const A = () => <a href='#/live' target='_blank'>x</a>;"],
+  ["target blank with rel noopener only", "export const A = () => <a href='#/live' target='_blank' rel='noopener'>x</a>;"],
+  ["img src of another origin", "export const A = () => <img src='https://evil.example/x.png' alt='' />;"],
+  ["href literal of another origin", "export const A = () => <a href='https://evil.example/'>x</a>;"],
+  ["protocol-relative href", "export const A = () => <a href='//evil.example/'>x</a>;"],
+  ["style with data", "export const A = ({ t }: { t: string }) => <div style={{ background: t }} />;"],
+  ["window['op'+'en']", "export function f(t: string) { window['op' + 'en'](t); }"],
+  ["window['open']", "export function f(t: string) { window['open'](t); }"],
+  ["import(variable)", "export async function f(t: string) { return await import(/* @vite-ignore */ t); }"],
+  ["postMessage", "export function f() { window.postMessage('x', '*'); }"],
+  ["message listener", "export function f() { window.addEventListener('message', () => undefined); }"],
 ];
 const GOOD: [string, string][] = [
   ["checked helper", "import { sessionHref } from '@/lib/safe-href'; export const A = ({ s }: { s: string }) => <a href={sessionHref(s)}>x</a>;"],
   ["literal href", "export const A = () => <a href='#/live'>x</a>;"],
   ["title with a string of the API as it is", "export const A = ({ a }: { a: string }) => <span title={a}>x</span>;"],
   ["text node", "export const A = ({ t }: { t: string }) => <span>{t}</span>;"],
+  ["external link with both rel values", "export const A = () => <a href={A043_URL} target='_blank' rel='noopener noreferrer'>x</a>;"],
+  ["custom property in style", "export const A = ({ c }: { c: string }) => <i style={{ '--swatch': c } as React.CSSProperties} />;"],
+  ["fixed import()", "export async function f() { return await import('./mock'); }"],
+  ["reading the hash", "export const h = () => window.location.hash;"],
 ];
 
 describe("ESLint rules of D5", () => {
@@ -83,7 +109,7 @@ describe("the inbox page sends only from a click", () => {
 });
 
 describe("own source, text scan", () => {
-  const files = walk(join(ROOT, "src")).filter((f) => /\.(ts|tsx)$/.test(f) && !f.endsWith(".test.ts"));
+  const files = walk(join(ROOT, "src")).filter((f) => /\.(ts|tsx)$/.test(f) && !/\.test\.tsx?$/.test(f));
   const FORBIDDEN = [/dangerouslySetInnerHTML/, /\binnerHTML\b/, /\bouterHTML\b/, /insertAdjacentHTML/, /document\.write/, /\beval\s*\(/, /new Function/, /document\.cookie/, /sessionStorage/, /indexedDB/];
   it.each(files.map((f) => [f.slice(ROOT.length)]))("%s has no forbidden construct", (rel) => {
     const text = readFileSync(join(ROOT, rel as string), "utf8").replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, "");
