@@ -39,6 +39,7 @@ MAX_KINDS = 100            # distinct event names counted per session / in total
 MAX_FINDING = 300          # characters of a finding's text
 MAX_SEQ = 10 ** 9          # a seq above this (or below 0) is not a position
 
+_FLOW_CONTROLS = ("rule_of_two", "integrity")   # the controls of the flow protection
 _SEVERITIES = ("info", "notice", "block")
 
 # Every event the gateway writes (and a few it may), with what a view needs: the ``group`` it belongs
@@ -392,6 +393,9 @@ def build_model(records, *, verify: dict | None = None, policy=None, unparsable:
         labelled: list[tuple[int, int, list[str]]] = []       # (row index, x, labels): rows that carry labels
         r2: int | None = None
         r2_x: int | None = None
+        ft: int | None = None                                 # first row of the flow protection (rule_of_two or integrity)
+        ft_x: int | None = None
+        ft_control: str | None = None
         window = max(0, len(rows) - MAX_EVENTS)               # the timeline keeps the LAST MAX_EVENTS rows
         seen_seq: dict[int, int] = {}
 
@@ -458,6 +462,10 @@ def build_model(records, *, verify: dict | None = None, policy=None, unparsable:
             if not pseudo and r2 is None and r.get("control") == "rule_of_two":
                 r2 = k
                 r2_x = x_of(k)
+            if not pseudo and ft is None and r.get("control") in _FLOW_CONTROLS:
+                ft = k
+                ft_x = x_of(k)
+                ft_control = r["control"]
             if not shown:
                 continue
             labs = r.get("labels")
@@ -512,7 +520,7 @@ def build_model(records, *, verify: dict | None = None, policy=None, unparsable:
         hidden = 0
         if labelled:
             pts = [(x, labs) for _k, x, labs in labelled]
-            hi = max([p[0] for p in pts] + ([r2_x] if r2_x is not None else []) + [x_of(len(rows) - 1)])
+            hi = max([p[0] for p in pts] + ([r2_x] if r2_x is not None else []) + ([ft_x] if ft_x is not None else []) + [x_of(len(rows) - 1)])
             for j, (x, labs) in enumerate(pts):
                 nxt = pts[j + 1][0] if j + 1 < len(pts) else hi + 1
                 if runs and runs[-1][2] == labs:
@@ -538,6 +546,8 @@ def build_model(records, *, verify: dict | None = None, policy=None, unparsable:
             "stamped": counts["stamped"], "granted": counts["granted"],
             "labels_end": None if pseudo else labels_end,
             "rule_of_two_seq": r2_x, "rule_of_two_in_view": r2 is not None and r2 >= window,
+            "flow_trigger_seq": ft_x, "flow_trigger_control": ft_control,
+            "flow_trigger_in_view": ft is not None and ft >= window,
             "kinds": kinds_here,
             "strip": {"known": bool(labelled), "segments": segments, "truncated": hidden}})
 

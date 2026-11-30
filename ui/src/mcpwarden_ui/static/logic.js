@@ -102,7 +102,7 @@ function checkSession(s) {
   if (!isObj(s)) return "no object";
   if (!isStr(s.sid) || !isStr(s.state)) return "sid/state";
   for (const k of ["events", "calls", "blocked", "asked", "stamped", "granted"]) if (!isNum(s[k])) return k;
-  if (!isNumOrNull(s.start_ts) || !isNumOrNull(s.end_ts) || !isNumOrNull(s.rule_of_two_seq)) return "times";
+  if (!isNumOrNull(s.start_ts) || !isNumOrNull(s.end_ts) || !isNumOrNull(s.rule_of_two_seq) || !isNumOrNull(s.flow_trigger_seq)) return "times";
   if (s.profile !== undefined && !isStr(s.profile)) return "profile";
   if (s.labels_end !== null && s.labels_end !== undefined && !Array.isArray(s.labels_end)) return "labels_end";
   if (s.strip !== undefined) {

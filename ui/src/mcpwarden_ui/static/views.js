@@ -252,8 +252,11 @@ export function viewFeed(st, act) {
 const SORTS = [
   ["sid", "Session"], ["state", "Zustand"], ["start_ts", "Start"], ["end_ts", "Ende"], ["profile", "Profil"],
   ["events", "Ereignisse"], ["calls", "Aufrufe"], ["blocked", "Blockiert"], ["asked", "Gefragt"],
-  ["stamped", "Gestempelt"], ["granted", "Freigegeben"], ["rule_of_two_seq", "Rule of Two"],
+  ["stamped", "Gestempelt"], ["granted", "Freigegeben"], ["flow_trigger_seq", "Flow-Schutz"],
 ];
+
+// the control names of the flow protection as the log writes them; anything else is shown as "unbekannt"
+function flowName(c) { return c === "integrity" || c === "rule_of_two" ? c : "unbekannt"; }
 
 function cmp(a, b) {
   const na = a === null || a === undefined;
@@ -299,9 +302,9 @@ export function viewSessions(st) {
         h("td", null, fmtTime(s.start_ts)), h("td", null, s.end_ts === null ? "–" : fmtTime(s.end_ts)),
         h("td", null, s.profile || "–"), h("td", null, num(s.events)), h("td", null, num(s.calls)),
         h("td", null, num(s.blocked)), h("td", null, num(s.asked)), h("td", null, num(s.stamped)), h("td", null, num(s.granted)),
-        h("td", null, s.rule_of_two_seq === null || s.rule_of_two_seq === undefined
+        h("td", null, s.flow_trigger_seq === null || s.flow_trigger_seq === undefined
           ? h("span", { class: "muted" }, "–")
-          : h("a", { href: anchorHref(`s-${s.sid}-${s.rule_of_two_seq}`) || null, class: "r2badge", "data-key": `r2:${s.sid}` }, `Rule of Two ab seq ${s.rule_of_two_seq}`)),
+          : h("a", { href: anchorHref(`s-${s.sid}-${s.flow_trigger_seq}`) || null, class: "r2badge", "data-key": `r2:${s.sid}` }, `Flow-Schutz (${flowName(s.flow_trigger_control)}) ab seq ${s.flow_trigger_seq}`)),
       ]));
       clear(holder).appendChild(h("div", { class: "tablewrap", tabindex: 0, role: "region", "aria-label": "Sessions", "data-key": "wrap:Sessions" },
         h("table", null, [h("caption", null, `${list.length} Sessions`), h("thead", null, head), h("tbody", null, rows)])));
@@ -363,10 +366,10 @@ export function viewSession(st, sid, focusAnchor) {
         kv("lock_sha256", sess.lock_sha256 ? h("code", { class: "hash" }, sess.lock_sha256) : "–"),
         kv("Ereignisse", `${num(sess.events)} (Aufrufe ${num(sess.calls)}, blockiert ${num(sess.blocked)}, gefragt ${num(sess.asked)}, gestempelt ${num(sess.stamped)}, freigegeben ${num(sess.granted)})`),
         kv("Labels am Ende", labelChips(sess.labels_end)),
-        kv("Rule of Two", sess.rule_of_two_seq === null || sess.rule_of_two_seq === undefined ? "nicht ausgelöst"
-          : (sess.rule_of_two_in_view ? h("a", { href: anchorHref(`s-${sid}-${sess.rule_of_two_seq}`) || null, "data-key": "r2" }, `ab seq ${sess.rule_of_two_seq}`) : `ab seq ${sess.rule_of_two_seq} (älter als die gezeigte Zeitleiste)`)),
+        kv("Flow-Schutz", sess.flow_trigger_seq === null || sess.flow_trigger_seq === undefined ? "nicht ausgelöst"
+          : (sess.flow_trigger_in_view ? h("a", { href: anchorHref(`s-${sid}-${sess.flow_trigger_seq}`) || null, "data-key": "r2" }, `ausgelöst bei seq ${sess.flow_trigger_seq} (Kontrolle ${flowName(sess.flow_trigger_control)})`) : `ausgelöst bei seq ${sess.flow_trigger_seq} (Kontrolle ${flowName(sess.flow_trigger_control)}; älter als die gezeigte Zeitleiste)`)),
       ]));
-      const stripSig = stableSig([sess.strip, sess.rule_of_two_seq]);
+      const stripSig = stableSig([sess.strip, sess.flow_trigger_seq, sess.flow_trigger_control]);
       if (stripSig !== lastStrip) { lastStrip = stripSig; clear(stripBox).appendChild(labelStrip(sess)); }
 
       clear(tl);

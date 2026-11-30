@@ -1,6 +1,6 @@
 // The label strip of a session as SVG (createElementNS only): one segment per stretch of equal
 // session labels along the seq axis, a pattern and a letter in each (colour is never the only
-// carrier), the Rule-of-Two mark, and the same data again as a table for screen readers.
+// carrier), the mark of the first flow-protection trigger, and the same data again as a table for screen readers.
 
 import { h, s, tableOf, num, own } from "./dom.js";
 
@@ -42,7 +42,8 @@ export function labelStrip(sess) {
     wrap.appendChild(h("p", { class: "muted" }, "Der Verlauf der Labels ist für diese Session nicht protokolliert (ältere Logs tragen kein labels-Feld, oder die Session hat keine labelled Ereignisse)."));
     return wrap;
   }
-  const r2 = Number.isFinite(sess.rule_of_two_seq) ? sess.rule_of_two_seq : null;
+  const r2 = Number.isFinite(sess.flow_trigger_seq) ? sess.flow_trigger_seq : null;
+  const r2c = sess.flow_trigger_control === "integrity" || sess.flow_trigger_control === "rule_of_two" ? sess.flow_trigger_control : "unbekannt";
   let lo = Math.min(...segs.map((g) => g.from_seq));
   let hi = Math.max(...segs.map((g) => g.to_seq));
   if (r2 !== null) { lo = Math.min(lo, r2); hi = Math.max(hi, r2); }
@@ -52,7 +53,7 @@ export function labelStrip(sess) {
   const svg = s("svg", {
     viewBox: `0 0 ${W} 86`, role: "img", preserveAspectRatio: "xMidYMid meet", class: "stripsvg",
     "aria-label": `Label-Streifen der Session, ${segs.length} Abschnitte von seq ${lo} bis ${hi}` +
-      (r2 !== null ? `, Rule of Two bei seq ${r2}` : ""),
+      (r2 !== null ? `, Flow-Schutz ausgelöst bei seq ${r2} (Kontrolle ${r2c})` : ""),
   });
   svg.appendChild(defs());
   segs.forEach((g) => {
@@ -72,10 +73,10 @@ export function labelStrip(sess) {
   if (r2 !== null) {
     const mx = Math.min(W - 1, x(r2) + 1);
     svg.appendChild(s("g", { class: "r2mark" }, [
-      s("title", null, `Rule of Two: ab seq ${r2} trug die Session U und D zugleich und die Kontrolle rule_of_two griff`),
+      s("title", null, `Flow-Schutz: erster Auslöser bei seq ${r2}, Kontrolle ${r2c}`),
       s("line", { x1: mx, x2: mx, y1: 8, y2: BAR_Y + BAR_H + 6, "stroke-width": 3, class: "r2line" }),
       s("polygon", { points: `${mx - 7},2 ${mx + 7},2 ${mx},14`, class: "r2flag" }),
-      s("text", { x: mx + (mx > W - 190 ? -12 : 12), y: 14, "text-anchor": mx > W - 190 ? "end" : "start", class: "r2text" }, `Rule of Two (seq ${r2})`),
+      s("text", { x: mx + (mx > W - 190 ? -12 : 12), y: 14, "text-anchor": mx > W - 190 ? "end" : "start", class: "r2text" }, `Flow-Schutz: ${r2c} (seq ${r2})`),
     ]));
   }
   wrap.appendChild(svg);
@@ -84,6 +85,7 @@ export function labelStrip(sess) {
   const legend = h("ul", { class: "legend", "aria-label": "Legende" }, ["none", "U", "D", "UD", "other"].map((k) =>
     h("li", null, [h("span", { class: `key key-${k}`, "aria-hidden": "true" }, own(MARKS, k)), ` ${own(NAMES, k)}`])));
   wrap.appendChild(legend);
+  if (r2 !== null) wrap.appendChild(h("p", { class: "muted" }, `Die Marke zeigt den ersten Auslöser des Flow-Schutzes (Kontrolle ${r2c}), nicht jeden.`));
 
   const rows = segs.slice(0, 60).map((g) => ({ cells: [`${g.from_seq} bis ${g.to_seq}`, own(NAMES, own(MARKS, g.state) ? g.state : "other"), (g.labels || []).join(", ") || "–"] }));
   wrap.appendChild(h("details", null, [
