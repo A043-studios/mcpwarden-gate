@@ -193,6 +193,7 @@ def test_the_request_is_shown_in_readable_form_with_the_three_choices(tmp_path):
     cli = PtyProc(["--policy", pol, "--once"], cwd=tmp_path)
     try:
         assert cli.wait_for(m, 15), cli.output[-400:]
+        assert cli.wait_for(r"Enter = deny", 15), cli.output[-400:]       # the prompt shows after 1 s on screen (review 5b)
         cli.settle(0.6)
         out = cli.output
         assert "mail.delete_emails" in out
@@ -610,10 +611,13 @@ def test_init_keeps_a_key_the_gateway_made(tmp_path):
 
 
 def test_init_with_the_default_state_dir(tmp_path):
-    pol = write_policy(tmp_path / "p.toml", state=None)
-    r = run_cli(["--policy", pol, "--init"], cwd=tmp_path)
+    (tmp_path / "pol").mkdir()
+    pol = write_policy(tmp_path / "pol" / "p.toml", state=None)
+    xdg = tmp_path / "xdg"                       # review 5b: the default is outside the policy directory
+    r = run_cli(["--policy", pol, "--init"], cwd=tmp_path, env={"XDG_STATE_HOME": str(xdg)})
     assert r.returncode == 0
-    st = tmp_path / ".mcpwarden-gate"
+    import hashlib
+    st = xdg / "mcpwarden-gate" / hashlib.sha256(pol.read_bytes()).hexdigest()[:12]
     assert mode_of(st) == 0o700 and mode_of(st / "approvals.key") == 0o600
 
 

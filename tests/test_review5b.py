@@ -207,9 +207,11 @@ def test_s1_the_servers_get_no_way_to_the_state_dir_through_their_environment(tm
 
 
 def test_s1_a_policy_env_that_names_the_state_dir_is_refused(tmp_path):
-    pol, state = outside_policy(tmp_path, servers=(
+    state = tmp_path / "elsewhere" / "state"
+    pol, _ = outside_policy(tmp_path, servers=(
         '[servers.e]\ncommand = ["{python}", "-c", "pass"]\ntrust = "internal"\n'
         f'env = {{ WHERE = {json.dumps(str(state))} }}\n'), controls={"pinning": False})
+    pol.write_text(pol.read_text().replace("state_dir_unsafe_ok = true\n", ""))
     r = _run_gateway(pol, tmp_path / "pol")
     assert r.returncode == 2, r.stderr.decode()[-300:]
 
@@ -715,7 +717,7 @@ def test_s8_a_person_who_declines_does_not_lock_the_session(rigs):
         req = rig.wait_request(exclude=[r["id"] for r in rig.requests() if ik.dec_path(rig.state, r["id"]).exists()])
         rig.put_dec(req, dec_v2(rig.key, req, "deny", "cli"))
         h.wait(15)
-        assert h.refused and "locked" not in h.text
+        assert h.refused and "session locked" not in h.text
         time.sleep(0.1)
     assert rig.gw._locked is False and rig.gw.session.rejected == 0
 

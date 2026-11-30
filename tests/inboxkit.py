@@ -597,7 +597,7 @@ class PtyProc:
     def send(self, text: str):
         """Type like a person: not before the prompt is on the screen (``approve`` drops keys pressed while a request
         is shown and before its prompt, review 5b). Waits for a prompt that has not been answered yet (at most 4 s)."""
-        if text and text[0] not in ("\x04", "\x03"):
+        if text and text[0] != "\x03":
             end = time.time() + 4.0
             while time.time() < end and self.proc.poll() is None:
                 self.pump(0.05)

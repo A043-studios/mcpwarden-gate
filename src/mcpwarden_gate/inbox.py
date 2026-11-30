@@ -603,6 +603,20 @@ def write_decision(state_dir: Path, request, decision: str, via: str, now: float
     return doc
 
 
+def peek_request(state_dir: Path, request_id: str) -> dict | None:
+    """The request of this id as a reader would see it, or None. Only for saying why a decision is refused."""
+    if not (isinstance(request_id, str) and _ID.match(request_id)):
+        return None
+    try:
+        return normalise_request(load_json(read_small(Path(state_dir) / APPROVALS_DIR / f"{request_id}.req.json")), request_id)
+    except FileProblem:
+        return None
+
+
+def has_decision(state_dir: Path, request_id: str) -> bool:
+    return bool(_ID.match(request_id)) and os.path.lexists(Path(state_dir) / APPROVALS_DIR / f"{request_id}.dec.json")
+
+
 def sweep_stale(state_dir: Path, now: float | None = None) -> int:
     """Remove what a gateway that was killed left behind: requests that are more than ``STALE_AFTER`` seconds past
     their expiry (with their decisions), orphaned decisions and temporary files that are old. Only our own regular

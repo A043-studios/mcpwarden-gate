@@ -52,7 +52,7 @@ class Upstream:
 def make_policy(tmp_path: Path, timeout: int = 5, state: Path | None = None, approval: str = "inbox") -> Path:
     state = state or tmp_path / "state"
     text = (ROOT / "gateway.toml").read_text()
-    text = text.replace("[gateway]\n", f'[gateway]\nroot = "{ROOT.as_posix()}"\nstate_dir = "{state.as_posix()}"\n'
+    text = text.replace("[gateway]\n", f'[gateway]\nroot = "{ROOT.as_posix()}"\nstate_dir = "{state.as_posix()}"\nstate_dir_unsafe_ok = true\n'
                                        f'approval_timeout = {timeout}\n', 1)
     text = text.replace('approval = "elicit"', f'approval = "{approval}"').replace('audit_log = "audit.jsonl"\n', "")
     path = tmp_path / "gw.toml"
@@ -141,9 +141,10 @@ def test_no_decision_is_a_timeout_denial(tmp_path):
 def forge(policy, req, **change):
     key = ib.read_key(policy.state_dir)
     doc = {"v": 1, "id": req["id"], "decision": "grant", "args_sha256": req["args_sha256"], "decided_ts": time.time(),
-           "via": "cli"}
+           "via": "cli", "display_sha256": req["display_sha256"]}
     doc["mac"] = ib.decision_mac(key, id=req["id"], tool=req["tool"], session_id=req["session_id"],
-                                 args_sha256=req["args_sha256"], decision=doc["decision"], created_ts=req["created_ts"])
+                                 args_sha256=req["args_sha256"], decision=doc["decision"], created_ts=req["created_ts"],
+                                 via="cli", display_sha256=req["display_sha256"])
     doc.update(change)
     (policy.state_dir / "approvals" / f"{req['id']}.dec.json").write_text(json.dumps(doc))
 
@@ -175,7 +176,8 @@ def test_a_decision_is_bound_to_the_call_and_used_once(tmp_path):
     assert req2["id"] != req["id"]
     forge(policy, req2, id=req["id"], mac=ib.decision_mac(ib.read_key(policy.state_dir), id=req["id"], tool=req["tool"],
                                                          session_id=req["session_id"], args_sha256=req["args_sha256"],
-                                                         decision="grant", created_ts=req["created_ts"]))
+                                                         decision="grant", created_ts=req["created_ts"],
+                                                         via="cli", display_sha256=req["display_sha256"]))
     t2.join(5)
     assert out2["r"]["isError"] and len(up.calls) == 1 and saved.is_dir()
 

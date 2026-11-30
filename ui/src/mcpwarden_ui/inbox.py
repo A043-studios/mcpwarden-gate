@@ -63,7 +63,11 @@ class InboxService:
                         "preview": r["preview"], "preview_more": r.get("preview_more", 0),
                         "remaining_s": round(remaining, 1)})
         with self._lock:
-            self._shown = shown                        # what a decision made now is signed over: exactly this
+            self._shown.update(shown)                  # what a decision made now is signed over: exactly this
+            for rid in [k for k, v in self._shown.items() if v["expires_ts"] < now - 300]:
+                del self._shown[rid]                   # long gone
+            while len(self._shown) > 300:
+                self._shown.pop(next(iter(self._shown)))
         return {"requests": out, "pending": len(out), "invalid": invalid}
 
     def signature(self) -> tuple:
@@ -93,6 +97,12 @@ class InboxService:
         with self._lock:
             shown = self._shown.get(request_id)
         if shown is None:
+            # never listed: nobody has seen it, so nothing is signed; the answer only says what the file shows
+            seen = core.peek_request(self.state_dir, request_id)
+            if seen is not None and seen["expires_ts"] <= self._wall():
+                raise core.DecisionError("expired")
+            if seen is not None and core.has_decision(self.state_dir, request_id):
+                raise core.DecisionError("already_decided")
             raise core.DecisionError("not_found")
         try:
             core.write_decision(self.state_dir, shown, decision, "ui", self._wall())

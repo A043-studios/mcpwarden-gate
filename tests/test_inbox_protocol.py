@@ -135,9 +135,12 @@ def test_timeout_zero_with_inbox_never_allows(tmp_path, rigs):
     assert_never_allowed(rig, h)
 
 
-def test_default_state_dir_is_next_to_the_policy_and_private(rigs, tmp_path):
+def test_default_state_dir_is_outside_the_policy_dir_and_private(rigs, tmp_path):
+    """Review 5b (S1): the default is $XDG_STATE_HOME/mcpwarden-gate/<sha256 of the policy [:12]>, not next to the policy."""
+    import hashlib
     rig = rigs(state=None)
-    st = tmp_path / ".mcpwarden-gate"
+    st = Path(os.environ["XDG_STATE_HOME"]) / "mcpwarden-gate" / hashlib.sha256(rig.policy_path.read_bytes()).hexdigest()[:12]
+    assert not (tmp_path / ".mcpwarden-gate").exists()
     assert st.is_dir() and not st.is_symlink()
     assert mode_of(st) == 0o700
     key = st / "approvals.key"
