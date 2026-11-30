@@ -101,6 +101,16 @@ Python 3.11+. Tests: `pip install pytest` then `pytest -v`. The SDK interop test
 
 Read it top to bottom: data only leaves after the profile, pinning, egress, sanitising and the flow rules are gone. With pinning off, the poisoned description reaches the model and adds the attacker in cc to the user's own summary, so the gateway refuses the summary: the task fails visibly instead of leaking silently. The image channel has a single line of defence.
 
+## Dashboard
+
+`mcpwarden-ui --policy gateway.toml` (add `--inbox` for the approvals inbox) starts a local dashboard on `127.0.0.1`: overview with
+counts and charts, live feed, sessions with the label strip and the timeline of every decision with its reason, blocks, targets,
+approvals, quarantine, policy and (with `--inbox`) the open approvals. It shows only what the audit log says; a chain status "ok"
+proves nothing without an external anchor. The interface is React (`ui/frontend/`, sources and build commands in
+`docs/ui2-frontend.md`); the **built files are checked in** (`ui/src/mcpwarden_ui/static/`, listed with sha256 in `manifest.json`,
+which the server checks at its start), so installing the Python package needs no Node. Look and feel follow the corporate identity of
+A+43; the rights to logo and brand stay with A+43 (`ui/THIRD_PARTY.md`). Limits: `docs/ui-limits.md`. (Screenshots follow.)
+
 ## Install
 
 No package index release exists yet. From a checkout:

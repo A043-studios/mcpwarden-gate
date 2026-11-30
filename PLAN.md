@@ -26,6 +26,7 @@ Siehe `AGENTS.md`. Kurz: Jede Stufe hat eine Spec in `docs/`. Ein Builder setzt 
 | 4 | Datenschicht (`logmodel`, `logtail`) und `mcpwarden-ui`, lokales Dashboard (nur lesend) | `docs/SPEC-ui.md` | fertig (zwei Review-Runden; E2E mit echtem Fremdserver und Screenshots in `docs/e2e/`) |
 | 5a | Policy-Diff (`diff`), `explain`, Flow-Marke im Dashboard | `docs/SPEC-diff-explain.md` | fertig (Review und Fixer durch, 3585 Tests) |
 | 5b | Lokale Approvals-Inbox (`approval = "inbox"`, `approve`, `mcpwarden-ui --inbox`) | `docs/SPEC-inbox.md` | fertig (Review und Fixer durch, 3998 Tests; E2E in `docs/e2e/`; Grenze: kein Schutz gegen Prozesse desselben Benutzers) |
+| 5c | Dashboard 2: Oberfläche in React (`ui/frontend/`, Build eingecheckt, Server liefert nach `manifest.json`), alle Seiten portiert, `source` im Modell | `docs/SPEC-ui2.md`, `docs/ui2-frontend.md` | P1–P4 fertig (P5 Review, P6 Bilder offen) |
 | 6+ | B1–B7, D2, F1, UI-4b/5 laut Roadmap | – | später |
 
 ## Abnahme jeder Stufe
