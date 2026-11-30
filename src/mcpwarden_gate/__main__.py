@@ -212,7 +212,11 @@ def evidence_cmd(policy: Policy, seal_path: str, verify_path: str, verify_log: b
     if not policy.audit_log or not policy.audit_log.exists():
         print("no audit log to report on")
         return 2 if verify_log else 0
-    records, bad, origins = ev.load_log_ex(policy.audit_log)
+    try:
+        records, bad, origins = ev.load_log_ex(policy.audit_log)
+    except OSError as exc:
+        print(f"cannot read the audit log: {_safe(getattr(exc, 'strerror', None) or type(exc).__name__)}", file=sys.stderr)
+        return 2
     if bad:
         print(f"WARNING: {len(bad)} unparsable lines in the audit log: " + ", ".join(_safe(b) for b in bad[:10])
               + (" ..." if len(bad) > 10 else ""), file=sys.stderr)
@@ -732,7 +736,12 @@ def main(argv: list[str] | None = None) -> int:
             print(f"cannot load the policy {a.policy}: {exc}", file=sys.stderr)
             return 2
         return report_cmd(pol, a.log, a.out or "mcpwarden-gate-report.html", a.title, policy_given)
-    policy = Policy.load(a.policy)
+    try:
+        policy = Policy.load(a.policy)
+    except Exception as exc:         # a policy that does not load must not become a traceback
+        print(f"cannot load the policy {_safe(a.policy)}: {type(exc).__name__}"
+              + (f": {_safe(exc)}" if isinstance(exc, (OSError, ValueError)) else ""), file=sys.stderr)
+        return 2
     if a.command == "review":
         return review(policy, a.start_changed)
     if a.command == "lock":

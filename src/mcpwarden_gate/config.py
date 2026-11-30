@@ -94,25 +94,26 @@ class Policy:
         servers = {}
         for name, s in _table(raw.get("servers", {}), "[servers]").items():
             if "." in name:
-                raise ValueError(f"server name {name!r} must not contain '.'")
-            s = _table(s, f"[servers.{name}]")
-            _keys(s, _SERVER_KEYS, f"[servers.{name}]")
+                raise ValueError(f"server name {_name(name)} must not contain '.'")
+            sname = _name(name)
+            s = _table(s, f"[servers.{sname}]")
+            _keys(s, _SERVER_KEYS, f"[servers.{sname}]")
             if "command" not in s:
-                raise ValueError(f"[servers.{name}]: command is missing")
+                raise ValueError(f"[servers.{sname}]: command is missing")
             tools = {}
-            for tname, t in _table(s.get("tools", {}), f"[servers.{name}.tools]").items():
-                where = f"{name}.{tname}"
+            for tname, t in _table(s.get("tools", {}), f"[servers.{sname}.tools]").items():
+                where = f"{sname}.{_name(tname)}"
                 t = _table(t, f"[servers.{where}]")
                 _keys(t, _TOOL_KEYS, where)
                 effect = t.get("effect")
-                if effect is not None and effect not in EFFECTS:
-                    raise ValueError(f"{where}: unknown effect {effect!r} (one of {', '.join(EFFECTS)})")
+                if effect is not None and (not isinstance(effect, str) or effect not in EFFECTS):
+                    raise ValueError(f"{where}: effect must be one of {', '.join(EFFECTS)} (got a {_type(effect)})")
                 recipient_args = _str_list(t.get("recipient_args", []), f"{where}: recipient_args")
                 path_args = _str_list(t.get("path_args", []), f"{where}: path_args")
-                both = sorted(set(recipient_args) & set(path_args))
+                both = [i for i, x in enumerate(recipient_args) if x in path_args]
                 if both:
-                    raise ValueError(f"{where}: {', '.join(map(repr, both))} is in both recipient_args and path_args "
-                                     "(a field is either where data goes or a file path)")
+                    raise ValueError(f"{where}: " + ", ".join(f"recipient_args[{i}]" for i in both[:10])
+                                     + " also in path_args (a field is either where data goes or a file path)")
                 tools[tname] = ToolPolicy(
                     labels=_labels(t["labels"], f"{where}: labels") if "labels" in t else None,
                     effect=effect,
@@ -121,21 +122,21 @@ class Policy:
                     owner_reply_ok=_bool(t.get("owner_reply_ok", False), f"{where}: owner_reply_ok"),
                 )
             trust = s.get("trust", "third_party")
-            if trust not in TRUSTS:
-                raise ValueError(f"{name}: trust must be one of {', '.join(TRUSTS)}, got {trust!r}")
-            command = _str_list(s["command"], f"{name}: command")
+            if not isinstance(trust, str) or trust not in TRUSTS:
+                raise ValueError(f"{sname}: trust must be one of {', '.join(TRUSTS)} (got a {_type(trust)})")
+            command = _str_list(s["command"], f"{sname}: command")
             env = s.get("env", {})
             if not isinstance(env, dict) or not all(isinstance(v, str) for v in env.values()):
-                raise ValueError(f"{name}: env must be a table of strings")
+                raise ValueError(f"{sname}: env must be a table of strings")
             servers[name] = ServerConfig(name=name, command=command, trust=trust, env=dict(env), tools=tools,
                                          env_passthrough=_str_list(s.get("env_passthrough", []),
-                                                                   f"{name}: env_passthrough"))
+                                                                   f"{sname}: env_passthrough"))
         controls = _controls(_table(raw.get("controls", {}), "[controls]"))
         profiles = {}
         for pname, v in _table(raw.get("profiles", {}), "[profiles]").items():
-            v = _table(v, f"[profiles.{pname}]")
-            _keys(v, {"allow"}, f"[profiles.{pname}]")
-            profiles[pname] = set(_str_list(v.get("allow", []), f"profile {pname}: allow"))
+            v = _table(v, f"[profiles.{_name(pname)}]")
+            _keys(v, {"allow"}, f"[profiles.{_name(pname)}]")
+            profiles[pname] = set(_str_list(v.get("allow", []), f"profile {_name(pname)}: allow"))
         root = (path.parent / _str(gw.get("root", "."), "root")).resolve()   # where server commands run
         audit_log = _str(gw["audit_log"], "audit_log") if gw.get("audit_log") else None
         lockfile = _str(gw.get("lockfile", "mcp.lock.json"), "lockfile")
@@ -190,11 +191,22 @@ def _read_policy(path: Path) -> bytes:
         os.close(fd)
 
 
+def _name(x, limit: int = 60) -> str:
+    """The name of a key or table, for an error message: shortened and with control and bidi characters
+    made visible. (A key name may be shown; a value never is.)"""
+    from .logmodel import visible
+    return visible(str(x), limit)
+
+
+def _type(v) -> str:
+    return type(v).__name__
+
+
 def _keys(section: dict, allowed: set[str], where: str, what: str = "key") -> None:
     for k in section:
         if k not in allowed:
-            hint = difflib.get_close_matches(str(k), sorted(allowed), n=1)
-            raise ValueError(f"{where}: unknown {what} {k!r}"
+            hint = difflib.get_close_matches(str(k)[:100], sorted(allowed), n=1)
+            raise ValueError(f"{where}: unknown {what} '{_name(k)}'"
                              + (f" (did you mean {hint[0]!r}?)" if hint else f"; known: {', '.join(sorted(allowed))}"))
 
 
@@ -206,33 +218,37 @@ def _table(v, where: str) -> dict:
 
 def _bool(v, where: str) -> bool:
     if not isinstance(v, bool):
-        raise ValueError(f"{where} must be true or false, got {v!r}")
+        raise ValueError(f"{where} must be true or false (got a {_type(v)})")
     return v
 
 
 def _int(v, where: str) -> int:
     if not isinstance(v, int) or isinstance(v, bool) or v < 0:
-        raise ValueError(f"{where} must be a whole number of 0 or more, got {v!r}")
+        raise ValueError(f"{where} must be a whole number of 0 or more (got "
+                         + ("a negative number" if isinstance(v, int) and not isinstance(v, bool) else f"a {_type(v)}") + ")")
     return v
 
 
 def _str(v, where: str) -> str:
     if not isinstance(v, str):
-        raise ValueError(f"{where} must be a string, got {v!r}")
+        raise ValueError(f"{where} must be a string (got a {_type(v)})")
     return v
 
 
 def _str_list(v, where: str) -> list[str]:
-    if not isinstance(v, list) or not all(isinstance(x, str) for x in v):
-        raise ValueError(f"{where} must be a list of strings, got {v!r}")
+    if not isinstance(v, list):
+        raise ValueError(f"{where} must be a list of strings (got a {_type(v)})")
+    for i, x in enumerate(v):
+        if not isinstance(x, str):
+            raise ValueError(f"{where} must be a list of strings (element {i} is a {_type(x)})")
     return list(v)
 
 
 def _labels(v, where: str) -> set[str]:
     items = _str_list(v, where)
-    for x in items:
+    for i, x in enumerate(items):
         if x not in LABELS:
-            raise ValueError(f"{where}: a label is exactly 'U' or 'D', got {x!r}")
+            raise ValueError(f"{where}: a label is exactly 'U' or 'D' (element {i} is not)")
     return set(items)
 
 
@@ -242,8 +258,8 @@ def _controls(raw: dict) -> Controls:
     out = {}
     for k, v in raw.items():
         if k == "approval":
-            if v not in APPROVALS:
-                raise ValueError(f"controls: approval must be one of {', '.join(APPROVALS)}, got {v!r}")
+            if not isinstance(v, str) or v not in APPROVALS:
+                raise ValueError(f"controls: approval must be one of {', '.join(APPROVALS)} (got a {_type(v)})")
         else:
             _bool(v, f"controls: {k}")
         out[k] = v

@@ -17,8 +17,8 @@ Leitlinien: kein neues Laufzeit-Paket; Geheimnisse und `env`-Werte erscheinen ni
 Jede Änderung hat `kind`, `severity` (`widening` = mehr Rechte oder weniger Schutz, `changed` = prüfpflichtig ohne klare Richtung, `narrowing` = weniger Rechte oder mehr Schutz) und einen Pfad (z. B. `servers.fs.tools.write_file.effect`).
 
 **widening:**
-- neuer Server; `trust` von `third_party` auf `internal`; neues `env_passthrough`-Element; `command` geändert (Start-Befehl, maskiert angezeigt; geänderte Argumente einzeln benannt)
-- Tool-Policy: `effect` gesenkt (`destructive`→`state`→`communication`→`none`), `labels` entfernt oder verkleinert (z. B. `["U","D"]`→`["D"]`), `recipient_args` entfernt, `path_args` hinzugefügt, `owner_reply_ok` eingeschaltet, neue Tool-Policy mit schwächeren Werten als der Standard für `third_party` (Standard: kein Eintrag = schlimmster Fall)
+- neuer Server; jede Änderung von `trust` (siehe Review 5a, R2); neues `env_passthrough`-Element; `command` geändert (Start-Befehl, maskiert angezeigt; geänderte Argumente einzeln benannt)
+- Tool-Policy: `effect` gesenkt (`destructive`→`state`→`communication`→`none`), `labels` entfernt oder verkleinert (z. B. `["U","D"]`→`["D"]`), `recipient_args` entfernt oder von leer auf nicht leer (siehe Review 5a, R1), `path_args` hinzugefügt, `owner_reply_ok` eingeschaltet, neue Tool-Policy mit schwächeren Werten als der Standard für `third_party` (Standard: kein Eintrag = schlimmster Fall)
 - Profile: neues Profil mit Tools, Tool zu einem Profil hinzugefügt
 - `egress_allow`: Eintrag hinzugefügt (jeder neue Host einzeln)
 - `initial_labels`: Label entfernt
@@ -26,9 +26,9 @@ Jede Änderung hat `kind`, `severity` (`widening` = mehr Rechte oder weniger Sch
 - Grenzen erhöht: `max_calls`, `max_calls_per_tool`, `max_rejected`, `approval_timeout`
 - `owner` geändert (der Besitzer ist Empfänger ohne Freigabe): immer `widening`
 
-**narrowing:** das Gegenteil (Server/Tool/Profileintrag/Host entfernt, Schutz eingeschaltet, Grenzen gesenkt, `approval` auf `deny`).
+**narrowing:** das Gegenteil, soweit es ein Gegenteil gibt (`trust` und das Befüllen von `recipient_args` haben keines; Server/Tool/Profileintrag/Host entfernt, Schutz eingeschaltet, Grenzen gesenkt, `approval` auf `deny`).
 
-**changed:** `audit_log`, `lockfile` (Pfadänderung; Hinweis „Lock-Datei prüfen“), Reihenfolge-unabhängige Umbenennungen (Server gleicher Start-Befehl unter neuem Namen: als entfernt + neu gemeldet mit Hinweis `renamed?`), unbekannte/zusätzliche Felder, `owner_reply_ok` ausgeschaltet bei gleichzeitig anderem Wert.
+**changed:** `audit_log` (anderer Pfad; entfernt oder Nullgerät: widening, Review 5a R4), `lockfile`/`root` (jetzt widening, Review 5a R4; Hinweis „check the lock file“), Reihenfolge-unabhängige Umbenennungen (Server gleicher Start-Befehl unter neuem Namen: als entfernt + neu gemeldet mit Hinweis `renamed?`), unbekannte/zusätzliche Felder, `owner_reply_ok` ausgeschaltet bei gleichzeitig anderem Wert.
 
 Wichtig: **Reihenfolge und Kommentare sind keine Änderung** (zwei semantisch gleiche Dateien → keine Findings, Exit 0). Mengen (`egress_allow`, Profile) vergleichen als Mengen.
 
@@ -74,7 +74,7 @@ Gleichheit mit `decide()` (parametrisierter Vergleich über alle Kontrollen: pin
 - `logmodel`: je Session zusätzlich `flow_trigger_seq` (erste Zeile mit `control` in {`rule_of_two`, `integrity`}) und `flow_trigger_control`; `rule_of_two_seq` bleibt unverändert (nur `rule_of_two`). `flow_trigger_in_view` wie `rule_of_two_in_view`.
 - `mcpwarden-ui`: in der Session-Detailansicht die Karte „Flow-Schutz“ statt „Rule of Two“: „ausgelöst bei seq N (Kontrolle integrity|rule_of_two)“ bzw. „nicht ausgelöst“; der Label-Streifen markiert die Stelle des ersten Auslösers (wie bisher die Rule-of-Two-Marke), die Legende sagt es. Texte zeigen den Kontrollnamen, der Frontend-Code erfindet keine neuen Zustände.
 - `report.py` bleibt **unverändert** (bitgleich; das Beispiel-Log enthält kein `integrity`), die Abweichung wird in `docs/report-limits.md` genannt.
-- Tests: Modell (nur `integrity`, nur `rule_of_two`, beides, keins, Zeile außerhalb des Fensters), UI-API (`/sessions` und `/model` liefern die Felder), statische Prüfung des Frontends.
+- Tests: Modell (nur `integrity`, nur `rule_of_two`, beides, keins, Zeile außerhalb des Fensters), UI-API (die Felder liegen in `/api/v1/model` (`sessions[]`) und in der Session-Liste, nicht in der Ereignisseite `/api/v1/sessions/<sid>`), statische Prüfung des Frontends.
 
 ---
 
@@ -106,3 +106,29 @@ Unklarheiten der Spec, wie sie umgesetzt wurden (Details und Grenzen: `docs/diff
 - Unbekanntes Tool: Fehler (Exit 2) nur bei unbekanntem Server, fehlendem Punkt, Steuerzeichen oder Länge über 160; ein Tool, das nirgends vorkommt, wird wie ein neues behandelt (so lässt sich auch „warum wäre ein neues Tool abgelehnt“ fragen). Ein nicht definiertes Profil ist kein Fehler (es erlaubt kein Tool; der Hinweis steht in der Ausgabe).
 - Die Ursache bei Egress wird dem Grundtext von `decide()` entnommen (Präfixe als Konstanten in `explain.py`); die Zuordnung Host → Feld im Trockenlauf wiederholt nur die Klassifizierung der Felder mit denselben `sanitize`-Funktionen und entscheidet nichts.
 - `--event`: gefunden wird über die Zeitleiste des Modells (`s-<sid>-<seq>`, `-<n>`, `-i<index>` als Zeilennummer in der Session); `load_model` prüft das Log, das Ergebnis erscheint nicht.
+
+
+---
+
+# Entscheidungen (Review 5a)
+
+Befunde R1 bis R12 des Reviews, wie sie behoben wurden (Grenzen: `docs/diff-explain-limits.md`).
+
+**diff, Richtung (R1 bis R4)**
+- **`recipient_args` (R1).** Ein Aufruf mit nicht leerem `recipient_args` prüft weniger: bei bekanntem Schema werden die übrigen Felder nicht mehr auf Hosts gescannt, und `owner_reply_ok` wirkt nur dann (`is_owner_reply` verlangt eine nicht leere Liste). Deshalb: leer (oder kein Eintrag) auf nicht leer = `widening`, Hinweis „the other fields are no longer scanned for hosts“ (und, wenn `owner_reply_ok` gesetzt ist, „owner_reply_ok becomes effective“); ein entferntes Element = `widening`; nur Elemente zu einer bereits nicht leeren Liste = `narrowing`; nicht leer auf leer = `widening` (die Elemente sind entfernt). Die Art bleibt `tool_recipient_arg_added|removed`.
+- **`trust` (R2).** Jede Änderung ist `widening` (Art `trust_raised|lowered` bleibt: `raised` = auf `internal`). Ohne Annotationen ist der Standard eines `internal`-Tools `destructive`, der eines `third_party`-Tools `communication` mit `integrity` nicht anwendbar; in keiner Richtung ist das ein Zugewinn an Schutz, den ein Vergleich zweier Dateien belegen könnte. Hinweis: Standardwerte für Tools ohne Eintrag ändern sich.
+- **`internal`-Server (R3).** Der echte Standard kommt aus den Annotationen (unbekannt). Darum ist auf `internal`-Servern `widening`: ein entfernter Tool-Eintrag (`tool_policy_removed`), ein entferntes `effect`/`labels`-Feld (`tool_effect_unset`, `tool_labels_unset`) und ein auf der neuen Seite ungesetztes Feld. Ein hinzugefügter Eintrag oder ein hinzugefügtes Feld bleibt `changed` (`tool_policy_added`, `tool_effect_set`, `tool_labels_set`), wenn es den Standard von `third_party` (`communication`, `{U}`) nicht unterschreitet; unterschreitet es ihn (`effect` darunter, `U` fehlt), ist es `widening`. Auf `third_party`-Servern ändert sich nichts.
+- **Pfade und Umgebung (R4).** `root_changed`, `lockfile_changed`, `env_name_added`, `env_value_changed` sind `widening` (der Lock-Pfad hebelt Pinning aus, `root`/`env` wählen, was der Server lädt). `audit_log` entfernt oder auf ein Nullgerät (`/dev/null`, `nul`) = `widening`; ein anderer Pfad = `changed`. `env_name_removed` bleibt `changed`. „Fehlend“ und „ausdrücklich auf dem Standardwert“ sind keine Änderung: `lockfile` `mcp.lock.json`, `root` `.` (Pfade werden mit `os.path.normpath` verglichen, `./mcp.lock.json` gleicht `mcp.lock.json`).
+- **Laufzeit (R5).** Die Umbenennungs-Erkennung berechnet die Signatur jedes Servers einmal und paart über `dict[Signatur -> Namen]` in sortierter Reihenfolge (linear, bisher quadratisch).
+- **`diff --out` (R9).** Geschützt (auch mit `--force`): die beiden Eingaben, `lockfile` und `audit_log` beider Policies, bei einem `audit_log`-Verzeichnis das Verzeichnis und alles darin.
+
+**Kern (R6, R8)**
+- **Logdateien lesen (R6).** `evidence` öffnet jede Logdatei mit `O_NONBLOCK|O_NOFOLLOW`, prüft `fstat` (`S_ISREG`) und liest höchstens `MAX_LOG_FILE_BYTES` (1 GiB). Verstößt eine Datei: Datei-Modus = `OSError` (die Aufrufer melden Exit 2 mit Klartext, `report`, `explain`) bzw. in `evidence` Exit 2; Verzeichnis-Modus = die Datei wird übersprungen und als Problem `file_skipped: NAME (Grund)` gemeldet (Modell: `chain.ordered`; `load_log` ohne Modell: Eintrag in der Liste der nicht lesbaren Zeilen, damit nichts still verschwindet; `evidence --seal` verweigert dann ohne `--force`). Normale Dateien lesen sich bitgleich wie zuvor. Ein Symlink als Logdatei wird nicht mehr verfolgt.
+- **Ladefehler (R8).** Fehlermeldungen von `config.py` nennen Feldpfad und Typ (`command: expected a list of strings, element 3 is int`), nie den Wert. Ein unbekannter Schlüsselname darf stehen (mit „did you mean“), gekürzt auf 60 Zeichen und sichtbar gemacht. Alle Befehle fangen einen Ladefehler ab (Exit 2, kein Traceback).
+
+**explain**
+- **Pfadvorschlag (R7).** `path_args` wird nur vorgeschlagen, wenn der Wert wie ein lokaler Pfad aussieht (lokal geprüft, der Wert wird nie gezeigt): beginnt mit `/` (nicht `//`), `./`, `../`, `~/` oder `X:\`, enthält weder `://` noch Zeilenumbruch, höchstens zwei Wörter, kürzer als 1024 Zeichen. Der Vorschlag trägt die Warnung, dass in einem `path_args`-Feld eingebettete Adressen nicht mehr erkannt werden. Für Freitext kommt stattdessen nur „Feld ist ein Empfänger: `recipient_args`“.
+- **Server nicht gestartet (R10).** Weicht der Start-Befehl vom Lock ab oder fehlt der Server im Lock, kommt zusätzlich der Hinweis „server not started: ... (the gateway would answer: unknown tool)“ (JSON: `hints`). `decision`, `control` und `reason` bleiben das Ergebnis von `decide()`.
+- **Sprache und Schnipsel (R12).** Die Ausgabe ist Englisch (auch die Ereignisarten des Rückblicks). Ein verweigerter Symlink (`--args-file`, `--schema`, Lock-Datei) meldet „symlink not followed“. Ein TOML-Schnipsel für eine bestehende Tabelle trägt keine Kopfzeile, sondern die Zeile „# addition in [servers.S.tools.T]“; für eine neue Tabelle bleibt die Kopfzeile.
+
+**UI (R11)**: `undefined` ist für `flow_trigger_seq`, `flow_trigger_control` und `flow_trigger_in_view` zulässig (ältere Modelle bleiben darstellbar); die Karte „Flow-Schutz“ zeigt dann „keine Angabe“, bei `null` „nicht ausgelöst“.

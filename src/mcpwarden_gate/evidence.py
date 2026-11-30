@@ -13,10 +13,13 @@ data leave to a destination the policy did not allow?
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import math
+import os
 import re
+import stat
 from pathlib import Path
 
 _GENESIS = "mcpgate-evidence-v1"
@@ -24,6 +27,7 @@ INDEX_NAME = "index.jsonl"
 _SID = re.compile(r"[0-9a-f]{16}")
 MAX_DEPTH = 100          # deepest nesting of a log row (a row nested deeper is an unreadable line)
 MAX_FINDINGS = 10_000    # problems (and warnings) listed by a check; more are only counted
+MAX_LOG_FILE_BYTES = 1 << 30   # one log file (or index) is read up to this size; more is not a log we read
 
 # which audit events are decisions, and the verdict each carries
 _VERDICT = {
@@ -145,28 +149,93 @@ def _log_sort_key(name: str, start: dict[str, tuple[float, int]]) -> tuple:
     return (0, *start[stem], name) if stem in start else (1, 0, 0, name)
 
 
-def _log_files(path: Path) -> list[Path]:
+class LogFileError(OSError):
+    """A log file that must not be read (not a regular file, a symbolic link, too large): ``strerror`` is
+    a plain sentence. An ``OSError`` so that the callers that report an unreadable log report this too."""
+
+    def __init__(self, message: str):
+        super().__init__(errno.EINVAL, message)
+
+    def __str__(self) -> str:
+        return str(self.strerror)
+
+
+def read_log_file(path: str | Path) -> bytes:
+    """The bytes of one log file, read safely: opened without waiting (``O_NONBLOCK``: a FIFO would wait for
+    a writer for ever) and without following a symbolic link, only if it is a regular file (no FIFO, device,
+    directory) of at most ``MAX_LOG_FILE_BYTES``, and never more than that (the file may grow while it is
+    read). Raises ``LogFileError`` for such a file and the usual ``OSError`` if it cannot be opened."""
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise LogFileError("symbolic link not followed") from None
+        raise
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise LogFileError("not a regular file (no FIFO, device or directory)")
+        limit = MAX_LOG_FILE_BYTES
+        too_large = LogFileError(f"too large (more than {limit // (1024 * 1024)} MiB)")
+        if st.st_size > limit:
+            raise too_large
+        chunks, size = [], 0
+        while True:
+            chunk = os.read(fd, 1 << 20)
+            if not chunk:
+                break
+            size += len(chunk)
+            if size > limit:
+                raise too_large
+            chunks.append(chunk)
+        return b"".join(chunks)
+    finally:
+        os.close(fd)
+
+
+def _log_files(path: Path, skipped: list | None = None) -> list[Path]:
     """The files of a log. A directory is read in index order: ``index.jsonl`` lists the sessions
     by start time (equal start times: the order of the index lines, which is the order they were
-    written in); a session file without an index line comes after those, by file name."""
+    written in); a session file without an index line comes after those, by file name. An index that
+    must not be read (``read_log_file``) is left out, and named in ``skipped`` (``(name, why)``) if given."""
     if not path.is_dir():
         return [path]
     files = [f for f in path.glob("*.jsonl") if f.name != INDEX_NAME]
     index = path / INDEX_NAME
-    start = _index_starts(index.read_bytes()) if index.is_file() else {}
+    start: dict[str, tuple[float, int]] = {}
+    if os.path.lexists(index):
+        try:
+            start = _index_starts(read_log_file(index))
+        except LogFileError as exc:
+            if skipped is not None:
+                skipped.append((INDEX_NAME, str(exc)))
     return sorted(files, key=lambda f: _log_sort_key(f.name, start))
 
 
-def _load_log(path: str | Path):
+def _load_log(path: str | Path, skipped: list | None = None):
     """Records, unreadable lines, origins and the SHA-256 of the bytes that were read (the files'
-    bytes one after the other, in reading order): the digest belongs to exactly what was parsed."""
+    bytes one after the other, in reading order): the digest belongs to exactly what was parsed.
+
+    A log file that must not be read (``read_log_file``: FIFO, device, symbolic link, too large) raises
+    ``LogFileError`` when the log is one file. In a directory it is skipped: named in ``skipped``
+    (``(file name, why)``) when a list is given, else as an entry ``NAME: file_skipped (why)`` in the list
+    of unreadable lines, so that nothing is left out without a trace."""
     path = Path(path)
+    directory = path.is_dir()
     records: list[dict] = []
     bad: list[str] = []
     origins: list[tuple[str, int]] = []
     digest = hashlib.sha256()
-    for f in _log_files(path):
-        data = f.read_bytes()
+    skips: list[tuple[str, str]] = []
+    for f in _log_files(path, skips):
+        try:
+            data = read_log_file(f)
+        except LogFileError as exc:
+            if not directory:
+                raise
+            skips.append((f.name, str(exc)))
+            continue
         digest.update(data)
         for n, raw in enumerate(data.split(b"\n"), 1):
             raw = raw.rstrip(b"\r")
@@ -178,6 +247,10 @@ def _load_log(path: str | Path):
                 origins.append((f.name, n))
             else:
                 bad.append(f"{f.name}:{n}")
+    if skipped is not None:
+        skipped.extend(skips)
+    else:
+        bad.extend(f"{name}: file_skipped ({why})" for name, why in skips)
     return records, bad, origins, digest.hexdigest()
 
 

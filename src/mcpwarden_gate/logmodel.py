@@ -651,8 +651,11 @@ def load_model(path: str | Path, *, policy=None, now: float | None = None,
     records, the check result and the ``origin`` digest all come from the same bytes (read once), so
     they cannot disagree. Raises ``OSError`` if the log cannot be read."""
     path = Path(path)
-    records, bad, origins, digest = ev._load_log(path)
+    skipped: list[tuple[str, str]] = []
+    records, bad, origins, digest = ev._load_log(path, skipped)
     directory = path.is_dir()
     return build_model(records, policy=policy, unparsable=len(bad), unparsable_refs=bad,
                        origin={"kind": "directory" if directory else "file", "sha256": digest},
-                       now=now, stale_after=stale_after, origins=origins, directory=directory)
+                       now=now, stale_after=stale_after, origins=origins, directory=directory,
+                       extra_problems=[f"file_skipped: {name} ({why})" for name, why in skipped] or None,
+                       extra_truncated={"skipped_files": len(skipped)} if skipped else None)

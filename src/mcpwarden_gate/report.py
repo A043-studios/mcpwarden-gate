@@ -713,7 +713,12 @@ def render(records: list[dict], *, verify: dict | None = None, policy=None,
 def source_sha256(path: str | Path) -> str:
     """SHA-256 over the input log bytes: the file's bytes, or for a directory the bytes of its
     session files (``index.jsonl`` excluded) concatenated in ``evidence.load_log`` order."""
+    path = Path(path)
     h = hashlib.sha256()
-    for f in ev._log_files(Path(path)):
-        h.update(f.read_bytes())
+    for f in ev._log_files(path):
+        try:
+            h.update(ev.read_log_file(f))
+        except ev.LogFileError:
+            if not path.is_dir():
+                raise
     return h.hexdigest()
