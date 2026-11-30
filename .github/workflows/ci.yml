@@ -44,7 +44,15 @@ jobs:
           node-version: "22"            # the dashboard's JS logic tests and syntax checks run under node
       - name: install test tools
         run: python -m pip install pytest "mcp>=2"
+      - name: Chrome for the browser test under the CSP (ubuntu, python 3.12 only)
+        if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
+        run: google-chrome --version
       - name: tests (gateway + dashboard; pytest.ini pythonpath covers src and ui/src)
+        env:
+          # ui/tests/test_browser_csp.py drives a real Chrome. In the one lane that has it (ubuntu, python 3.12) a missing
+          # Chrome is an error, not a skip; the other lanes skip the file so that they do not run longer.
+          REQUIRE_BROWSER: ${{ matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12' && '1' || 'no' }}
+          NO_BROWSER: ${{ matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12' && 'no' || '1' }}
         run: python -m pytest -q -p no:cacheprovider -ra --durations=15
       - name: demo and ablation
         run: |
