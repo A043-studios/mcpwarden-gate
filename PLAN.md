@@ -23,7 +23,7 @@ Siehe `AGENTS.md`. Kurz: Jede Stufe hat eine Spec in `docs/`. Ein Builder setzt 
 | 2 | `mcpwarden-gate report` (statisches HTML, deterministisch, XSS-fest) | `docs/SPEC-report.md` | fertig (367 Tests, Review-Befunde behoben) |
 | 3 | `mcpwarden-gate scan` (Client-Configs) | `docs/SPEC-scan.md`; fertig (statisch, `--run` offen), Review-Befunde behoben | fertig |
 | 3b | Härtung der Upstream-Basis (Review: Schema ohne properties, Egress-Formen, Markdown, lock/Lockfile, Limits, Umgebung, strikte Policy) | `docs/SPEC-base-hardening.md` | fertig (1539 Tests) |
-| 4 | `mcpwarden-gate-ui` lokales Dashboard (nur lesend) | folgt | offen |
+| 4 | Datenschicht (`logmodel`, `logtail`) und `mcpwarden-ui`, lokales Dashboard (nur lesend) | `docs/SPEC-ui.md` | fertig (zwei Review-Runden; E2E mit echtem Fremdserver und Screenshots in `docs/e2e/`) |
 | 5 | Policy-Diff, `explain`, Approvals-Inbox lokal | folgt | offen |
 | 6+ | B1–B7, D2, F1, UI-4b/5 laut Roadmap | – | später |
 
