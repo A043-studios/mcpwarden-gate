@@ -92,7 +92,7 @@ def test_fonts_images_and_icons_are_served_with_the_right_type(shared_server):
 
 
 def test_the_csp_has_font_src_and_nothing_unsafe_on_html_and_svg(shared_server):
-    csp = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; " \
+    csp = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; " \
           "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     for p in ("/", "/index.html", FAVICON):
         got = shared_server.get(p, auth=False).header("content-security-policy")
