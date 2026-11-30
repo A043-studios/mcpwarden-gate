@@ -55,7 +55,7 @@ def make_policy(
     tools_file.write_text(json.dumps(DEFAULT_TOOLS))
 
     egress = egress_allow if egress_allow is not None else ["memo", "example.com"]
-    allow_res_line = 'allow_resources = ["myserver.*"]' if allow_resources else ""
+    allow_res_line = 'allow_resources = ["myserver.**"]' if allow_resources else ""
     allow_pr_line  = 'allow_prompts = ["myserver.*"]'   if allow_prompts   else ""
     fwd_logs_line  = f'forward_server_logs = {"true" if forward_server_logs else "false"}'
 
@@ -139,6 +139,10 @@ def run_session(
     to_gw.close()
 
     t.join(timeout=timeout)
+    try:
+        gw.stdout.close()
+    except Exception:
+        pass
 
     from_gw = os.fdopen(g2c_r, "r", encoding="utf-8")
     responses: dict[int, dict] = {}

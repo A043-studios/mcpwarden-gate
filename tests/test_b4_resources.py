@@ -56,7 +56,7 @@ def make_policy(
     tools_file.write_text(json.dumps(DEFAULT_TOOLS))
 
     egress = egress_allow if egress_allow is not None else ["example.com"]
-    allow_res_line = 'allow_resources = ["myserver.*"]' if allow_resources else ""
+    allow_res_line = 'allow_resources = ["myserver.**"]' if allow_resources else ""
     allow_pr_line  = 'allow_prompts = ["myserver.*"]'   if allow_prompts   else ""
 
     toml = f"""\
@@ -92,6 +92,7 @@ def run_session(
     profile: str = "default",
     timeout: int = 15,
     sleep_after_handshake: float = 0.0,
+    skip_lock: bool = False,
 ) -> tuple[dict[int, dict], list[dict], list[dict]]:
     """
     Lock policy, run gateway thread, perform MCP handshake, send requests.
@@ -100,13 +101,14 @@ def run_session(
     policy = Policy.load(policy_path)
     policy.audit_log = tmp_path / "audit.jsonl"
 
-    old_stdout, sys.stdout = sys.stdout, io.StringIO()
-    try:
-        cli.lock(policy)
-    except Exception:
-        pass
-    finally:
-        sys.stdout = old_stdout
+    if not skip_lock:
+        old_stdout, sys.stdout = sys.stdout, io.StringIO()
+        try:
+            cli.lock(policy)
+        except Exception:
+            pass
+        finally:
+            sys.stdout = old_stdout
 
     audit = Audit(policy.audit_log, keep_events=True)
 
@@ -140,6 +142,10 @@ def run_session(
     to_gw.close()
 
     t.join(timeout=timeout)
+    try:
+        gw.stdout.close()
+    except Exception:
+        pass
 
     from_gw = os.fdopen(g2c_r, "r", encoding="utf-8")
     responses: dict[int, dict] = {}
@@ -194,8 +200,9 @@ def test_resources_list_returns_upstream_resources(tmp_path):
 # ── criterion 3: resources/read blocked without allow_resources ───────────────
 
 def test_resources_read_blocked_without_allow_resources(tmp_path):
-    """Criterion 3 — resources/read must return -32603 when allow_resources is absent."""
-    policy_path = make_policy(tmp_path, allow_resources=False)
+    """Criterion 3 — resources/read must return -32603 when allow_resources is absent.
+    egress_allow includes 'memo' so the egress check passes; the profile check must block."""
+    policy_path = make_policy(tmp_path, allow_resources=False, egress_allow=["memo", "example.com"])
     responses, _, events = run_session(tmp_path, policy_path, [
         {"jsonrpc": "2.0", "id": 1, "method": "resources/read",
          "params": {"uri": "memo://notes/1"}},
@@ -203,10 +210,12 @@ def test_resources_read_blocked_without_allow_resources(tmp_path):
     assert 1 in responses, "resources/read response missing"
     err = responses[1].get("error", {})
     assert err.get("code") == -32603, \
-        f"expected -32603 (call_blocked/resource_blocked); got {err}"
-    # gateway must NOT have called the upstream
-    blocked = [e for e in events if e.get("event") in ("call_blocked", "resource_blocked")]
-    assert blocked, "audit must record a blocked event"
+        f"expected -32603 (resource_blocked by profile); got {err}"
+    # Must be blocked by the profile check, not by egress
+    blocked = [e for e in events if e.get("event") == "resource_blocked"]
+    assert blocked, "audit must record a resource_blocked event"
+    assert blocked[0].get("control") == "profile", \
+        f"resource_blocked must have control='profile'; got {blocked[0]}"
 
 
 # ── criterion 4: resources/read egress ───────────────────────────────────────
@@ -352,7 +361,7 @@ def test_resource_fingerprint_drift_causes_quarantine(tmp_path):
     responses, _, events = run_session(tmp_path, policy_path, [
         {"jsonrpc": "2.0", "id": 1, "method": "resources/read",
          "params": {"uri": "memo://notes/1"}},
-    ])
+    ], skip_lock=True)
     assert 1 in responses, "resources/read response missing"
     err = responses[1].get("error", {})
     assert err.get("code") == -32603, \
