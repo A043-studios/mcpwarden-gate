@@ -6,7 +6,9 @@ Decisions: docs/SPEC-ui2.md, section "Entscheidungen (Review Dashboard 2)"."""
 from __future__ import annotations
 
 import json
+import re
 import time
+from pathlib import Path
 
 from mcpwarden_ui import api
 
@@ -100,3 +102,47 @@ def test_untimed_reasons_reach_the_api(tmp_path):
     body = get(hub)
     assert body["untimed_reasons"] == {"missing": 1, "invalid": 0, "implausible": 1}
     assert body["totals_untimed"]["calls"] == 2
+
+
+# ---------------------------------------------------------------- V5: the built bundle (own code), allowlist of sinks
+STATIC = Path(api.__file__).parent / "static"
+
+
+def _chunks():
+    assets = sorted((STATIC / "assets").glob("*.js"))
+    own = [p for p in assets if p.name.startswith("index-")]
+    libs = [p for p in assets if not p.name.startswith("index-")]
+    assert len(own) == 1, [p.name for p in assets]
+    return own[0].read_text(encoding="utf-8"), {p.name: p.read_text(encoding="utf-8") for p in libs}
+
+
+def test_the_bundle_of_our_own_code_has_exactly_one_post_and_it_is_the_inbox_decision():
+    own, _ = _chunks()
+    posts = [m.start() for m in re.finditer(r"method\s*:\s*[\"']POST[\"']", own)]
+    assert len(posts) == 1
+    around = own[max(0, posts[0] - 160): posts[0] + 220]
+    assert "/api/v1/inbox/" in around and "/decision" in around and "X-MWG-CSRF" in around
+    assert not re.search(r"method\s*:\s*[\"'](PUT|PATCH|DELETE)[\"']", own)
+    for word in ("sendBeacon", "XMLHttpRequest", "WebSocket", "EventSource", "importScripts", "navigator.serviceWorker"):
+        assert word not in own, word
+
+
+def test_the_bundle_of_our_own_code_writes_nothing_but_the_theme_and_runs_no_text():
+    own, libs = _chunks()
+    assert "document.write" not in own and "document.writeln" not in own
+    stores = [m.start() for m in re.finditer(r"localStorage\.setItem\(", own)]
+    assert len(stores) == 1                                         # the theme, in lib/prefs.ts
+    assert re.search(r"localStorage\.setItem\(\w+,\w+\)\}catch", own[stores[0]: stores[0] + 60])
+    assert "theme" in own[stores[0] - 200: stores[0]]
+    for word in ("sessionStorage", "indexedDB", "document.cookie", "eval(", "new Function", "insertAdjacentHTML",
+                 "innerHTML", "outerHTML", "postMessage", "createContextualFragment", "DOMParser"):
+        assert word not in own, word
+    for name, text in libs.items():                                 # libraries: no way to write the page by text either
+        assert "document.write" not in text, name
+        assert "insertAdjacentHTML" not in text, name
+
+
+def test_every_fetch_of_our_code_is_a_get_except_the_one_post():
+    own, _ = _chunks()
+    assert len(re.findall(r"\bfetch\(", own)) >= 4
+    assert len(re.findall(r"\bmethod\s*:", own)) == 1
