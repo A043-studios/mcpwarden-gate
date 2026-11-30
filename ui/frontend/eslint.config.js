@@ -7,6 +7,28 @@ import tseslint from "typescript-eslint";
 
 const SAFE_URL_HELPERS = "^(sessionHref|anchorHref|safeHref|routeHref)$";
 
+// Ways around the plain patterns (review V6): a name built from parts, Reflect, writing a URL or an attribute, new
+// documents and scripts, an external literal address, target=_blank without both rel values, data in style, import(x),
+// messages between windows. Only src/lib/prefs.ts may set the theme attribute (see the override below).
+const BYPASS = [
+  { selector: "MemberExpression[computed=true] > BinaryExpression[operator='+'] > Literal[raw=/^[\\x27\\x22]/]", message: "No property name built from parts: it hides innerHTML, open, Function." },
+  { selector: "MemberExpression[computed=true] > TemplateLiteral", message: "No property name built from parts: it hides innerHTML, open, Function." },
+  { selector: "CallExpression[callee.object.name='Reflect']", message: "Reflect can set innerHTML or href by name: forbidden." },
+  { selector: "AssignmentExpression[left.type='MemberExpression'][left.property.name=/^(href|src|srcset|srcdoc|action|formAction|data|codebase|innerText|textContent)$/]", message: "No assignment to a URL or markup property of an element or the location." },
+  { selector: "AssignmentExpression[left.type='MemberExpression'][left.property.name=/^on[a-z]+$/]", message: "No event handler properties on elements." },
+  { selector: "AssignmentExpression[left.type='Identifier'][left.name='location']", message: "No navigation by assignment." },
+  { selector: "CallExpression[callee.property.name=/^(setAttribute|setAttributeNS|setAttributeNode|setAttributeNodeNS)$/]", message: "No setAttribute: href, src and on* could come from data." },
+  { selector: "CallExpression[callee.property.name=/^(assign|replace)$/]:matches([callee.object.name='location'], [callee.object.property.name='location'])", message: "No navigation through location." },
+  { selector: "CallExpression[callee.property.name=/^(createElement|createElementNS|importNode|adoptNode)$/]", message: "No elements made by hand (script, iframe, ...): React makes them." },
+  { selector: "ImportExpression[source.type!='Literal']", message: "import() only with a fixed name." },
+  { selector: "CallExpression[callee.property.name='postMessage']", message: "No postMessage." },
+  { selector: "CallExpression[callee.property.name='addEventListener'][arguments.0.value='message']", message: "No message listener: nothing talks to this page from another window." },
+  { selector: "JSXOpeningElement:has(JSXAttribute[name.name='target'][value.value='_blank']):not(:has(JSXAttribute[name.name='rel'][value.value=/noopener/]))", message: "target=_blank needs rel=\"noopener noreferrer\"." },
+  { selector: "JSXOpeningElement:has(JSXAttribute[name.name='target'][value.value='_blank']):not(:has(JSXAttribute[name.name='rel'][value.value=/noreferrer/]))", message: "target=_blank needs rel=\"noopener noreferrer\"." },
+  { selector: "JSXAttribute[name.name=/^(href|src|action|formAction|poster|xlinkHref)$/][value.type='Literal'][value.value=/^([a-zA-Z][a-zA-Z0-9+.-]*:|\\/\\/)/]", message: "No literal address of another origin: the constant A043_URL is the only one." },
+  { selector: "JSXAttribute[name.name='style'] Property:not([key.value=/^--/]):not([key.name=/^(height|width|minHeight|minWidth|maxHeight|maxWidth)$/])", message: "style may carry only custom properties (--x) and sizes, never a value from the log." },
+];
+
 export default tseslint.config(
   { ignores: ["dist", "node_modules", "coverage"] },
   js.configs.recommended,
@@ -50,6 +72,7 @@ export default tseslint.config(
         { selector: "JSXAttribute[name.name='title'] > JSXExpressionContainer > :matches(TemplateLiteral, BinaryExpression)",
           message: "A title attribute may carry a string of the API as it is (already made visible and cut by the server) or a fixed text, never one built from several parts." },
         { selector: "JSXSpreadAttribute", message: "No attribute spread in our own markup: it could carry href/src/on* from data." },
+        ...BYPASS,
       ],
     },
   },
@@ -62,6 +85,7 @@ export default tseslint.config(
       { selector: "CallExpression[callee.property.name='insertAdjacentHTML']", message: "insertAdjacentHTML is forbidden." },
       { selector: "NewExpression[callee.name='Function']", message: "new Function is forbidden." },
       { selector: "JSXAttribute[name.name=/^(href|src|action|formAction|srcDoc)$/] > JSXExpressionContainer", message: "No dynamic href/src in components." },
+      ...BYPASS,
     ] },
   },
   {
@@ -69,7 +93,12 @@ export default tseslint.config(
     rules: { "no-restricted-globals": "off", "no-restricted-properties": "off" },
   },
   {
-    files: ["src/**/*.test.ts"],
+    // the one place that sets an attribute: the theme (a fixed name, a fixed value)
+    files: ["src/lib/prefs.ts"],
+    rules: { "no-restricted-syntax": ["error", ...BYPASS.filter((r) => !/setAttribute/.test(r.selector))] },
+  },
+  {
+    files: ["src/**/*.test.{ts,tsx}"],
     languageOptions: { globals: { ...globals.node } },
     rules: { "no-restricted-syntax": "off", "no-restricted-globals": "off", "no-restricted-properties": "off", "no-script-url": "off" },
   },
