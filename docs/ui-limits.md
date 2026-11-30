@@ -24,7 +24,8 @@ Das Dashboard liest das Audit-Log und zeigt es. Es gilt alles aus `docs/report-l
 - **Antworten anderer Form** (andere Version) zeigt die Seite als Fehlerseite „unlesbare Antwort (Version?)“; ein Banner „ok“ gibt es nie, wenn Angaben zur Kette fehlen.
 
 ## Was es nicht tut
-- **Kein Schreiben:** keine Freigaben, keine Änderung von Policy, Lock oder Log (die Inbox ist Stufe 5). Der Server kennt nur `GET` und `HEAD`, liest nie einen Request-Body und öffnet nie eine Datei zum Schreiben.
+- **Kein Schreiben (ohne `--inbox`):** keine Freigaben, keine Änderung von Policy, Lock oder Log. Der Server kennt nur `GET` und `HEAD`, liest nie einen Request-Body, öffnet nie eine Datei zum Schreiben, liest keinen Schlüssel und öffnet kein Zustandsverzeichnis.
+- **Mit `--inbox` ist das Dashboard nicht mehr nur lesend** (Stufe 5b, `docs/inbox-limits.md`): genau ein `POST`-Endpunkt (`/api/v1/inbox/<id>/decision`) schreibt eine signierte Entscheidung über einen offenen Aufruf. Er verlangt Token, eigenen `Origin`, `application/json`, den CSRF-Wert des Prozesses und einen Body bis 1 KB; höchstens 5 je Sekunde. Das Banner der Seite und die Startmeldung (stderr) sagen es.
 - **Keine Fremdquellen:** keine Bibliothek, kein CDN, keine Schrift von außen; Skripte und Stile liegen in eigenen Dateien (CSP ohne `unsafe-inline` und ohne `unsafe-eval`).
 - **Kein Zugriffsprotokoll:** der Server schreibt nichts je Anfrage auf die Ausgabe.
 

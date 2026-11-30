@@ -114,6 +114,8 @@ Warum 2 MB für Ergebnisse (statt der im Review beispielhaft genannten 4 MB): di
 
 ## 10. `approve` / `PendingQueue` (NIEDRIG/MITTEL)
 
+*Nachtrag Stufe 5b: Die `PendingQueue` und `pending-approvals.jsonl` sind entfernt; sie sind durch die signierte Verzeichnis-Warteschlange von `docs/SPEC-inbox.md` ersetzt. Der Text unten ist der Stand der Härtung 3b.*
+
 **Entscheidung (verbindlich).** Die Queue wird **nicht** an das Gateway angebunden (das wäre Stufe 5). Das Gateway fragt über die Elicitation des Clients oder lehnt ab.
 
 **Fix.** IDs sind zufällig (`secrets.token_hex(8)`; vorher `time-hash()%10000`: bei 300 Einträgen/s drei Kollisionen); die Rahmenfelder `id`, `created`, `status` können vom Aufrufer nicht überschrieben werden; Entscheidungen tragen `"signed": false`; Docstrings, CLI-Hinweis und README sagen ehrlich: nicht angebunden, Entscheidungen unsigniert; beschädigte Zeilen in der Datei brechen die Queue nicht. `--watch` aus der alten Spec bleibt **nicht umgesetzt**.
