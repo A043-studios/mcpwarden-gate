@@ -8,6 +8,14 @@
   python -m mcpwarden_gate scan   [--root DIR] [--home DIR] [--path FILE ...] [--client NAME ...] [--format text|json|sarif]
                            [--out FILE|-] [--fail-on LEVEL] [--policy P] [--suggest-policy FILE] [--force]
                                        static check of MCP client configurations (never starts a server)
+  python -m mcpwarden_gate diff   OLD.toml NEW.toml  (or --old OLD --new NEW) [--format text|json|sarif]
+                           [--out FILE|-] [--fail-on widening|changed|never] [--force]
+                                       what changed between two policy files, and in which direction
+  python -m mcpwarden_gate explain --policy P --profile X --tool SERVER.TOOL [--args JSON | --args-file FILE]
+                           [--labels U,D] [--calls N] [--calls-tool N] [--schema FILE] [--format text|json]
+                                       why a call would be allowed, denied or asked (the gateway's own decision)
+  python -m mcpwarden_gate explain --log PATH --event s-<sid>-<seq> [--policy P] [--format text|json]
+                                       the same for one row of the audit log
 """
 
 from __future__ import annotations
@@ -456,6 +464,152 @@ def scan_cmd(a, policy_given: bool) -> int:
     return 1 if sc.fails(res, a.fail_on) else 0
 
 
+def _emit_stdout(page: str, data: bytes) -> int:
+    """Write a rendered report to stdout. 0, or 2 when the reader went away (``| head``)."""
+    try:
+        buf = getattr(sys.stdout, "buffer", None)
+        if buf is not None:
+            sys.stdout.flush()
+            buf.write(data)
+            buf.flush()
+        else:
+            sys.stdout.write(page)
+            sys.stdout.flush()
+    except BrokenPipeError:
+        try:
+            os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        except (OSError, ValueError):
+            pass
+        return 2
+    return 0
+
+
+def _refuse_diff_target(out: str, inputs: list[str]) -> str | None:
+    """Why ``diff`` must not write ``out``, or None: a symbolic link, or one of the two policy files."""
+    if os.path.islink(out):
+        return "is a symbolic link"
+    target = os.path.realpath(out)
+    for p in inputs:
+        if os.path.realpath(p) == target:
+            return f"is one of the policy files ({_safe(os.path.basename(p))})"
+        try:
+            if os.path.exists(out) and os.path.exists(p) and os.path.samefile(out, p):
+                return f"is one of the policy files ({_safe(os.path.basename(p))})"
+        except OSError:
+            pass
+    return None
+
+
+def diff_cmd(a, paths: list[str]) -> int:
+    """Compare two policy files. Exit 0 no change reaches ``--fail-on``, 1 one does, 2 an unusable
+    input or output."""
+    from . import policydiff as pd
+    sides, failed = [], False
+    for which, path in zip(("old", "new"), paths):
+        try:
+            sides.append(pd.load_side(path))
+        except pd.DiffError as exc:
+            print(f"{which} policy: {exc}", file=sys.stderr)
+            failed = True
+    if failed:
+        return 2
+    old, new = sides
+    out = a.out or "-"
+    if out != "-":
+        why = _refuse_diff_target(out, paths)
+        if why is None and os.path.lexists(out) and not a.force:
+            why = "exists (use --force to overwrite it)"
+        if why:
+            print(f"refusing to write {_safe(out)}: it {why}", file=sys.stderr)
+            return 2
+    try:
+        changes = pd.compare(old, new)
+        render = {"json": pd.render_json, "sarif": pd.render_sarif}.get(a.format, pd.render_text)
+        page = render(old, new, changes)
+    except Exception as exc:         # a policy the comparison cannot handle must not become a traceback
+        print(f"cannot compare the policies: {type(exc).__name__}", file=sys.stderr)
+        return 2
+    data = page.encode("utf-8", "replace")
+    if out == "-":
+        if _emit_stdout(page, data):
+            return 2
+    else:
+        try:
+            _write_atomic(out, data)
+        except OSError as exc:
+            print(f"cannot write {_safe(out)}: {_safe(exc)}", file=sys.stderr)
+            return 2
+        s = pd.summary(changes)
+        print(f"diff: {s['widening']} widening, {s['changed']} changed, {s['narrowing']} narrowing -> {_safe(out)}",
+              file=sys.stderr)
+    return 1 if pd.fails(changes, a.fail_on) else 0
+
+
+def explain_cmd(a, policy_given: bool) -> int:
+    """Explain a call (dry run, ``--tool``) or a row of the audit log (``--event``). Nothing is written.
+    Exit 0 allow (dry run, text) or any successful json/log answer, 1 deny or ask (dry run, text), 2 error."""
+    from . import explain as ex
+    if a.out:
+        print("explain does not write files (--out is not supported)", file=sys.stderr)
+        return 2
+    if a.format == "sarif":
+        print("explain: --format is text or json", file=sys.stderr)
+        return 2
+    if bool(a.tool) == bool(a.event):
+        print("explain needs either --tool SERVER.TOOL (a dry run with --policy and --profile) "
+              "or --event ANCHOR (a look-back with --log)", file=sys.stderr)
+        return 2
+    pol = None
+    if policy_given or a.tool:
+        try:
+            pol = Policy.load(a.policy)
+        except Exception as exc:     # a policy that does not load must not become a traceback
+            print(f"cannot load the policy {_safe(a.policy)}: {type(exc).__name__}"
+                  + (f": {_safe(exc)}" if isinstance(exc, (OSError, ValueError)) else ""), file=sys.stderr)
+            return 2
+    try:
+        if a.event:
+            from . import logmodel
+            log = a.log or (str(pol.audit_log) if pol is not None and pol.audit_log else None)
+            if not log:
+                raise ex.ExplainError("--event needs --log (or a policy with an audit_log)")
+            if len(a.event) > 200:
+                raise ex.ExplainError("the event anchor is too long")
+            try:
+                model = logmodel.load_model(log, policy=pol)
+            except OSError as exc:
+                raise ex.ExplainError(f"cannot read the audit log: {_safe(exc.strerror or type(exc).__name__)}") from None
+            doc = ex.from_log(model, a.event, pol, a.policy if pol is not None else "")
+            rc = 0
+        else:
+            if a.args is not None and a.args_file is not None:
+                raise ex.ExplainError("use --args or --args-file, not both")
+            if a.args_file is not None:
+                args = ex.parse_json_object(ex.read_small_file(a.args_file, "the arguments file"), "the arguments file")
+            else:
+                args = ex.parse_json_object(a.args, "--args") if a.args is not None else {}
+            schema = None
+            if a.schema:
+                schema = ex.parse_json_object(ex.read_small_file(a.schema, "the schema file"), "the schema file")
+            if (a.calls is not None and a.calls < 0) or (a.calls_tool is not None and a.calls_tool < 0):
+                raise ex.ExplainError("--calls and --calls-tool are whole numbers of 0 or more")
+            labels = ex.parse_labels(a.labels, pol.initial_labels)
+            run = ex.dry_run(pol, a.policy, a.profile, a.tool, args, labels=labels, calls=a.calls or 0,
+                             calls_tool=a.calls_tool or 0, schema=schema)
+            doc = run.doc
+            rc = 0 if run.decision == "allow" else 1
+    except ex.ExplainError as exc:
+        print(f"explain: {exc}", file=sys.stderr)
+        return 2
+    except Exception as exc:         # hostile input must not become a traceback
+        print(f"explain: cannot explain: {type(exc).__name__}", file=sys.stderr)
+        return 2
+    page = ex.render_json(doc) if a.format == "json" else ex.render_text(doc)
+    if _emit_stdout(page, page.encode("utf-8", "replace")):
+        return 2
+    return 0 if a.format == "json" else rc
+
+
 def test_cmd(policy: Policy, profile: str) -> int:
     """Gate a policy before you trust it: attack it with the probe (Paper 3). Zero escapes passes."""
     rc = probe(policy, profile)
@@ -497,7 +651,8 @@ def lock(policy: Policy, start_changed: bool = False) -> int:
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="mcpwarden-gate", description="Policy gateway for the Model Context Protocol")
     p.add_argument("command", choices=["run", "review", "lock", "probe", "approve",
-                                        "derive", "test", "export", "evidence", "report", "scan"])
+                                        "derive", "test", "export", "evidence", "report", "scan", "diff", "explain"])
+    p.add_argument("files", nargs="*", help="diff: OLD NEW (two policy files; or use --old and --new)")
     p.add_argument("--policy", default=None, help="policy file (default gateway.toml; report: the allowlist is only used when given)")
     p.add_argument("--profile", default="default")
     p.add_argument("--verbose", action="store_true", help="echo audit events to stderr")
@@ -510,7 +665,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--meta", help="derive: tool metadata (JSON)")
     p.add_argument("--out", default=None,
                    help="derive/export: output path, or - for stdout (default -); report: HTML file (default mcpwarden-gate-report.html); scan: output file (default -)")
-    p.add_argument("--log", help="report: audit log file or directory (default: audit_log of the policy)")
+    p.add_argument("--log", help="report: audit log file or directory (default: audit_log of the policy); explain: the log to look in")
     p.add_argument("--title", default="mcpwarden-gate report", help="report: title of the page")
     p.add_argument("--seal", help="evidence: write a sealed bundle to this path")
     p.add_argument("--verify", help="evidence: verify a sealed bundle at this path")
@@ -524,12 +679,33 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--path", action="append", help="scan: read only this file (repeatable, no automatic search)")
     p.add_argument("--client", action="append", choices=["claude-desktop", "claude-code", "cursor", "vscode", "generic"],
                    help="scan: restrict the search to this client (repeatable)")
-    p.add_argument("--format", choices=["text", "json", "sarif"], default="text", help="scan: output format")
-    p.add_argument("--fail-on", choices=["critical", "high", "medium", "low", "info", "never"], default="high",
-                   help="scan: exit 1 when a finding has this level or higher (default high)")
+    p.add_argument("--format", choices=["text", "json", "sarif"], default="text",
+                   help="scan, diff: text, json or sarif; explain: text or json")
+    p.add_argument("--fail-on", default=None,
+                   help="scan: critical|high|medium|low|info|never, exit 1 when a finding has this level or higher "
+                        "(default high); diff: widening|changed|never, exit 1 when a change has this stage or higher "
+                        "(default widening)")
+    p.add_argument("--old", help="diff: the old policy file (instead of the first positional)")
+    p.add_argument("--new", help="diff: the new policy file (instead of the second positional)")
+    p.add_argument("--tool", help="explain: SERVER.TOOL of the call to explain (dry run)")
+    p.add_argument("--args", help="explain: the call's arguments as a JSON object (values are never printed)")
+    p.add_argument("--args-file", help="explain: the call's arguments as a JSON file")
+    p.add_argument("--labels", help="explain: labels the session holds before the call, e.g. U,D or none (default: initial_labels)")
+    p.add_argument("--calls", type=int, help="explain: calls the session already made (circuit breaker)")
+    p.add_argument("--calls-tool", type=int, help="explain: of them, calls to this tool (default 0)")
+    p.add_argument("--schema", help="explain: the tool's inputSchema as a JSON file (default: unknown)")
+    p.add_argument("--event", help="explain: anchor of a row of the audit log (s-<sid>-<seq>), with --log")
     p.add_argument("--suggest-policy", help="scan: write a starting gateway.toml (no tools, deny by default) to this path")
     p.add_argument("--run", action="store_true", help="scan: dynamic checks (not implemented yet; exits 2)")
-    a = p.parse_args(argv)
+    a = p.parse_intermixed_args(argv)
+    fail_levels = {"diff": ["widening", "changed", "never"]}.get(
+        a.command, ["critical", "high", "medium", "low", "info", "never"])
+    if a.fail_on is None:
+        a.fail_on = "widening" if a.command == "diff" else "high"
+    elif a.fail_on not in fail_levels:
+        p.error(f"argument --fail-on: invalid choice: {a.fail_on!r} (choose from {', '.join(fail_levels)})")
+    if a.files and a.command != "diff":
+        p.error("unrecognized arguments: " + " ".join(a.files))
     policy_given = a.policy is not None
     a.policy = a.policy or "gateway.toml"
     if sum(map(bool, (a.verify, a.verify_log, a.seal))) > 1:
@@ -540,6 +716,15 @@ def main(argv: list[str] | None = None) -> int:
         return evidence_cmd(None, a.seal, a.verify)   # verify needs only the sealed file
     if a.command == "scan":
         return scan_cmd(a, policy_given)
+    if a.command == "diff":
+        if (a.old or a.new) and a.files:
+            p.error("diff: give the two files either as OLD NEW or with --old and --new, not both")
+        paths = [a.old, a.new] if (a.old or a.new) else list(a.files)
+        if len(paths) != 2 or not all(paths):
+            p.error("diff needs two policy files: diff OLD NEW (or --old OLD --new NEW)")
+        return diff_cmd(a, paths)
+    if a.command == "explain":
+        return explain_cmd(a, policy_given)
     if a.command == "report":
         try:
             pol = Policy.load(a.policy) if (policy_given or not a.log) else None

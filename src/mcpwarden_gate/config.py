@@ -81,7 +81,12 @@ class Policy:
     @classmethod
     def load(cls, path: str | Path) -> "Policy":
         path = Path(path).resolve()
-        data = _read_policy(path)
+        return cls.from_bytes(path, _read_policy(path))
+
+    @classmethod
+    def from_bytes(cls, path: Path, data: bytes) -> "Policy":
+        """The policy in ``data`` (the bytes of the file at ``path``, already read): paths in it are
+        relative to ``path``'s directory. ``load`` is this plus the safe read."""
         raw = tomllib.loads(data.decode("utf-8"))
         _keys(raw, {"gateway", "servers", "profiles", "controls"}, "policy file", "section")
         gw = _table(raw.get("gateway", {}), "[gateway]")
