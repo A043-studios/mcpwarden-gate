@@ -25,7 +25,7 @@ Siehe `AGENTS.md`. Kurz: Jede Stufe hat eine Spec in `docs/`. Ein Builder setzt 
 | 3b | Härtung der Upstream-Basis (Review: Schema ohne properties, Egress-Formen, Markdown, lock/Lockfile, Limits, Umgebung, strikte Policy) | `docs/SPEC-base-hardening.md` | fertig (1539 Tests) |
 | 4 | Datenschicht (`logmodel`, `logtail`) und `mcpwarden-ui`, lokales Dashboard (nur lesend) | `docs/SPEC-ui.md` | fertig (zwei Review-Runden; E2E mit echtem Fremdserver und Screenshots in `docs/e2e/`) |
 | 5a | Policy-Diff (`diff`), `explain`, Flow-Marke im Dashboard | `docs/SPEC-diff-explain.md` | fertig (Review und Fixer durch, 3585 Tests) |
-| 5b | Approvals-Inbox lokal (`approval = "inbox"`, Verzeichnis-Warteschlange, signierte Einmal-Entscheidungen, `approve` neu, `mcpwarden-ui --inbox`) | `docs/SPEC-inbox.md`, `docs/inbox-limits.md` | gebaut, Spec-Tests und Review offen |
+| 5b | Lokale Approvals-Inbox (`approval = "inbox"`, `approve`, `mcpwarden-ui --inbox`) | `docs/SPEC-inbox.md` | fertig (Review und Fixer durch, 3998 Tests; E2E in `docs/e2e/`; Grenze: kein Schutz gegen Prozesse desselben Benutzers) |
 | 6+ | B1–B7, D2, F1, UI-4b/5 laut Roadmap | – | später |
 
 ## Abnahme jeder Stufe
