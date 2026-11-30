@@ -1,5 +1,7 @@
 # Agenten-Protokoll
 
+> Wer neu einsteigt: zuerst `HANDOVER.md` (Stand, nächste Schritte, Regeln, Stolpersteine).
+
 Rollen, jede in einem eigenen Git-Worktree/Branch, nie zwei Schreiber auf denselben Dateien:
 
 | Rolle | Darf lesen | Darf schreiben | Aufgabe |

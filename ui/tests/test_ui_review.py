@@ -1,9 +1,10 @@
 """Findings A1 to A14 of review 4b (docs/SPEC-ui.md, "Entscheidungen (Review 4b)").
 
 Every test here failed against the reviewed code (red tests first). Anything that can hang runs in a child
-process with a timeout. The logic of the page that needs no DOM (``static/logic.js``: validation, paging step,
-signatures, fragment parsing, text tables) is run with node when it is available; the DOM parts (focus
-restore) were checked in the built-in browser (see the report).
+process with a timeout. The logic of the page that needs no DOM (validation, paging step, signatures, fragment
+parsing, text tables) is TypeScript in ``ui/frontend/src/lib`` and is tested with vitest (``src/lib/logic.test.ts``);
+answers of a REAL server are run through the same validators by ``test_a12_*`` below (a bridge to vitest, skipped without
+node and ``npm ci``). The DOM parts (focus restore) were checked in the built-in browser (see docs/ui2-frontend.md).
 """
 
 from __future__ import annotations
@@ -23,8 +24,8 @@ from pathlib import Path
 
 import pytest
 
-from uihelpers import (REPO, SID1, SID2, SessionWriter, allowed, blocked, dangerous, ev_row, http_raw, rows, run_cli,
-                       server_env, start_server, walk_strings, write_log)
+from uihelpers import (ENTRY_CSS, ENTRY_JS, FRONTEND, REPO, SID1, SID2, SessionWriter, allowed, blocked, dangerous, ev_row,
+                       frontend_sources, http_raw, rows, run_cli, server_env, start_server, walk_strings, write_log)
 
 STATIC = REPO / "ui" / "src" / "mcpwarden_ui" / "static"
 HAVE_NODE = shutil.which("node") is not None
@@ -347,13 +348,14 @@ def test_a4_the_whole_allowlist_is_applied_even_where_the_view_cuts_it(tmp_path,
 
 
 def test_a4_the_frontend_says_what_the_policy_view_cut(small):
-    views = (STATIC / "views.js").read_text()
+    src = frontend_sources()
+    text = "\n".join(src.values())
     for needle in ("servers_truncated", "egress_allow_truncated", "tools_truncated", "profiles_truncated",
                    "size_truncated", "gekürzt"):
-        assert needle in views, needle
-    app = (STATIC / "app.js").read_text()
+        assert needle in text, needle
     # the targets view needs the policy too (it says when the allowlist is shown cut but applied in full)
-    assert re.search(r'route\.view === "egress"[^}]*policy', app, re.S)
+    lists = src["pages/lists.tsx"]
+    assert re.search(r"export function EgressPage[\s\S]*?usePolicy\(d", lists) and "egress_allow_truncated" in lists
 
 
 # =========================================================================== A6: no way out without an answer
@@ -376,7 +378,7 @@ ODD_QUERIES = ["?after=%00", "?after=%ff", "?after=1&&limit=2", "?after&limit", 
 @pytest.mark.parametrize("q", ODD_QUERIES)
 def test_a6_every_query_gets_an_http_answer(small, server_factory, q):
     srv = server_factory(small)
-    for path in (f"/api/v1/sessions/{SID1}{q}", f"/api/v1/model{q}", f"/api/v1/health{q}", f"/app.js{q}"):
+    for path in (f"/api/v1/sessions/{SID1}{q}", f"/api/v1/model{q}", f"/api/v1/health{q}", f"{ENTRY_JS}{q}"):
         out = raw_get(srv.port, path, token=srv.token)
         assert out.startswith(b"HTTP/1.1 "), (path, out[:80])
         assert first_status(out)[9:12] in (b"200", b"400", b"404"), (path, first_status(out))
@@ -493,7 +495,7 @@ def test_a14a_read_errors_are_counted_and_shown(small):
 
 
 def test_a14a_the_banner_says_it():
-    text = (STATIC / "views.js").read_text() + (STATIC / "app.js").read_text()
+    text = "\n".join(frontend_sources().values())
     assert "Lesefehler" in text and "read_errors" in text and "veraltet" in text
 
 
@@ -512,8 +514,8 @@ def test_a14b_the_ui_uses_only_public_names_and_pins_the_core():
     assert '"mcpwarden-gate>=1.1.0.dev0,<1.2"' in pyproject
 
 
-@pytest.mark.parametrize("a,b", [("/index.html?x", "/index.html"), ("/?x", "/"), ("/app.js?x=1", "/app.js"),
-                                 ("/style.css?v=3", "/style.css")])
+@pytest.mark.parametrize("a,b", [("/index.html?x", "/index.html"), ("/?x", "/"), (ENTRY_JS + "?x=1", ENTRY_JS),
+                                 (ENTRY_CSS + "?v=3", ENTRY_CSS)])
 def test_a14c_a_query_is_ignored_for_static_files(small, server_factory, a, b):
     srv = server_factory(small)
     ra, rb = http_raw(srv.port, "GET", a), http_raw(srv.port, "GET", b)
@@ -552,27 +554,14 @@ def test_stream_later_updates_are_not_initial(tmp_path, server_factory):
         st.close()
 
 
-# =========================================================================== the page logic (node)
-def node_json(script: str, *, timeout: float = 30.0):
-    """Run ``script`` (it can use ``L``, the exports of static/logic.js) and return its JSON result."""
-    prog = ("import * as L from " + json.dumps((STATIC / "logic.js").as_uri()) + ";\n" + textwrap.dedent(script) +
-            "\n")
-    with tempfile.NamedTemporaryFile("w", suffix=".mjs", delete=False) as f:
-        f.write(prog)
-        name = f.name
-    try:
-        r = subprocess.run(["node", "--experimental-default-type=module", name], capture_output=True, text=True,
-                           timeout=timeout)
-    except subprocess.TimeoutExpired:
-        pytest.fail("node still running after the timeout")
-    finally:
-        os.unlink(name)
-    assert r.returncode == 0, r.stderr[-1500:]
-    return json.loads(r.stdout.strip().splitlines()[-1])
+# =========================================================================== the page logic (vitest, TypeScript)
+HAVE_VITEST = (FRONTEND / "node_modules" / ".bin" / "vitest").exists() and shutil.which("node") is not None
+vitest_only = pytest.mark.skipif(not HAVE_VITEST, reason="node or ui/frontend/node_modules (npm ci) not available")
 
 
 @pytest.fixture(scope="module")
-def real_model(tmp_path_factory):
+def real_answers(tmp_path_factory):
+    """The answers of a real dashboard, with and without a policy, over a log written by a real gateway run's shape."""
     base = tmp_path_factory.mktemp("rm")
     now = time.time()
     recs = rows(SID1, [
@@ -584,205 +573,83 @@ def real_model(tmp_path_factory):
         ev_row("server_quarantined", server="weather", reason="start command changed"),
         ev_row("result_cleaned", tool="a.b"),
     ], ts0=now - 100)
-    srv = start_server(write_log(base / "m.jsonl", recs))
+    log = write_log(base / "m.jsonl", recs)
+    pol = write_policy(base, servers=2, egress=3, tools=2, profiles=1)
+    srv = start_server(log, policy=pol)
+    bare = start_server(log)
     try:
         model = srv.model()
-        page = srv.api(f"/sessions/{SID1}?cursor=0").json()
-        path = base / "model.json"
-        path.write_text(json.dumps({"model": model, "page": page}))
+        out = {
+            "model": model, "nopolicy_model": bare.model(),
+            "page": srv.api(f"/sessions/{SID1}?cursor=0").json(),
+            "policy": srv.api("/policy").json(), "nopolicy": bare.api("/policy").json(),
+            "stats": srv.api(f"/stats?from={int(now - 3600)}&to={int(now + 60)}&bucket=hour").json(),
+            "expect": {"log_name": log.name, "policy_name": pol.name},
+        }
+        path = base / "real-api.json"
+        path.write_text(json.dumps(out))
         yield path
     finally:
         srv.stop()
+        bare.stop()
 
 
-@node_only
-def test_a11_prototype_names_have_no_text_and_no_crash():
-    out = node_json("""
-        const names = ["constructor", "toString", "__proto__", "hasOwnProperty", "valueOf", "isPrototypeOf"];
-        console.log(JSON.stringify({
-          proto: names.map((n) => L.kindText(n) === undefined || L.kindText(n) === null),
-          known: typeof L.kindText("call_allowed"),
-          own: [L.own({a: 1}, "a"), L.own({a: 1}, "toString") ?? null, L.own({a: 1}, 5) ?? null],
-          outcome: names.map((n) => L.outcomeText(n) ?? null), outcomeKnown: L.outcomeText("blocked"),
-          state: names.map((n) => L.stateHint(n) ?? null), group: names.map((n) => L.groupLabel(n) ?? null),
-        }));
-    """)
-    assert all(out["proto"]) and out["known"] == "string"
-    assert out["own"] == [1, None, None]
-    assert out["outcome"] == [None] * 6 and out["outcomeKnown"] == "blockiert"
-    assert out["state"] == [None] * 6
-    assert out["group"] == ["constructor", "toString", "__proto__", "hasOwnProperty", "valueOf", "isPrototypeOf"]
-
-
-def test_a11_no_direct_indexing_of_text_tables_by_log_strings():
-    table = re.compile(r"\b(KIND_TEXT|OUTCOME_TEXT|STATE_HINT|GROUPS|NAMES|MARKS|TRUNC_TEXT)\s*\[")
-    for path in sorted(STATIC.glob("*.js")):
-        if path.name == "logic.js":
-            continue
-        m = table.search(path.read_text())
-        assert not m, f"{path.name}: direct index {m.group(0)}: use own()/kindText() (prototype names are log strings)"
-
-
-@node_only
-def test_a12_a_real_model_validates_and_broken_shapes_do_not(real_model):
-    out = node_json(f"""
-        import fs from "node:fs";
-        const {{ model, page }} = JSON.parse(fs.readFileSync({json.dumps(str(real_model))}, "utf8"));
-        const clone = () => JSON.parse(JSON.stringify(model));
-        const muts = {{
-          no_sessions: (m) => delete m.sessions, sessions_obj: (m) => m.sessions = {{}}, session_null: (m) => m.sessions[0] = null,
-          session_events_str: (m) => m.sessions[0].events = "3", session_state_num: (m) => m.sessions[0].state = 5,
-          no_chain: (m) => delete m.chain, chain_ok_str: (m) => m.chain.ok = "yes", chain_no_ok: (m) => delete m.chain.ok,
-          ordered_obj: (m) => m.chain.ordered = {{}}, ordered_item: (m) => m.chain.ordered[0] = 5,
-          no_summary: (m) => delete m.summary, summary_calls: (m) => m.summary.calls = "x", truncated_null: (m) => m.summary.truncated = null,
-          blocks_str: (m) => m.blocks = "x", block_tools: (m) => m.blocks[0].tools = "t", block_reasons: (m) => m.blocks[0].reasons = null,
-          egress_obj: (m) => m.egress = {{}}, egress_host: (m) => m.egress[0].host = 5,
-          approvals_null: (m) => m.approvals = null, quarantine_str: (m) => m.quarantine = "q",
-          version: (m) => m.model_version = 2, version_missing: (m) => delete m.model_version,
-          array: (m) => m,
-        }};
-        const res = {{ good: L.validateModel(model), arr: L.validateModel([]) !== null, nul: L.validateModel(null) !== null,
-                      str: L.validateModel("x") !== null, bad: {{}} }};
-        for (const [k, f] of Object.entries(muts)) {{
-          if (k === "array") continue;
-          const m = clone(); f(m); res.bad[k] = L.validateModel(m) !== null;
-        }}
-        res.pageGood = L.validatePage(page);
-        const p1 = JSON.parse(JSON.stringify(page)); p1.events = "x"; res.pageEvents = L.validatePage(p1) !== null;
-        const p2 = JSON.parse(JSON.stringify(page)); p2.events[0] = 4; res.pageItem = L.validatePage(p2) !== null;
-        const p3 = JSON.parse(JSON.stringify(page)); p3.next_cursor = "3"; res.pageCursor = L.validatePage(p3) !== null;
-        const p4 = JSON.parse(JSON.stringify(page)); delete p4.truncated; res.pageTrunc = L.validatePage(p4) !== null;
-        console.log(JSON.stringify(res));
-    """)
-    assert out["good"] is None and out["pageGood"] is None
-    assert out["arr"] and out["nul"] and out["str"]
-    assert all(out["bad"].values()), [k for k, v in out["bad"].items() if not v]
-    assert out["pageEvents"] and out["pageItem"] and out["pageCursor"] and out["pageTrunc"]
-
-
-@node_only
-def test_a12_the_banner_never_says_ok_for_a_model_that_lacks_fields(real_model):
-    out = node_json(f"""
-        import fs from "node:fs";
-        const {{ model }} = JSON.parse(fs.readFileSync({json.dumps(str(real_model))}, "utf8"));
-        const c = () => JSON.parse(JSON.stringify(model));
-        const a = c(); delete a.chain.ok;
-        const b = c(); b.chain.ok = "true";
-        const d = c(); delete d.chain;
-        const e = c(); e.chain.ok = false;
-        const f = c(); f.chain.ordered = [{{code: "x", severity: "problem", text: "x", detail: ""}}];
-        console.log(JSON.stringify({{ real: L.bannerState(model), noOk: L.bannerState(a), strOk: L.bannerState(b),
-          noChain: L.bannerState(d), broken: L.bannerState(e), problem: L.bannerState(f), empty: L.bannerState({{}}),
-          nul: L.bannerState(null) }}));
-    """)
-    assert out["real"] in ("ok", "warn")
-    assert out["noOk"] == out["strOk"] == out["noChain"] == out["empty"] == out["nul"] == "unknown"
-    assert out["broken"] == "broken" and out["problem"] == "broken"
-
-
-@node_only
-def test_a12_the_policy_answer_is_validated_too(tmp_path, small, server_factory):
-    pol = write_policy(tmp_path, servers=2, egress=3, tools=2, profiles=1)
-    srv = server_factory(small, policy=pol)
-    good = srv.api("/policy").json()
-    unknown = {"known": False}
-    out = node_json(f"""
-        const good = {json.dumps(good)};
-        const c = () => JSON.parse(JSON.stringify(good));
-        const muts = {{ servers: (p) => p.servers = "x", server_item: (p) => p.servers[0] = 5, start: (p) => p.servers[0].start = "x",
-          tools: (p) => p.servers.find((x) => x.tools.length).tools[0].recipient_args = null, profiles: (p) => p.profiles = {{}}, egress: (p) => p.egress_allow = [1],
-          limits: (p) => p.limits.max_calls = "5", controls: (p) => p.controls = null, known: (p) => delete p.known }};
-        const res = {{ good: L.validatePolicy(good), unknown: L.validatePolicy({json.dumps(unknown)}), bad: {{}},
-                      str: L.validatePolicy("x") !== null, nul: L.validatePolicy(null) !== null }};
-        for (const [k, f] of Object.entries(muts)) {{ const p = c(); f(p); res.bad[k] = L.validatePolicy(p) !== null; }}
-        console.log(JSON.stringify(res));
-    """)
-    assert out["good"] is None and out["unknown"] is None and out["str"] and out["nul"]
-    assert all(out["bad"].values()), [k for k, v in out["bad"].items() if not v]
+@vitest_only
+def test_a12_the_answers_of_a_real_server_pass_the_validators_of_the_page(real_answers):
+    """The validators (A12) and the model's ``source`` are run by vitest on what a real server sends."""
+    r = subprocess.run(["npx", "--no-install", "vitest", "run", "src/lib/real-api.test.ts"], cwd=str(FRONTEND),
+                       env={**os.environ, "MWG_REAL_API": str(real_answers)}, capture_output=True, text=True, timeout=180)
+    assert r.returncode == 0, (r.stdout + r.stderr)[-3000:]
+    assert re.search(r"Tests\s+6 passed", r.stdout + r.stderr), (r.stdout + r.stderr)[-1500:]
 
 
 def test_a12_the_page_has_an_unreadable_answer_page():
-    text = "\n".join(p.read_text() for p in STATIC.glob("*.js"))
-    assert "unlesbare Antwort" in text and "Version" in text and "validateModel(" in text and "validatePage(" in text
-
-
-@node_only
-def test_a3_the_client_step_detects_a_page_without_progress():
-    out = node_json("""
-        console.log(JSON.stringify([
-          L.pageStep(0, {events: [1, 2, 3], next_cursor: 3, truncated: true}),
-          L.pageStep(3, {events: [], next_cursor: 3, truncated: true}),
-          L.pageStep(3, {events: [1], next_cursor: 2, truncated: true}),
-          L.pageStep(0, {events: [1], next_cursor: "x", truncated: false}),
-          L.pageStep(0, {events: [], next_cursor: 0, truncated: false}),
-          L.pageStep(5, {events: [], next_cursor: 4, truncated: false}),
-          L.pageStep(0, {events: [1], next_cursor: 1.5, truncated: false}),
-          L.pageStep(0, {events: [1], truncated: false}),
-        ]));
-    """)
-    assert out[0] == {"cursor": 3, "more": True, "error": False}
-    assert out[1]["error"] is True and out[2]["error"] is True and out[3]["error"] is True
-    assert out[4] == {"cursor": 0, "more": False, "error": False}
-    assert out[5] == {"cursor": 4, "more": False, "error": False}
-    assert out[6]["error"] is True and out[7]["error"] is True
+    src = frontend_sources()
+    text = "\n".join(src.values())
+    assert "Unlesbare Antwort" in text and "Version" in text
+    api = src["lib/api.ts"]
+    assert "validateModel(" in api and "validatePage(" in api and "validatePolicy(" in api and "validateStats(" in api
+    assert "BAD" in src["pages/lists.tsx"] or "modelError" in src["App.tsx"]
+    # a model that cannot be read shows nothing of itself, not even a chain status
+    app = src["App.tsx"]
+    assert re.search(r"unreadable = !!d\.modelError && !d\.model", app) and "unreadable ? null : <Page" in app
 
 
 def test_a3_the_client_pages_by_cursor_and_flags_a_stuck_page():
-    app = (STATIC / "app.js").read_text()
-    assert "cursor=" in app and "pageStep(" in app and "bucket.error" in app
-
-
-@node_only
-def test_a5_fragments_with_a_token_or_a_code_are_recognised():
-    tok = "A" * 43
-    code = "B" * 22
-    out = node_json(f"""
-        console.log(JSON.stringify([L.parseCredential("#t={tok}"), L.parseCredential("#c={code}"),
-          L.parseCredential("#/sessions"), L.parseCredential("#t=short"), L.parseCredential("#c="), L.parseCredential(""),
-          L.parseCredential("#t={tok}&c={code}"), L.parseCredential("#x=1&t={tok}"), L.parseCredential("#t=" + "A".repeat(200)),
-          L.parseCredential("#t={tok}<script>"), L.parseCredential("#c={code}!")]));
-    """)
-    assert out[0] == {"kind": "t", "value": tok} and out[1] == {"kind": "c", "value": code}
-    assert out[2] is None and out[3] is None and out[4] is None and out[5] is None
-    assert out[6] == {"kind": "t", "value": tok}
-    assert out[7] == {"kind": "t", "value": tok}
-    assert out[8] is None and out[9] is None and out[10] is None
+    src = frontend_sources()
+    assert "cursor=" in src["lib/api.ts"]
+    events = src["lib/events.ts"]
+    assert "pageStep(" in events and "bucket.error" in events and "step.error" in events
 
 
 def test_a5_the_page_handles_a_new_fragment_while_open():
-    app = (STATIC / "app.js").read_text()
-    net = (STATIC / "net.js").read_text()
-    assert re.search(r"hashchange[\s\S]{0,600}takeCredential\(", app), "hashchange does not look for a token or code"
-    assert "/api/v1/handoff" in net and "X-Handoff" in net and "replaceState" in net
-    assert "restart" in app.lower() or "neu starten" in app.lower() or "resetAll" in app
+    src = frontend_sources()
+    hook, api = src["hooks/use-dashboard.ts"], src["lib/api.ts"]
+    assert re.search(r"hashchange[\s\S]{0,900}takeCredential\(", hook) or re.search(r"takeCredential\([\s\S]{0,900}hashchange", hook), \
+        "hashchange does not look for a token or code"
+    assert "/api/v1/handoff" in api and "X-Handoff" in api and "replaceState" in api
+    assert "setDataEpoch" in hook and "setEpoch" in hook, "a new credential must start everything again"
 
 
-@node_only
-def test_a2_signatures_are_stable_and_change_with_content():
-    out = node_json("""
-        const a = {x: 1, y: [1, 2, {z: 3, w: 4}]};
-        const b = {y: [1, 2, {w: 4, z: 3}], x: 1};
-        const c = {x: 1, y: [1, 2, {w: 4, z: 5}]};
-        console.log(JSON.stringify([L.stableSig(a) === L.stableSig(b), L.stableSig(a) === L.stableSig(c),
-          L.stableSig(undefined), L.stableSig(null), L.stableSig("x") === L.stableSig("x")]));
-    """)
-    assert out[0] is True and out[1] is False and isinstance(out[2], str) and isinstance(out[3], str) and out[4] is True
+def test_a2_views_change_state_only_on_change_and_keep_focus():
+    """React keeps the DOM nodes (and with them focus, scroll and open details) of keyed rows; what the pages must do is
+    not to replace their state when nothing changed and to key rows by something stable. The real focus behaviour was
+    checked in the built-in browser with a log that grows (docs/ui2-frontend.md)."""
+    src = frontend_sources()
+    hook = src["hooks/use-dashboard.ts"]
+    assert "stableSig(" in hook and "modelSig" in hook, "an unchanged model must not be set again"
+    events = src["hooks/use-events.ts"]
+    assert events.count("bucketSig(") >= 3, "a bucket that did not change must not redraw the page"
+    assert "key={e.key}" in src["pages/live.tsx"], "feed rows are keyed by sid and anchor, not by position"
+    assert re.search(r"key=\{e\.anchor \|\| `i\$\{i\}`\}", src["pages/session.tsx"]), "timeline rows are keyed by their anchor"
+    assert "key={s.sid}" in src["pages/sessions.tsx"]
+    sig = src["lib/own.ts"]
+    assert "export function stableSig" in sig and "sort()" in sig
 
 
-def test_a2_views_rebuild_only_on_change_and_keep_focus():
-    views = (STATIC / "views.js").read_text()
-    dom = (STATIC / "dom.js").read_text()
-    assert "keepFocus(" in dom and "activeElement" in dom and "scrollTop" in dom and "data-key" in dom
-    assert views.count("stableSig(") >= 4, "the list views must compare a signature before they rebuild"
-    assert views.count("keepFocus(") >= 4
-    for name in ("viewSessions", "viewSession", "viewFeed"):
-        body = views[views.index(f"export function {name}("):]
-        body = body[:body.index("\nexport function ", 10)] if "\nexport function " in body[10:] else body
-        assert "keepFocus(" in body, name
-
-
-def test_the_new_module_is_served_and_pure():
-    from mcpwarden_ui import server
-    assert "/logic.js" in server.STATIC_FILES
-    text = (STATIC / "logic.js").read_text()
-    assert "document" not in text and "window" not in text and "import " not in text
+def test_the_logic_modules_are_pure():
+    """The modules with the page logic touch no page object (they can be read and tested without a browser)."""
+    src = frontend_sources()
+    for name in ("lib/own.ts", "lib/events.ts", "lib/inbox.ts", "lib/validate.ts", "lib/format.ts", "lib/range.ts", "lib/chain.ts"):
+        text = re.sub(r"//[^\n]*|/\*[\s\S]*?\*/", "", src[name])
+        assert not re.search(r"\bdocument\b|\bwindow\b|\blocalStorage\b|\bnavigator\b", text), name

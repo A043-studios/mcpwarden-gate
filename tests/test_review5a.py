@@ -694,42 +694,21 @@ def test_r10_no_hint_when_the_server_would_start(tmp_path):
 HAVE_NODE = shutil.which("node") is not None
 
 
-def _node(script):
-    prog = "import * as L from " + json.dumps((STATIC / "logic.js").as_uri()) + ";\n" + textwrap.dedent(script) + "\n"
-    f = Path(os.environ.get("TMPDIR", "/tmp")) / f"r11-{os.getpid()}.mjs"
-    f.write_text(prog)
-    try:
-        r = subprocess.run(["node", "--experimental-default-type=module", str(f)], capture_output=True, text=True,
-                           timeout=30)
-    finally:
-        f.unlink()
-    assert r.returncode == 0, r.stderr[-1500:]
-    return json.loads(r.stdout.strip().splitlines()[-1])
+FRONTEND_SRC = ROOT / "ui" / "frontend" / "src"
 
 
-@pytest.mark.skipif(not HAVE_NODE, reason="node not available")
 def test_r11_an_older_model_without_the_flow_fields_validates():
-    out = _node("""
-        const session = (extra) => ({ sid: "s", state: "open", events: 0, calls: 0, blocked: 0, asked: 0, stamped: 0,
-          granted: 0, start_ts: null, end_ts: null, rule_of_two_seq: null, ...extra });
-        const model = (s) => ({ model_version: 1, chain: { ok: true, ordered: [] },
-          summary: { sessions: 1, calls: 0, allowed: 0, blocked: 0, asked: 0, stamped: 0, granted: 0, truncated: {} },
-          sessions: [s], blocks: [], egress: [], approvals: [], quarantine: [] });
-        console.log(JSON.stringify({
-          old: L.validateModel(model(session({}))),
-          new_null: L.validateModel(model(session({ flow_trigger_seq: null, flow_trigger_control: null, flow_trigger_in_view: false }))),
-          new_set: L.validateModel(model(session({ flow_trigger_seq: 3, flow_trigger_control: "integrity", flow_trigger_in_view: true }))),
-          bad_seq: L.validateModel(model(session({ flow_trigger_seq: "3" }))) !== null,
-          bad_control: L.validateModel(model(session({ flow_trigger_control: 5 }))) !== null,
-          bad_view: L.validateModel(model(session({ flow_trigger_in_view: "yes" }))) !== null,
-        }));
-    """)
-    assert out["old"] is None and out["new_null"] is None and out["new_set"] is None, out
-    assert out["bad_seq"] and out["bad_control"] and out["bad_view"], out
+    """Moved from node (logic.js) to vitest: ui/frontend/src/lib/logic.test.ts ("an older model without the flow fields
+    validates" and the three rejections). Here: the validator still has the checks and the test exists."""
+    v = (FRONTEND_SRC / "lib" / "validate.ts").read_text(encoding="utf-8")
+    for key in ("flow_trigger_seq", "flow_trigger_control", "flow_trigger_in_view"):
+        assert f"s.{key} !== undefined" in v, key              # undefined (an older model) passes, a wrong type does not
+    t = (FRONTEND_SRC / "lib" / "logic.test.ts").read_text(encoding="utf-8")
+    assert "an older model without the flow fields validates" in t and "flow_seq_str" in t and "flow_in_view_str" in t
 
 
 def test_r11_the_card_says_no_information_for_a_missing_field():
-    text = (STATIC / "views.js").read_text(encoding="utf-8")
+    text = (FRONTEND_SRC / "i18n" / "de.ts").read_text(encoding="utf-8")
     assert "keine Angabe" in text and "nicht ausgelöst" in text
 
 

@@ -53,6 +53,40 @@ jobs:
       - name: the shipped policy is reviewable
         run: PYTHONPATH=src python -m mcpwarden_gate review --policy gateway.toml
 
+  frontend:
+    name: frontend (lint, types, tests, build, licenses)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: ui/frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "20"             # the version the lockfile was made and tested with (engines: >=20.14)
+      - name: install exactly the lockfile, no package scripts
+        run: npm ci --ignore-scripts
+      - name: lint (rules of docs/SPEC-ui2.md D5)
+        run: npm run lint
+      - name: types
+        run: npm run typecheck
+      - name: unit tests (pure logic, lint rules, colour contrast)
+        run: npm test
+      - name: build (checks the output for the strict CSP; writes dist/manifest.json)
+        run: npm run build
+      - name: licenses and supply chain (allowlist, integrity, exact versions)
+        run: npm run licenses
+      - name: ui/THIRD_PARTY.md is up to date
+        run: node scripts/third-party.mjs --check
+      - name: the checked-in build is reproducible (a rebuild must not change ui/src/mcpwarden_ui/static)
+        run: |
+          npm run build:install
+          git diff --exit-code -- ../src/mcpwarden_ui/static
+          test -z "$(git status --porcelain -- ../src/mcpwarden_ui/static)"
+
   packaging:
     name: install both packages and run the commands
     runs-on: ubuntu-latest
@@ -76,13 +110,21 @@ jobs:
           /tmp/pkgenv/bin/mcpwarden-ui --help > /dev/null
           /tmp/pkgenv/bin/mcpwarden-gate scan --help > /dev/null
           /tmp/pkgenv/bin/python - <<'PY'
+          # every file that manifest.json lists is in the installed package, byte for byte (assets/ and brand/ too)
+          import hashlib, json
           import importlib.resources as r
-          files = {p.name for p in r.files("mcpwarden_ui").joinpath("static").iterdir()}
-          need = {"index.html", "app.js", "style.css", "favicon.svg"}
-          missing = need - files
-          assert not missing, f"static files missing from the installed package: {sorted(missing)}"
-          print("static files present:", sorted(files))
+          root = r.files("mcpwarden_ui").joinpath("static")
+          manifest = json.loads(root.joinpath("manifest.json").read_text(encoding="utf-8"))
+          assert manifest["files"], "empty manifest"
+          for f in manifest["files"]:
+              data = root.joinpath(f["path"]).read_bytes()
+              assert hashlib.sha256(data).hexdigest() == f["sha256"], f["path"]
+          print("static files present and intact:", len(manifest["files"]))
           PY
+          # and the server accepts the installed build (it checks the manifest at the start)
+          printf '' > "$RUNNER_TEMP/empty.jsonl"
+          /tmp/pkgenv/bin/mcpwarden-ui --log "$RUNNER_TEMP/empty.jsonl" --port 0 --no-open > "$RUNNER_TEMP/ui.out" &
+          sleep 3; grep -q listening "$RUNNER_TEMP/ui.out"; kill %1
 
   policy-diff:
     name: policy diff against the base branch

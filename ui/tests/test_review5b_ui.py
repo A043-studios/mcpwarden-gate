@@ -23,9 +23,8 @@ sys.path.insert(0, str(HERE))
 
 import inboxkit as ik  # noqa: E402
 from inboxkit import Rig, make_req, make_state, write_json_atomic, write_policy  # noqa: E402
-from uihelpers import http_raw  # noqa: E402
+from uihelpers import frontend_sources, http_raw  # noqa: E402
 
-STATIC = REPO / "ui" / "src" / "mcpwarden_ui" / "static"
 ARGS = {"ids": [1, 2, 3], "note": "DELETE EVERYTHING"}
 
 
@@ -112,8 +111,11 @@ def test_s4_the_listing_names_foreign_destinations_first_and_how_many_there_are(
 
 
 def test_s4_the_page_says_how_many_destinations_it_does_not_show():
-    js = (STATIC / "inbox.js").read_text()
-    assert "weitere" in js and "dest_total" in js
+    src = frontend_sources()
+    # the count of all destinations is read from the answer, and the page says how many are not listed and warns above 20
+    assert "dest_total" in src["lib/inbox.ts"]
+    assert re.search(r"moreDests: \(n: number\) => `und \$\{n\} weitere Ziele werden hier nicht angezeigt`", src["i18n/de.ts"])
+    assert "I.moreDests(rest)" in src["pages/inbox.tsx"] and "total > 20" in src["pages/inbox.tsx"]
 
 
 def test_s9_a_non_ascii_digit_in_content_length_is_400_not_500(lab):

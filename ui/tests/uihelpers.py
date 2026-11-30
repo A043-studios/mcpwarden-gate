@@ -34,6 +34,61 @@ POLICY_A = hashlib.sha256(b"policy-a").hexdigest()
 SID1, SID2, SID3 = "0123456789abcdef", "fedcba9876543210", "00112233445566ff"
 SECRET = "S3CR3T-PAYLOAD-VALUE-9f8e7d"
 
+# ---- the checked-in build of the interface (docs/SPEC-ui2.md D3): the files the server serves are the ones that
+# static/manifest.json lists. The names of the bundles carry a content hash, so tests find them through the page.
+STATIC_DIR = REPO / "ui" / "src" / "mcpwarden_ui" / "static"
+FRONTEND = REPO / "ui" / "frontend"
+
+
+def static_manifest() -> dict:
+    return json.loads((STATIC_DIR / "manifest.json").read_text(encoding="utf-8"))
+
+
+def static_paths() -> list[str]:
+    """URL paths of every file of the build (as the manifest lists them), without '/' and '/manifest.json'."""
+    return ["/" + f["path"] for f in static_manifest()["files"]]
+
+
+_INDEX = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+ENTRY_JS = re.search(r'<script[^>]*type="module"[^>]*src="(/assets/[^"]+\.js)"', _INDEX).group(1)    # the app's module
+ENTRY_CSS = re.search(r'<link[^>]*rel="stylesheet"[^>]*href="(/assets/[^"]+\.css)"', _INDEX).group(1)
+FAVICON = "/brand/favicon.svg"
+
+
+def frontend_sources(*, with_tests=False, with_mock=False) -> dict[str, str]:
+    """Our own source text under ui/frontend/src (ts, tsx, css), keyed by path relative to ui/frontend/src. The
+    development fixtures (src/mock, hostile strings on purpose) and the tests are left out unless asked for."""
+    out = {}
+    root = FRONTEND / "src"
+    for f in sorted(root.rglob("*")):
+        if not f.is_file() or f.suffix not in (".ts", ".tsx", ".css"):
+            continue
+        rel = f.relative_to(root).as_posix()
+        if rel.startswith("mock/") and not with_mock:
+            continue
+        if (rel.endswith(".test.ts") or rel.endswith(".test.tsx")) and not with_tests:
+            continue
+        out[rel] = f.read_text(encoding="utf-8")
+    return out
+
+
+def jsx_attributes(text: str, names: tuple[str, ...]):
+    """(attribute, value) pairs of JSX attributes; a value is a quoted string or the text inside balanced braces."""
+    for m in re.finditer(r"\b(" + "|".join(names) + r")=", text):
+        i = m.end()
+        if text[i] in "\"'":
+            j = text.index(text[i], i + 1)
+            yield m.group(1), text[i:j + 1]
+        elif text[i] == "{":
+            depth, j = 0, i
+            while j < len(text):
+                depth += {"{": 1, "}": -1}.get(text[j], 0)
+                j += 1
+                if depth == 0:
+                    break
+            yield m.group(1), text[i:j]
+
+
 URL_RE = re.compile(r"http://127\.0\.0\.1:(\d+)/#t=([A-Za-z0-9_\-]+)")
 _DEFAULT = object()
 
