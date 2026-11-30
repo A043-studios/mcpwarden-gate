@@ -150,11 +150,10 @@ export function SessionPage({ d, sid, anchor }: { d: Dashboard; sid: string; anc
                     <TableCell>{e.seq === null ? "–" : formatInt(e.seq)}</TableCell>
                     <TableCell className="whitespace-nowrap">{formatRel(e.rel_ms)}</TableCell>
                     <TableCell className="min-w-44"><KindCell e={e} /></TableCell>
-                    <TableCell className="whitespace-nowrap">{e.tool ? <code>{e.tool}</code> : <Dash />}</TableCell>
-                    <TableCell className="whitespace-nowrap"><OutcomeCell outcome={e.outcome} /></TableCell>
+                    <TableCell className="[overflow-wrap:anywhere]">{e.tool ? <code>{e.tool}</code> : <Dash />}</TableCell>
+                    <TableCell className="[overflow-wrap:anywhere]"><OutcomeCell outcome={e.outcome} /></TableCell>
                     <TableCell className="min-w-56"><WhyCell e={e} /></TableCell>
                     <TableCell className="whitespace-nowrap"><LabelsCell e={e} /></TableCell>
-                    <TableCell className="whitespace-nowrap">{e.mode || <Dash />}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>

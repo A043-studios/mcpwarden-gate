@@ -5,6 +5,7 @@ import { CallsChart } from "@/components/calls-chart";
 import { ControlsDonut } from "@/components/controls-donut";
 import { HostsCard } from "@/components/hosts-card";
 import { KpiCards } from "@/components/kpi-cards";
+import { StatsNotes } from "@/components/stats-notes";
 import { LabelHistory } from "@/components/label-history";
 import { SessionsTable } from "@/components/sessions-table";
 import { CardSkeleton, ErrorNotice } from "@/components/states";
@@ -33,6 +34,7 @@ export function OverviewPage({ d }: { d: Dashboard }) {
 
       <section aria-label={de.pages.overview} className="flex flex-col gap-4" aria-busy={d.statsLoading}>
         <KpiCards stats={stats} model={model} />
+        <StatsNotes stats={stats} />
 
         {loadingFirst ? (
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-3 [&>*]:min-w-0">
@@ -41,7 +43,7 @@ export function OverviewPage({ d }: { d: Dashboard }) {
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-3 [&>*]:min-w-0">
-            <div className="lg:col-span-2"><CallsChart stats={stats} bucket={d.bucket} onBucket={d.setBucket} coarsened={stats?.truncated.bucket_coarsened === true || (stats !== null && stats.range.bucket !== d.bucket)} /></div>
+            <div className="lg:col-span-2"><CallsChart stats={stats} bucket={d.bucket} onBucket={d.setBucket} coarsened={Number(stats?.truncated.bucket_coarsened ?? 0) > 0 || (stats !== null && stats.range.bucket !== d.bucket)} /></div>
             <ControlsDonut stats={stats} />
             <div className="lg:col-span-2"><ToolsChart stats={stats} /></div>
             <HostsCard stats={stats} />
@@ -49,10 +51,10 @@ export function OverviewPage({ d }: { d: Dashboard }) {
         )}
 
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-3 [&>*]:min-w-0">
-          <LabelHistory sessions={sessions} />
-          <div className="lg:col-span-2">
+          <div className="lg:col-span-3">
             {model ? <SessionsTable sessions={sessions} total={sessions.length} /> : <CardSkeleton lines={4} />}
           </div>
+          <div className="lg:col-span-3"><LabelHistory sessions={sessions} /></div>
         </div>
       </section>
     </div>

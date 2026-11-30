@@ -16,13 +16,15 @@ describe("donutRows", () => {
     expect(rows.slice(0, 8).every((r) => !r.rest)).toBe(true);
   });
   it("a control that is really named like the collective slice stays a control and keeps its own row", () => {
-    const rows = donutRows(many(12, [{ control: de.controls.more, count: 99 }]));
-    const named = rows.filter((r) => r.name === de.controls.more && !r.rest);
-    const rest = rows.filter((r) => r.rest);
-    expect(named).toHaveLength(1);
-    expect(rest).toHaveLength(1);
-    expect(rest[0]?.name).not.toBe(de.controls.more);
-    expect(rest[0]?.name).toMatch(/^\(.*\)$/); // set apart in brackets: not a name that a log could carry unmarked
+    for (const odd of ["weitere", de.controls.more]) {
+      const rows = donutRows(many(12, [{ control: odd, count: 99 }]));
+      const named = rows.filter((r) => r.name === odd && !r.rest);
+      const rest = rows.filter((r) => r.rest);
+      expect(named, odd).toHaveLength(1);
+      expect(rest, odd).toHaveLength(1);
+      expect(new Set(rows.map((r) => r.key)).size).toBe(rows.length);
+    }
+    expect(de.controls.more).toMatch(/^\(.*\)$/); // set apart in brackets: not a name that a log carries unmarked
   });
   it("every row has its own key, even for equal names", () => {
     const rows = donutRows([{ control: "x", count: 5 }, { control: "x", count: 4 }, { control: de.controls.more, count: 3 }]);

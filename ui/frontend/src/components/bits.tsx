@@ -54,8 +54,14 @@ export function OutcomeCell({ outcome }: { outcome: string }) {
   return <span className={cn("inline-flex items-center gap-1", own(OUT_TONE, outcome))}>{Icon ? <Icon aria-hidden className="size-3.5 shrink-0" /> : null}{t}</span>;
 }
 
-export function KindCell({ e }: { e: Pick<EventRow, "kind" | "label"> }) {
-  return <span>{e.label || kindText(e.kind) || e.kind} <code className="text-muted-foreground">{e.kind}</code></span>;
+export function KindCell({ e }: { e: Pick<EventRow, "kind" | "label"> & { mode?: string } }) {
+  // the mode (stamp, ask, ...) stands under the event: a column of its own made the tables too wide
+  return (
+    <span>
+      {e.label || kindText(e.kind) || e.kind} <code className="text-muted-foreground">{e.kind}</code>
+      {e.mode ? <span className="block text-xs text-muted-foreground">{de.live.modeLabel}: {e.mode}</span> : null}
+    </span>
+  );
 }
 
 export function WhyCell({ e }: { e: Pick<EventRow, "control" | "reason"> }) {

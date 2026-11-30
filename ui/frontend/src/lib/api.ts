@@ -86,7 +86,8 @@ export type Decision = "grant" | "deny";
 
 export interface Transport {
   model(): Promise<Model>;
-  stats(p: StatsParams): Promise<Stats>;
+  /** `signal` cancels the request (a newer one replaces it, or the page that needs it was left). */
+  stats(p: StatsParams, signal?: AbortSignal): Promise<Stats>;
   health(): Promise<Health | null>;
   /** One page of the events of a session, by cursor (the index of the next row). */
   sessionPage(sid: string, cursor: number, limit: number): Promise<EventPage>;
@@ -133,8 +134,8 @@ export const realTransport: Transport = {
     if (validateModel(m) !== null) throw new NetError(BAD);
     return m as Model;
   },
-  async stats(p) {
-    const s = await getJson(`/api/v1/stats?${statsQuery(p)}`);
+  async stats(p, signal) {
+    const s = await getJson(`/api/v1/stats?${statsQuery(p)}`, signal);
     if (validateStats(s) !== null) throw new NetError(BAD);
     return s as Stats;
   },

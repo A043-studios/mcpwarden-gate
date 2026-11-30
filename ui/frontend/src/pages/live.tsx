@@ -88,6 +88,10 @@ export function LivePage({ d }: { d: Dashboard }) {
         ))}
       </ul>
 
+      <p className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
+        {de.live.sessionsNote(feed.sids.length, feed.total)}
+        {feed.sids.length < feed.total ? <Button variant="outline" size="sm" onClick={feed.loadMore}>{de.live.loadMoreSessions}</Button> : null}
+      </p>
       <p role="status" aria-live="polite" className="text-sm text-muted-foreground">{paused ? de.live.paused(pending) : de.live.matching(matching)}</p>
       {feed.error ? <Note>{de.live.loadError}</Note> : null}
 
@@ -109,11 +113,10 @@ export function LivePage({ d }: { d: Dashboard }) {
                     <TableCell className="whitespace-nowrap"><SessionLink sid={e.sid} /></TableCell>
                     <TableCell className="whitespace-nowrap"><SeqLink sid={e.sid} seq={e.seq} /></TableCell>
                     <TableCell className="min-w-44"><KindCell e={e} /></TableCell>
-                    <TableCell className="whitespace-nowrap">{e.tool ? <code>{e.tool}</code> : <Dash />}</TableCell>
-                    <TableCell className="whitespace-nowrap"><OutcomeCell outcome={e.outcome} /></TableCell>
+                    <TableCell className="[overflow-wrap:anywhere]">{e.tool ? <code>{e.tool}</code> : <Dash />}</TableCell>
+                    <TableCell className="[overflow-wrap:anywhere]"><OutcomeCell outcome={e.outcome} /></TableCell>
                     <TableCell className="min-w-56"><WhyCell e={e} /></TableCell>
                     <TableCell className="whitespace-nowrap"><LabelsCell e={e} /></TableCell>
-                    <TableCell className="whitespace-nowrap">{e.mode || <Dash />}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
