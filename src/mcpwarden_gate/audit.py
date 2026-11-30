@@ -12,11 +12,13 @@ one in ``evidence.py`` (``seal``); ``evidence.verify_log`` checks it.
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
 import re
 import secrets
+import stat
 import sys
 import threading
 import time
@@ -60,8 +62,24 @@ def audit_name(name) -> str:
     return "sha256:" + hashlib.sha256(text.encode("utf-8", "backslashreplace")).hexdigest()[:12]
 
 
+def _open_append(path: Path) -> int:
+    """Open an audit file for appending: never waiting (``O_NONBLOCK``: a FIFO opened for writing would wait for a
+    reader for ever), never through a symbolic link, new files 0600. After opening, ``fstat`` must say regular file
+    (a FIFO with a reader, a device, a directory is refused): else ``OSError`` with a plain sentence."""
+    flags = (os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+             | getattr(os, "O_NONBLOCK", 0))
+    fd = os.open(path, flags, 0o600)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError(errno.EINVAL, f"the audit log {path.name!r} is not a regular file (no FIFO, device or directory)")
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
 def _ends_with_newline(path: Path) -> bool:
-    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
     try:
         size = os.fstat(fd).st_size
         return size == 0 or os.pread(fd, 1, size - 1) == b"\n"
@@ -71,13 +89,12 @@ def _ends_with_newline(path: Path) -> bool:
 
 def _append(path: Path, line: str, dirty: set) -> None:
     """Append one line with a single write sequence. New files are created 0600 and a symbolic link
-    is never followed. If the write fails half way, the half line is cut off again (when nobody
-    else appended meanwhile); if that is not possible the file is remembered as ``dirty`` and the
-    next line starts on a fresh line, so a half line is never glued to a good one."""
+    is never followed; only a regular file is written (``_open_append``). If the write fails half way, the
+    half line is cut off again (when nobody else appended meanwhile); if that is not possible the file is
+    remembered as ``dirty`` and the next line starts on a fresh line, so a half line is never glued to a good one."""
     key = str(path)
     data = (b"\n" if key in dirty else b"") + line.encode("utf-8")
-    flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
-    fd = os.open(path, flags, 0o600)
+    fd = _open_append(path)
     try:
         before = os.fstat(fd).st_size
         done = 0
@@ -130,6 +147,24 @@ class Audit:
     def for_policy(cls, policy, echo: bool = False, keep_events: bool | None = None) -> "Audit":
         return cls(policy.audit_log, echo=echo, keep_events=keep_events,
                    directory=True if getattr(policy, "audit_log_dir", False) else None)
+
+    def check(self) -> None:
+        """Refuse early (``OSError``) an audit log the gateway could not write: in file mode the path must be (or
+        become) a regular file, opened the way ``log`` opens it; in directory mode the path must be a directory
+        or absent. Nothing is written; a missing file is created empty (as the first row would)."""
+        if self.path is None:
+            return
+        if self.is_dir:
+            if os.path.lexists(self.path) and not (self.path.is_dir() and not self.path.is_symlink()):
+                raise OSError(errno.ENOTDIR, f"the audit log {self.path.name!r} is not a directory")
+            return
+        try:
+            os.close(_open_append(self.path))
+        except OSError as exc:
+            if "audit log" in str(exc):
+                raise
+            raise OSError(exc.errno, f"cannot write the audit log {self.path.name!r}: "
+                                     f"{exc.strerror or type(exc).__name__}") from None
 
     @property
     def session_file(self) -> Path | None:

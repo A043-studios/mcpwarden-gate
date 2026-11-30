@@ -9,9 +9,12 @@ start command is quarantined until someone re-locks it.
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
+import os
 import re
+import stat
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
@@ -39,15 +42,76 @@ def command_fingerprint(argv: list[str], env: dict[str, str], passthrough=()) ->
     return "sha256:" + hashlib.sha256(_canonical(body).encode()).hexdigest()
 
 
+MAX_LOCK_BYTES = 4 * 1024 * 1024    # a lock file is a few KB; more is not one we read
+
+
+class LockFileError(ValueError):
+    """The lock file exists but must not be used (FIFO, device, directory, symbolic link, too large, not a
+    lock file). The text never contains what the file holds."""
+
+
+def read_lock_bytes(path: Path) -> bytes | None:
+    """The bytes of the lock file, or None if there is none. Read safely, like the policy file: opened without
+    waiting (``O_NONBLOCK``: a FIFO would wait for a writer for ever) and without following a symbolic link,
+    only a regular file of at most ``MAX_LOCK_BYTES``. Anything else raises ``LockFileError``."""
+    path = Path(path)
+    if not os.path.lexists(path):
+        return None
+    name = repr(path.name)[:80]
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise LockFileError(f"cannot read the lock file {name}: symlink not followed (name the file itself)") from None
+        if exc.errno == errno.ENOENT:
+            return None
+        raise LockFileError(f"cannot read the lock file {name}: {exc.strerror or type(exc).__name__}") from None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise LockFileError(f"the lock file {name} is not a regular file (no FIFO, device or directory)")
+        too_large = LockFileError(f"the lock file {name} is too large (more than {MAX_LOCK_BYTES // (1024 * 1024)} MB)")
+        if os.fstat(fd).st_size > MAX_LOCK_BYTES:
+            raise too_large
+        chunks, size = [], 0
+        while True:
+            chunk = os.read(fd, 1 << 20)
+            if not chunk:
+                break
+            size += len(chunk)
+            if size > MAX_LOCK_BYTES:                     # it grew while we read
+                raise too_large
+            chunks.append(chunk)
+        return b"".join(chunks)
+    except OSError as exc:
+        if isinstance(exc, LockFileError):
+            raise
+        raise LockFileError(f"cannot read the lock file {name}: {exc.strerror or type(exc).__name__}") from None
+    finally:
+        os.close(fd)
+
+
 @dataclass
 class LockFile:
     servers: dict[str, dict]
 
     @classmethod
+    def from_bytes(cls, data: bytes) -> "LockFile":
+        try:
+            doc = json.loads(data.decode("utf-8"))
+        except (ValueError, RecursionError):
+            raise LockFileError("the lock file is not valid JSON") from None
+        if not isinstance(doc, dict):
+            raise LockFileError("the lock file is not a JSON object")
+        servers = doc.get("servers", {})
+        if not isinstance(servers, dict) or not all(isinstance(v, dict) for v in servers.values()):
+            raise LockFileError("the lock file has no usable 'servers' table")
+        return cls(servers)
+
+    @classmethod
     def load(cls, path: Path) -> "LockFile | None":
-        if not path.exists():
-            return None
-        return cls(json.loads(path.read_text(encoding="utf-8")).get("servers", {}))
+        data = read_lock_bytes(path)
+        return None if data is None else cls.from_bytes(data)
 
     def save(self, path: Path) -> None:
         path.write_text(json.dumps({"version": 1, "servers": self.servers}, indent=2, ensure_ascii=False) + "\n",

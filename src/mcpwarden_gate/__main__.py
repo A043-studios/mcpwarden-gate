@@ -28,7 +28,7 @@ from pathlib import Path
 
 from .audit import Audit
 from .config import Policy, policy_warnings
-from .pinning import LockFile, command_fingerprint, screen_description, tool_fingerprint
+from .pinning import LockFile, LockFileError, command_fingerprint, screen_description, tool_fingerprint
 from .policy import derive, recipient_fields
 from .stdio import Upstream
 
@@ -757,24 +757,39 @@ def main(argv: list[str] | None = None) -> int:
         print(f"cannot load the policy {_safe(a.policy)}: {type(exc).__name__}"
               + (f": {_safe(exc)}" if isinstance(exc, (OSError, ValueError)) else ""), file=sys.stderr)
         return 2
-    if a.command == "review":
-        return review(policy, a.start_changed)
-    if a.command == "lock":
-        return lock(policy, a.start_changed)
-    if a.command == "probe":
-        return probe(policy, a.profile)
+    try:
+        if a.command == "review":
+            return review(policy, a.start_changed)
+        if a.command == "lock":
+            return lock(policy, a.start_changed)
+        if a.command == "probe":
+            return probe(policy, a.profile)
+    except LockFileError as exc:     # a lock file that must not be read: refuse, never wait or traceback
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
     if a.command == "approve":
         return approve(policy, a.once, a.explain)
     if a.command == "derive":
         return derive_cmd(a.traces, a.meta, a.out or "-")
     if a.command == "test":
-        return test_cmd(policy, a.profile)
+        try:
+            return test_cmd(policy, a.profile)
+        except LockFileError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
     if a.command == "export":
         return export_cmd(policy, a.out or "-")
     if a.command == "evidence":
         return evidence_cmd(policy, a.seal, a.verify, a.verify_log, a.force, a.strict)
     from .gateway import Gateway
-    Gateway(policy, a.profile, audit=Audit.for_policy(policy, echo=a.verbose)).serve()
+    audit = Audit.for_policy(policy, echo=a.verbose)
+    try:
+        audit.check()                # the audit log must be writable and a regular file before anything starts
+        gateway = Gateway(policy, a.profile, audit=audit)
+    except (LockFileError, OSError) as exc:
+        print(f"error: {exc if isinstance(exc, LockFileError) else _safe(exc)}", file=sys.stderr)
+        return 2
+    gateway.serve()
     return 0
 
 

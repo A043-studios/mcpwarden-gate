@@ -24,7 +24,7 @@ from typing import IO
 from . import approval
 from .audit import Audit, audit_name
 from .config import Policy
-from .pinning import VISIBLE_FIELDS, LockFile, command_fingerprint
+from .pinning import VISIBLE_FIELDS, LockFile, command_fingerprint, read_lock_bytes
 from .policy import Decision, Session, ToolInfo, decide, derive, is_owner_reply, recipient_fields, record
 from .sanitize import clean, mark_untrusted, strip_foreign_links
 from .stdio import (MAX_ARG_CHARS, MAX_ARG_DEPTH, MAX_MESSAGE_CHARS, MAX_RESULT_CHARS, PROTOCOL_VERSION,
@@ -87,11 +87,10 @@ class Gateway:
         self.stdin, self.stdout = stdin, stdout
         self.audit = audit or Audit.for_policy(policy)
         self.audit.profile = profile
-        self.lock = LockFile.load(policy.lockfile)
-        try:
-            self._lock_sha256 = hashlib.sha256(policy.lockfile.read_bytes()).hexdigest()
-        except OSError:
-            self._lock_sha256 = ""
+        # one safe read: the lock that is enforced is the lock whose digest is logged (LockFileError: not started)
+        lock_bytes = read_lock_bytes(policy.lockfile)
+        self.lock = None if lock_bytes is None else LockFile.from_bytes(lock_bytes)
+        self._lock_sha256 = "" if lock_bytes is None else hashlib.sha256(lock_bytes).hexdigest()
         self.protocol_version = PROTOCOL_VERSION
         self._calls_blocked = 0
         self._approvals_asked = 0
