@@ -109,6 +109,7 @@ export function AppSidebar({ route, model, conn, retryAt, inboxCount, open, onCl
 
         <div className="flex flex-col gap-1 px-2 text-xs text-muted-foreground">
           <p>{de.app.version}</p>
+          <a href={routeHref("about")} onClick={onClose} aria-current={route.id === "about" ? "page" : undefined} className="label-caps rounded-sm text-[13px] text-foreground underline underline-offset-4 hover:bg-accent">{de.nav.about}</a>
           <a href={A043_URL} rel="noopener noreferrer" target="_blank" className="label-caps inline-flex items-center gap-1.5 rounded-sm text-[13px] text-foreground underline underline-offset-4 hover:bg-accent">
             {de.app.about}<ExternalLink aria-hidden className="size-3" /><span className="sr-only"> ({de.app.newTab})</span>
           </a>
