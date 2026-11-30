@@ -1,23 +1,14 @@
-import { CircleDot, CircleOff, Clock3 } from "lucide-react";
 import { de } from "@/i18n/de";
 import { formatDateTime, formatInt, shortSid } from "@/lib/format";
 import { sessionHref, validSid } from "@/lib/safe-href";
 import type { SessionRow } from "@/lib/types";
-import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { EmptyState } from "@/components/states";
+import { StateBadge } from "@/components/bits";
 import { StripKey, stripState } from "@/components/label-strip";
 
 const MAX_ROWS = 10;
-
-function StateBadge({ state }: { state: string }) {
-  const known = state === "ended" || state === "open" || state === "stale";
-  const text = known ? de.sessions.state[state] : de.sessions.state.unknown;
-  const hint = known ? de.sessions.stateHint[state] : undefined;
-  const Icon = state === "open" ? CircleDot : state === "stale" ? Clock3 : CircleOff;
-  return <Badge variant={state === "stale" ? "warn" : "muted"} title={hint}><Icon aria-hidden />{text}</Badge>;
-}
 
 function EndLabels({ labels }: { labels: string[] | null | undefined }) {
   if (labels === null || labels === undefined) return <span className="text-muted-foreground">{de.sessions.noLabels}</span>;

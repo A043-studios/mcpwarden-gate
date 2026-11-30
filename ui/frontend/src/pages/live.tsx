@@ -1,5 +1,5 @@
 // Live feed: the newest events over the newest sessions, with filters (kind, outcome, tool, control), a pause button and
-// the state of each session ("laufend" means only: no session_end in the log; never "abgestürzt").
+// the state of each session ("laufend" means only: no session_end in the log; what happened to it is not in the log).
 import { useMemo, useState } from "react";
 import { Pause, Play } from "lucide-react";
 import { de } from "@/i18n/de";
@@ -106,14 +106,14 @@ export function LivePage({ d }: { d: Dashboard }) {
                 {shown.map((e) => (
                   <TableRow key={e.key}>
                     <TableCell className="whitespace-nowrap">{formatDateTime(e.ts)}</TableCell>
-                    <TableCell><SessionLink sid={e.sid} /></TableCell>
-                    <TableCell><SeqLink sid={e.sid} seq={e.seq} /></TableCell>
-                    <TableCell><KindCell e={e} /></TableCell>
-                    <TableCell>{e.tool ? <code>{e.tool}</code> : <Dash />}</TableCell>
-                    <TableCell><OutcomeCell outcome={e.outcome} /></TableCell>
-                    <TableCell><WhyCell e={e} /></TableCell>
-                    <TableCell><LabelsCell e={e} /></TableCell>
-                    <TableCell>{e.mode || <Dash />}</TableCell>
+                    <TableCell className="whitespace-nowrap"><SessionLink sid={e.sid} /></TableCell>
+                    <TableCell className="whitespace-nowrap"><SeqLink sid={e.sid} seq={e.seq} /></TableCell>
+                    <TableCell className="min-w-44"><KindCell e={e} /></TableCell>
+                    <TableCell className="whitespace-nowrap">{e.tool ? <code>{e.tool}</code> : <Dash />}</TableCell>
+                    <TableCell className="whitespace-nowrap"><OutcomeCell outcome={e.outcome} /></TableCell>
+                    <TableCell className="min-w-56"><WhyCell e={e} /></TableCell>
+                    <TableCell className="whitespace-nowrap"><LabelsCell e={e} /></TableCell>
+                    <TableCell className="whitespace-nowrap">{e.mode || <Dash />}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>

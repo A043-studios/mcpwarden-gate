@@ -98,7 +98,8 @@ export function SessionPage({ d, sid, anchor }: { d: Dashboard; sid: string; anc
   useEffect(() => { setShown(PAGE); setNewestFirst(false); focusedFor.current = ""; }, [sid]);
 
   // an anchor: show enough rows, then go to the row once (after it exists) and put the focus on it
-  const anchorIndex = useMemo(() => (anchor ? ordered.findIndex((e) => e.anchor === anchor) : -1), [ordered, anchor]);
+  // (not memoised: `ordered` can be the very array of the bucket, which grows in place)
+  const anchorIndex = anchor ? ordered.findIndex((e) => e.anchor === anchor) : -1;
   useEffect(() => { if (anchorIndex >= shown) setShown(anchorIndex + 1); }, [anchorIndex, shown]);
   useEffect(() => {
     if (!anchor || anchorIndex < 0 || anchorIndex >= shown || focusedFor.current === anchor) return;
@@ -148,12 +149,12 @@ export function SessionPage({ d, sid, anchor }: { d: Dashboard; sid: string; anc
                   >
                     <TableCell>{e.seq === null ? "–" : formatInt(e.seq)}</TableCell>
                     <TableCell className="whitespace-nowrap">{formatRel(e.rel_ms)}</TableCell>
-                    <TableCell><KindCell e={e} /></TableCell>
-                    <TableCell>{e.tool ? <code>{e.tool}</code> : <Dash />}</TableCell>
-                    <TableCell><OutcomeCell outcome={e.outcome} /></TableCell>
-                    <TableCell><WhyCell e={e} /></TableCell>
-                    <TableCell><LabelsCell e={e} /></TableCell>
-                    <TableCell>{e.mode || <Dash />}</TableCell>
+                    <TableCell className="min-w-44"><KindCell e={e} /></TableCell>
+                    <TableCell className="whitespace-nowrap">{e.tool ? <code>{e.tool}</code> : <Dash />}</TableCell>
+                    <TableCell className="whitespace-nowrap"><OutcomeCell outcome={e.outcome} /></TableCell>
+                    <TableCell className="min-w-56"><WhyCell e={e} /></TableCell>
+                    <TableCell className="whitespace-nowrap"><LabelsCell e={e} /></TableCell>
+                    <TableCell className="whitespace-nowrap">{e.mode || <Dash />}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>

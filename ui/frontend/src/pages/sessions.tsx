@@ -109,8 +109,8 @@ export function SessionsPage({ d }: { d: Dashboard }) {
               <TableBody>
                 {list.map((s) => (
                   <TableRow key={s.sid}>
-                    <TableCell>{validSid(s.sid) ? <a href={sessionHref(s.sid)} className="rounded-sm underline underline-offset-2 hover:bg-accent"><code>{s.sid}</code></a> : <code>{s.sid}</code>}</TableCell>
-                    <TableCell><StateBadge state={s.state} /></TableCell>
+                    <TableCell className="whitespace-nowrap">{validSid(s.sid) ? <a href={sessionHref(s.sid)} className="rounded-sm underline underline-offset-2 hover:bg-accent"><code>{s.sid}</code></a> : <code>{s.sid}</code>}</TableCell>
+                    <TableCell className="whitespace-nowrap"><StateBadge state={s.state} /></TableCell>
                     <TableCell className="whitespace-nowrap">{formatDateTime(s.start_ts)}</TableCell>
                     <TableCell className="whitespace-nowrap">{s.end_ts === null ? "–" : formatDateTime(s.end_ts)}</TableCell>
                     <TableCell>{s.profile || "–"}</TableCell>
@@ -120,7 +120,7 @@ export function SessionsPage({ d }: { d: Dashboard }) {
                     <TableCell className="text-right">{formatInt(s.asked)}</TableCell>
                     <TableCell className="text-right">{formatInt(s.stamped)}</TableCell>
                     <TableCell className="text-right">{formatInt(s.granted)}</TableCell>
-                    <TableCell>
+                    <TableCell className="whitespace-nowrap">
                       {typeof s.flow_trigger_seq === "number" && validSid(s.sid)
                         ? <a href={anchorHref(`s-${s.sid}-${s.flow_trigger_seq}`)} className="rounded-sm font-semibold text-bad underline underline-offset-2 hover:bg-accent">{de.sessionsPage.flowBadge(flowControlName(s.flow_trigger_control), s.flow_trigger_seq)}</a>
                         : <Dash />}

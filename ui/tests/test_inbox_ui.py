@@ -26,7 +26,7 @@ sys.path.insert(0, str(HERE))
 import inboxkit as ik  # noqa: E402
 from inboxkit import (GatewayProc, fake_tool_calls, listing, make_req, make_state, mode_of, proc_policy,  # noqa: E402
                       read_dec, read_key, signed_decision, write_json_atomic, write_policy)
-from uihelpers import http_raw, run_cli, start_server, free_port  # noqa: E402
+from uihelpers import ENTRY_CSS, frontend_sources, free_port, http_raw, jsx_attributes, run_cli, start_server  # noqa: E402
 
 SIGNED = pytest.mark.xfail(
     strict=False,
@@ -790,37 +790,32 @@ def inbox_server(tmp_path_factory, gateway_logs):
 
 
 @pytest.fixture(scope="module")
-def js(inbox_server):
-    seen, queue = {}, ["/app.js"]
-    while queue:
-        p = queue.pop()
-        if p in seen:
-            continue
-        r = inbox_server.get(p, auth=False)
-        seen[p] = r.text if r.status == 200 else None
-        if r.status == 200:
-            for spec in re.findall(r"""(?:from|import)\s*\(?\s*["'](\.{0,2}/?[^"']+\.m?js)["']""", r.text):
-                queue.append("/" + spec.lstrip("./"))
-    return {k: v for k, v in seen.items() if v is not None}
+def js():
+    """Our own source text of the interface (ui/frontend/src: ts and tsx, without tests and the development fixtures)."""
+    out = {k: v for k, v in frontend_sources().items() if k.endswith((".ts", ".tsx"))}
+    assert "pages/inbox.tsx" in out
+    return out
 
 
 @pytest.fixture(scope="module")
 def pages(inbox_server):
     out = {}
-    for p in ("/index.html", "/style.css"):
+    for p in ("/index.html", ENTRY_CSS):
         r = inbox_server.get(p, auth=False)
         assert r.status == 200
         out[p] = r.text
     return out
 
 
-ALL_BANNED = ["innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "javascript:", "localStorage",
-              "sessionStorage", "srcdoc", "createContextualFragment", "DOMParser", "execScript"]
+ALL_BANNED = ["dangerouslySetInnerHTML", "innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "javascript:",
+              "localStorage", "sessionStorage", "srcdoc", "createContextualFragment", "DOMParser", "execScript"]
 
 
 @pytest.mark.parametrize("needle", ALL_BANNED)
 def test_with_the_inbox_the_banned_sinks_are_still_absent(js, pages, needle):
     for name, text in {**js, **pages}.items():
+        if needle == "localStorage" and name == "lib/prefs.ts":
+            continue                                                  # the theme; never the token (test_ui_frontend_static)
         assert needle not in text, f"{needle!r} in {name}"
 
 
@@ -838,7 +833,8 @@ def joined(js):
 def test_the_frontend_has_the_inbox_view_and_talks_to_the_endpoints(js, pages):
     text = joined(js) + pages["/index.html"]
     assert "/api/v1/inbox" in text
-    assert "Freigaben (offen)" in text
+    # the view was called "Freigaben (offen)" in the first interface; the new one calls the navigation entry "Inbox"
+    assert re.search(r'inbox: "Inbox"', text) and "InboxPage" in text and "approval = inbox" in text
     assert "remaining_s" in text
 
 
@@ -862,7 +858,7 @@ def test_a_confirmation_dialog_exists(js, pages):
 
 
 def test_the_dialog_focuses_deny_and_never_grant(js):
-    text = joined(js)
+    text = js["pages/inbox.tsx"]
     ctx = [text[max(0, m.start() - 500):m.end() + 200] for m in re.finditer(r"\.focus\(", text)]
     assert ctx, "no focus() call: the dialog does not set a default focus"
     assert any(re.search(r"ablehn|deny|reject|cancel", c, re.I) for c in ctx)
@@ -889,24 +885,30 @@ def test_nothing_posts_by_itself(js):
         assert "POST" not in ctx, ctx
 
 
-@pytest.mark.xfail(strict=False, reason="heuristic static check: the function that posts must be reached from a click handler")
 def test_the_posting_function_is_only_reached_from_a_click(js):
-    text = joined(js)
-    holder = [t for t in js.values() if re.search(r"""["']POST["']""", t)][0]
-    pos = holder.index("POST")
-    names = re.findall(r"(?:function\s+(\w+)|(\w+)\s*=\s*(?:async\s*)?(?:function|\())", holder[:pos])
-    name = [a or b for a, b in names][-1]
-    uses = [m.start() for m in re.finditer(r"\b" + re.escape(name) + r"\b", text)]
-    assert len(uses) >= 2
-    clicks = [u for u in uses if re.search(r"click|onclick|button|confirm", text[max(0, u - 700):u + 100], re.I)]
-    assert clicks
+    """The function that sends is called only inside an onClick handler of a button (it was an xfail heuristic in the
+    first interface; the markup of the new one makes it exact)."""
+    code = re.sub(r"//[^\n]*", "", js["pages/inbox.tsx"])
+    calls = list(re.finditer(r"\b(?:send|onSend)\(req, \"(?:grant|deny)\"\)", code))
+    assert len(calls) >= 3
+    for m in calls:
+        assert re.search(r"onClick=\{\(\) => $", code[max(0, m.start() - 24):m.start()]), m.group(0)
+    for m in re.finditer(r"use(?:Effect|LayoutEffect)\(\(\) => \{.*?\}, \[", code, re.S):
+        assert not re.search(r"decide|\bsend\(|onSend\(", m.group(0)), "an effect must never decide"
 
 
-def test_texts_go_through_textcontent_and_no_raw_value_into_attributes(js):
-    text = joined(js)
-    assert "textContent" in text
-    assert not re.search(r"""setAttribute\s*\(\s*["'](?:href|src|action|formaction)["']\s*,\s*(?!["'])[^)]*(?:preview|form|reason|tool)""",
-                         text)
+def test_texts_are_react_text_nodes_and_no_raw_value_goes_into_attributes(js):
+    """Every value of a request (tool, reason, control, message, preview, hosts) is a child of an element; the only
+    attribute built from a request is an id made of the checked 32 hex digits."""
+    code = js["pages/inbox.tsx"]
+    for attr, value in jsx_attributes(code, ("title", "aria-label", "aria-labelledby", "id", "href", "src", "alt", "placeholder",
+                                             "name", "value", "data-id")):
+        assert not re.search(r"\.(?:tool|reason|control|message|preview|host|raw|effective|flags|names|labels|foreign)\b", value), \
+            f"a request value in the attribute {attr}={value}"
+        if "req." in value or "${" in value:
+            assert re.search(r"req\.id\b", value) and not re.search(r"req\.(?!id)", value), f"{attr}={value}"
+    assert "validRequestId" in js["lib/inbox.ts"] and "[0-9a-f]{32}" in js["lib/inbox.ts"]
+    assert "dangerouslySetInnerHTML" not in code
 
 
 def test_errors_are_visible_in_the_inbox_view(js):

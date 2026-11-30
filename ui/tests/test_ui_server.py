@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from uihelpers import (SID1, SID2, T0, SessionWriter, URL_RE, allowed, blocked, free_port, rows, run_cli, sha_tree,
+from uihelpers import (ENTRY_CSS, ENTRY_JS, FAVICON, SID1, SID2, T0, SessionWriter, URL_RE, allowed, blocked, free_port, rows, run_cli, sha_tree,
                        start_server, write_dir_log, write_log, ev_row)
 
 TOKEN_RE = re.compile(r"^[A-Za-z0-9_\-]{43,}$")
@@ -88,7 +88,7 @@ def test_no_access_log_with_paths_or_headers(small_log, server_factory):
 
 def test_no_traceback_on_stderr_during_normal_use(small_log, server_factory):
     srv = server_factory(small_log)
-    for target in ("/", "/app.js", "/api/v1/health", "/api/v1/model", "/api/v1/policy", f"/api/v1/sessions/{SID1}",
+    for target in ("/", ENTRY_JS, "/api/v1/health", "/api/v1/model", "/api/v1/policy", f"/api/v1/sessions/{SID1}",
                    "/api/v1/nope", "/api/v1/sessions/zz"):
         srv.get(target)
     srv.req("/", "POST")
@@ -413,7 +413,7 @@ def _restore(root: Path):
 
 
 def _poke_everything(srv, sid):
-    for t in ("/", "/app.js", "/style.css", "/favicon.svg", "/index.html"):
+    for t in ("/", ENTRY_JS, ENTRY_CSS, FAVICON, "/index.html"):
         srv.get(t, auth=False)
     for p in ("/health", "/model", "/policy", f"/sessions/{sid}", f"/sessions/{sid}?after=1&limit=2", "/nope"):
         srv.api(p)
