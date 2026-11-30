@@ -5,6 +5,7 @@
 // CSP allows. Colours are CSS variables (var(--series-...)), so the theme needs no per-theme branch.
 import * as React from "react";
 import * as RechartsPrimitive from "recharts";
+import { own } from "@/lib/own";
 import { cn } from "@/lib/utils";
 
 export type ChartConfig = Record<string, { label?: React.ReactNode; color?: string; icon?: React.ComponentType }>;
@@ -100,7 +101,7 @@ function ChartTooltipContent({ active, payload, label, className, labelFormatter
           .filter((item) => item.type !== "none")
           .map((item, index) => {
             const key = String(nameKey ? (item.payload?.[nameKey] ?? item.name) : (item.name ?? item.dataKey ?? "value"));
-            const itemConfig = config[key];
+            const itemConfig = own(config, key);
             const color = itemConfig?.color ?? item.color ?? (item.payload?.fill as string | undefined);
             return (
               <div key={index} className="flex w-full items-center gap-2">

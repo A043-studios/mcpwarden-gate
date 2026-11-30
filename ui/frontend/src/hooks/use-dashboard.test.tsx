@@ -12,12 +12,12 @@ const STATS = { stats_version: 1, range: { from: 0, to: 1, bucket: "day", bucket
 
 interface Call { signal: AbortSignal | undefined; at: number }
 
-function setup(statsOn = true) {
+function setup(statsOn = true, hang = false) {
   const calls: Call[] = [];
   const transport = {
     model: vi.fn(() => Promise.resolve({ summary: { first_ts: null }, sessions: [] })),
     health: vi.fn(() => Promise.resolve(null)),
-    stats: vi.fn((_p: unknown, signal?: AbortSignal) => { calls.push({ signal, at: Date.now() }); return Promise.resolve(STATS); }),
+    stats: vi.fn((_p: unknown, signal?: AbortSignal) => { calls.push({ signal, at: Date.now() }); return hang ? new Promise<Stats>(() => undefined) : Promise.resolve(STATS); }),
     sessionPage: vi.fn(), policy: vi.fn(), inbox: vi.fn(), decide: vi.fn(),
   } as unknown as Transport;
   let d: Dashboard | null = null;
@@ -72,6 +72,18 @@ describe("statistics requests", () => {
     expect(t.calls).toHaveLength(2);
     expect(first.signal?.aborted).toBe(true);
     expect((t.calls[1] as Call).signal?.aborted).toBe(false);
+    act(() => { t.r.unmount(); });
+  });
+
+  it("a hint cancels a request of an earlier hint that has not answered yet", async () => {
+    const t = setup(true, true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    const first = t.calls[0] as Call;
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    act(() => { t.d.reload(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    expect(t.calls).toHaveLength(2);
+    expect(first.signal?.aborted).toBe(true);
     act(() => { t.r.unmount(); });
   });
 

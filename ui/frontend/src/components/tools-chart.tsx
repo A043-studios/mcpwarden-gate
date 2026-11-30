@@ -33,7 +33,7 @@ export function ToolsChart({ stats }: { stats: Stats | null }) {
           <>
             <div role="group" aria-label={de.tools.chartLabel(data.length)}>
               <ChartContainer config={config} className="aspect-auto w-full" minHeight={120} style={{ height }}>
-                <BarChart data={data} layout="vertical" accessibilityLayer margin={{ left: 0, right: 12, top: 0, bottom: 0 }} barCategoryGap={6}>
+                <BarChart aria-label={de.tools.chartLabel(data.length)} data={data} layout="vertical" accessibilityLayer margin={{ left: 0, right: 12, top: 0, bottom: 0 }} barCategoryGap={6}>
                   <CartesianGrid horizontal={false} />
                   <XAxis type="number" tickLine={false} axisLine={false} allowDecimals={false} tickFormatter={(v: number) => formatInt(v)} />
                   <YAxis type="category" dataKey="short" tickLine={false} axisLine={false} width={150} interval={0} />

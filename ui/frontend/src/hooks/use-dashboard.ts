@@ -45,7 +45,12 @@ export interface Dashboard {
 
 const failure = (e: unknown): Failure => ({ status: e instanceof NetError ? e.status : -1 });
 
-export function useDashboard(transport: Transport = realTransport, mock = false): Dashboard {
+/** The statistics are asked for at most this often because of stream hints (a burst counts as one: the last). A change of
+ * the range, the profile or the bucket is asked at once. The server also serves an answer younger than 2 s again. */
+export const STATS_MIN_GAP_MS = 3000;
+
+/** `statsOn`: the view that shows the statistics is open; leaving it cancels the running request and the waiting one. */
+export function useDashboard(transport: Transport = realTransport, mock = false, statsOn = true): Dashboard {
   const [conn, setConn] = useState<ConnState>("connecting");
   const [retryAt, setRetryAt] = useState(0);
   const [fatal, setFatal] = useState<string | null>(null);
@@ -171,33 +176,64 @@ export function useDashboard(transport: Transport = realTransport, mock = false)
     if (e instanceof NetError && e.status === 401) { setConn("unauthorized"); setFatal(de.states.unauthorized); }
   }, []);
 
-  // ---- stats (own request: another range or profile does not reload the model)
+  // ---- stats (own request: another range or profile does not reload the model). Another set of parameters asks at once;
+  // a stream hint asks at most every STATS_MIN_GAP_MS (the last hint of a burst counts); a newer request cancels the one
+  // that is running, and leaving the view (statsOn false) or the page cancels everything.
   const statsSeq = useRef(0);
+  const statsAt = useRef(0); // when the last request started
+  const statsWait = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const statsRun = useRef<() => void>(() => undefined);
   useEffect(() => {
-    if (!ready) return;
-    const my = ++statsSeq.current;
-    setStatsLoading(true);
-    const r = resolveRange(range, Date.now() / 1000, firstTs); // the clock is read here, at every request
-    const b = effBucket(r);
-    setResolved(r);
-    setBucketEff(b);
-    void (async () => {
-      try {
-        const s = await transport.stats({ from: r.from, to: r.to, bucket: b, profile });
-        if (my !== statsSeq.current) return;
-        setStats(s);
-        setStatsError(null);
-      } catch (e) {
-        if (my !== statsSeq.current) return;
-        if (e instanceof NetError && e.status === BAD) setStats(null);
-        setStatsError(failure(e));
-      } finally {
-        if (my === statsSeq.current) setStatsLoading(false);
-      }
-    })();
+    if (!ready || !statsOn) return;
+    let ctl: AbortController | null = null;
+    const run = () => {
+      if (statsWait.current !== null) { clearTimeout(statsWait.current); statsWait.current = null; }
+      ctl?.abort();
+      const mine = new AbortController();
+      ctl = mine;
+      statsAt.current = Date.now();
+      const my = ++statsSeq.current;
+      setStatsLoading(true);
+      const r = resolveRange(range, Date.now() / 1000, firstTs); // the clock is read here, at every request
+      const b = effBucket(r);
+      setResolved(r);
+      setBucketEff(b);
+      void (async () => {
+        try {
+          const s = await transport.stats({ from: r.from, to: r.to, bucket: b, profile }, mine.signal);
+          if (my !== statsSeq.current || mine.signal.aborted) return;
+          setStats(s);
+          setStatsError(null);
+        } catch (e) {
+          if (my !== statsSeq.current || mine.signal.aborted) return;
+          if (e instanceof NetError && e.status === BAD) setStats(null);
+          setStatsError(failure(e));
+        } finally {
+          if (my === statsSeq.current) setStatsLoading(false);
+        }
+      })();
+    };
+    statsRun.current = run;
+    run();
+    return () => {
+      statsRun.current = () => undefined;
+      if (statsWait.current !== null) { clearTimeout(statsWait.current); statsWait.current = null; }
+      ctl?.abort();
+      statsSeq.current += 1; // whatever is still running is no longer awaited
+    };
     // effBucket reads only bucketPref (listed) and the range just computed
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, transport, range, bucketPref, profile, nonce, firstTs, epoch]);
+  }, [ready, statsOn, transport, range, bucketPref, profile, firstTs, epoch]);
+
+  // a stream hint (or reload): ask again, but not more often than every STATS_MIN_GAP_MS
+  const hintSeen = useRef(0);
+  useEffect(() => {
+    if (nonce === hintSeen.current) return;
+    hintSeen.current = nonce;
+    const wait = statsAt.current + STATS_MIN_GAP_MS - Date.now();
+    if (wait <= 0) { statsRun.current(); return; }
+    if (statsWait.current === null) statsWait.current = setTimeout(() => { statsWait.current = null; statsRun.current(); }, wait);
+  }, [nonce]);
 
   const profiles = useMemo(() => {
     const set = new Set<string>();

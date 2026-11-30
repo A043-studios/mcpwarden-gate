@@ -1,13 +1,14 @@
 // The events of sessions, loaded on demand: one session (the detail page) or the newest ones (the live feed).
 // Data flow as in the first interface: the stream says "something changed" -> the model -> for the sessions on screen
 // the events by cursor. A bucket is kept in a ref and the page redraws only when its signature changed.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Dashboard } from "@/hooks/use-dashboard";
 import { bucketSig, newBucket, syncBucket, type Bucket } from "@/lib/events";
 import { validSid } from "@/lib/safe-href";
 import type { EventRow, PolicyView, SessionRow } from "@/lib/types";
 
-export const FEED_SESSIONS = 30; // sessions whose latest events make up the feed
+export const FEED_SESSIONS = 30; // sessions whose latest events make up the feed (more only on a click: loadMore)
+export const FEED_PARALLEL = 6; // reads that run at the same time
 export const FEED_TAIL = 200; // events loaded per session for the feed at first
 export const FEED_KEEP = 300; // events per session that the feed uses
 
@@ -55,24 +56,27 @@ export interface FeedRow extends EventRow {
 }
 
 /** The latest events over the newest sessions, newest first. */
-export function useFeed(d: Dashboard): { rows: FeedRow[]; sids: SessionRow[]; error: boolean; loaded: boolean } {
+export function useFeed(d: Dashboard): { rows: FeedRow[]; sids: SessionRow[]; error: boolean; loaded: boolean; total: number; loadMore(): void } {
   const buckets = useRef<{ epoch: number; map: Map<string, Bucket> }>({ epoch: d.dataEpoch, map: new Map() });
   const [tick, setTick] = useState(0);
+  const [limit, setLimit] = useState(FEED_SESSIONS); // grows by FEED_SESSIONS per click, never on its own
   const model = d.model;
   const { transport, fail } = d;
   if (buckets.current.epoch !== d.dataEpoch) buckets.current = { epoch: d.dataEpoch, map: new Map() };
 
-  const newest = useMemo(
-    () => (model ? model.sessions.filter((s) => validSid(s.sid)).sort((a, b) => (b.start_ts ?? 0) - (a.start_ts ?? 0)).slice(0, FEED_SESSIONS) : []),
+  const all = useMemo(
+    () => (model ? model.sessions.filter((s) => validSid(s.sid)).sort((a, b) => (b.start_ts ?? 0) - (a.start_ts ?? 0)) : []),
     [model],
   );
+  const newest = useMemo(() => all.slice(0, limit), [all, limit]);
+  const loadMore = useCallback(() => setLimit((n) => n + FEED_SESSIONS), []);
 
   useEffect(() => {
     if (!model) return;
     const map = buckets.current.map;
     const keep = new Set(newest.map((s) => s.sid));
     for (const sid of Array.from(map.keys())) if (!keep.has(sid)) map.delete(sid);
-    const jobs: Promise<void>[] = [];
+    const jobs: (() => Promise<void>)[] = [];
     const before = new Map<string, string>();
     for (const s of newest) {
       let b = map.get(s.sid);
@@ -85,11 +89,13 @@ export function useFeed(d: Dashboard): { rows: FeedRow[]; sids: SessionRow[]; er
       }
       if (b.modelEvents !== s.events || b.error) {
         const bucket = b;
-        jobs.push(syncBucket(transport, s.sid, bucket, s.events).catch((e: unknown) => fail(e)));
+        jobs.push(() => syncBucket(transport, s.sid, bucket, s.events).catch((e: unknown) => fail(e)));
       }
     }
     if (jobs.length === 0) return;
-    void Promise.allSettled(jobs).then(() => {
+    let next = 0; // at most FEED_PARALLEL reads at a time (a long list of sessions is not asked for all at once)
+    const worker = async () => { while (next < jobs.length) { const job = jobs[next]; next += 1; if (job) await job(); } };
+    void Promise.allSettled(Array.from({ length: Math.min(FEED_PARALLEL, jobs.length) }, worker)).then(() => {
       let changed = false;
       for (const [sid, sig] of before) {
         const b = map.get(sid);
@@ -118,7 +124,7 @@ export function useFeed(d: Dashboard): { rows: FeedRow[]; sids: SessionRow[]; er
   let error = false;
   let loaded = true;
   for (const b of buckets.current.map.values()) { if (b.error) error = true; if (!b.loaded) loaded = false; }
-  return { rows, sids: newest, error, loaded };
+  return { rows, sids: newest, error, loaded, total: all.length, loadMore };
 }
 
 /** The policy, read once when a page needs it (the server reads it once at the start too); null while loading. */

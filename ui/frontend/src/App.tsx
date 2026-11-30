@@ -12,6 +12,7 @@ import { useTheme } from "@/hooks/use-theme";
 import { de } from "@/i18n/de";
 import type { Transport } from "@/lib/api";
 import { shortSid } from "@/lib/format";
+import { pageTitle } from "@/lib/title";
 import type { Route } from "@/lib/safe-href";
 import { InboxPage } from "@/pages/inbox";
 import { LivePage } from "@/pages/live";
@@ -58,8 +59,8 @@ function Frame({ d, route }: { d: Dashboard; route: Route }) {
 }
 
 export default function App({ transport, mock }: { transport?: Transport; mock?: string }) {
-  const d = useDashboard(transport, mock !== undefined);
   const route = useRoute();
+  const d = useDashboard(transport, mock !== undefined, route.id === "overview"); // only the overview reads the statistics
   const [theme, setTheme] = useTheme();
   const [menu, setMenu] = useState(false);
   const main = useRef<HTMLElement>(null);
@@ -76,6 +77,7 @@ export default function App({ transport, mock }: { transport?: Transport; mock?:
     // route.anchor is not a dependency on purpose: only a new view moves the focus
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
+  useEffect(() => { document.title = pageTitle(route); }, [route]);
   const menuBtn = useRef<HTMLElement | null>(null);
   useEffect(() => {
     if (!menu) return;

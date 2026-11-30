@@ -266,11 +266,16 @@ export interface Stats {
   range: { from: number; to: number; bucket: Bucket; buckets: number };
   totals: Totals;
   totals_untimed?: Partial<Totals>;
+  /** Why rows are untimed (rows counted in totals_untimed): no time at all, not a time, or a time before 2000 / after tomorrow. */
+  untimed_reasons?: { missing: number; invalid: number; implausible: number };
+  /** 0 when the answer is current; else how many seconds old the answer is (the server serves a young one again). */
+  stats_age_s?: number;
   previous: Totals | null;
   series: SeriesPoint[];
   by_control: { control: string; count: number }[];
-  tools: { tool: string; calls: number; blocked: number; asked: number }[];
-  hosts: { host: string; count: number; allowed: boolean | null }[];
+  /** `error`: calls may be too high by this much (Space-Saving); absent: exact. */
+  tools: { tool: string; calls: number; blocked: number; asked: number; error?: number }[];
+  hosts: { host: string; count: number; allowed: boolean | null; error?: number }[];
   profiles: string[];
   truncated: Record<string, number | boolean>;
 }

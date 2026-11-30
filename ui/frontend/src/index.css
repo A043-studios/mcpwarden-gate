@@ -220,3 +220,12 @@
 @media print {
   aside, header button { display: none; }
 }
+/* A wide table scrolls sideways inside its card; a shadow at the edge says that there is more (background-attachment:
+   local makes the cover scroll with the content, scroll keeps the shadow in place). Plain CSS, no script. */
+.scroll-shadow {
+  background:
+    linear-gradient(to right, var(--card) 30%, transparent) left center / 24px 100% no-repeat local,
+    linear-gradient(to left, var(--card) 30%, transparent) right center / 24px 100% no-repeat local,
+    linear-gradient(to right, color-mix(in oklab, var(--foreground) 22%, transparent), transparent) left center / 10px 100% no-repeat scroll,
+    linear-gradient(to left, color-mix(in oklab, var(--foreground) 22%, transparent), transparent) right center / 10px 100% no-repeat scroll;
+}

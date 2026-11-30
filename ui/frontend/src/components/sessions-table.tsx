@@ -42,8 +42,8 @@ export function SessionsTable({ sessions, total }: { sessions: SessionRow[]; tot
                   <TableHead>{de.sessions.cols.profile}</TableHead>
                   <TableHead className="text-right">{de.sessions.cols.calls}</TableHead>
                   <TableHead className="text-right">{de.sessions.cols.blocked}</TableHead>
-                  <TableHead className="text-right">{de.sessions.cols.granted}</TableHead>
-                  <TableHead>{de.sessions.cols.labels}</TableHead>
+                  <TableHead className="hidden text-right xl:table-cell">{de.sessions.cols.granted}</TableHead>
+                  <TableHead className="hidden xl:table-cell">{de.sessions.cols.labels}</TableHead>
                   <TableHead>{de.sessions.cols.state}</TableHead>
                   <TableHead><span className="sr-only">{de.sessions.open}</span></TableHead>
                 </TableRow>
@@ -55,8 +55,8 @@ export function SessionsTable({ sessions, total }: { sessions: SessionRow[]; tot
                     <TableCell className="max-w-40">{s.profile ? <span className="block truncate" title={s.profile}>{s.profile}</span> : de.sessions.noProfile}</TableCell>
                     <TableCell className="text-right">{formatInt(s.calls)}</TableCell>
                     <TableCell className="text-right">{formatInt(s.blocked)}</TableCell>
-                    <TableCell className="text-right">{formatInt(s.granted)}</TableCell>
-                    <TableCell><EndLabels labels={s.labels_end} /></TableCell>
+                    <TableCell className="hidden text-right xl:table-cell">{formatInt(s.granted)}</TableCell>
+                    <TableCell className="hidden xl:table-cell"><EndLabels labels={s.labels_end} /></TableCell>
                     <TableCell><StateBadge state={s.state} /></TableCell>
                     <TableCell className="whitespace-nowrap text-right">
                       {validSid(s.sid) ? (

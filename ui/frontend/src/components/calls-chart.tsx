@@ -62,7 +62,7 @@ export function CallsChart({ stats, bucket, onBucket, coarsened }: Props) {
           <>
             <div role="group" aria-label={de.calls.chartLabel(data.length)}>
               <ChartContainer config={config} className="aspect-auto h-64 w-full" minHeight={256}>
-                <BarChart data={data} accessibilityLayer margin={{ left: 0, right: 8, top: 8, bottom: 0 }} barCategoryGap="12%">
+                <BarChart aria-label={de.calls.chartLabel(data.length)} data={data} accessibilityLayer margin={{ left: 0, right: 8, top: 8, bottom: 0 }} barCategoryGap="12%">
                   <CartesianGrid vertical={false} />
                   <XAxis dataKey="t" tickLine={false} axisLine={false} tickMargin={8} minTickGap={28} tickFormatter={(v: number) => formatBucketLabel(v, effective)} />
                   <YAxis tickLine={false} axisLine={false} width={36} allowDecimals={false} tickFormatter={(v: number) => formatInt(v)} />
