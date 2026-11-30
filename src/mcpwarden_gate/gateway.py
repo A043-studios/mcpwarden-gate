@@ -55,6 +55,26 @@ def _safe_str(text) -> str:
     return "".join(c if c.isprintable() else c.encode("unicode_escape").decode("ascii") for c in str(text))
 
 
+def _audit_uri(uri: str) -> "tuple[str, bool]":
+    """Return (audit_safe_uri, uri_redacted). Strips query string and fragment to avoid leaking credentials."""
+    if "?" in uri:
+        return uri.split("?")[0], True
+    if "#" in uri:
+        return uri.split("#")[0], True
+    return uri, False
+
+
+def _scrub_log_params(obj):
+    """Recursively sanitise values in a server-log params dict before forwarding to the client."""
+    if isinstance(obj, str):
+        return _safe_str(obj)
+    if isinstance(obj, dict):
+        return {k: _scrub_log_params(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_scrub_log_params(v) for v in obj]
+    return obj  # int, bool, None — ok
+
+
 def _is_loopback(host: str) -> bool:
     import ipaddress
     h = host.lower().strip("[]")
@@ -273,10 +293,9 @@ class Gateway:
             params = {}
         level = _safe_str(params.get("level", ""))
         logger = _safe_str(params.get("logger", ""))
-        # Send notification to client
-        self._send({"jsonrpc": "2.0", "method": "notifications/message",
-                    "params": {k: (_safe_str(v) if isinstance(v, str) else v)
-                               for k, v in params.items()}})
+        # Send notification to client — scrub recursively so nested dicts/lists are sanitised
+        clean_params = _scrub_log_params(params)
+        self._send({"jsonrpc": "2.0", "method": "notifications/message", "params": clean_params})
         self._log("server_log_forwarded", server=server, level=level, logger=logger)
 
     def _load_server(self, name: str, up: "Upstream") -> dict[str, tuple[ToolInfo, dict]]:
@@ -645,7 +664,7 @@ class Gateway:
                 return ""
             return f"http:// outside loopback is not allowed"
         if scheme == "file":
-            if "file" in egress or "file" in srv_extra or "*" in egress:
+            if "file" in egress or "file" in srv_extra:
                 return ""
             return "file:// requires explicit 'file' in egress_allow or egress_allow_resources"
         if not scheme:
@@ -660,6 +679,12 @@ class Gateway:
         if not isinstance(uri, str):
             raise RpcError(-32602, "resources/read: uri must be a string")
 
+        # Drain pending upstream notifications so quarantine flags are up-to-date
+        for _name, _up in self.upstreams.items():
+            notes = _up.drain_notifications()
+            if notes:
+                self._process_notifications(_name, notes)
+
         # Find server - try to route by URI, default to first
         server_name, up = self._server_from_params(params)
         if up is None:
@@ -671,22 +696,25 @@ class Gateway:
 
         # 1. Profile check
         allow = self.policy.profile_resources.get(self.profile)
-        if allow is not None and not _match_resource_allow(allow, server_name, uri):
-            self._log("resource_blocked", server=server_name, uri=audit_name(uri[:120]),
-                      control="profile", reason="resource not allowed by profile")
+        if allow is None or not _match_resource_allow(allow, server_name, uri):
+            audit_u, redacted = _audit_uri(uri)
+            self._log("resource_blocked", server=server_name, uri=audit_name(audit_u[:120]),
+                      uri_redacted=redacted, control="profile", reason="resource not allowed by profile")
             raise RpcError(-32603, "Blocked by gateway (profile): resource not allowed by profile.")
 
         # 2. Quarantine check
         if server_name in self._resource_list_changed:
-            self._log("resource_blocked", server=server_name, uri=audit_name(uri[:120]),
-                      control="pinning", reason="resource list changed; re-lock required")
+            audit_u, redacted = _audit_uri(uri)
+            self._log("resource_blocked", server=server_name, uri=audit_name(audit_u[:120]),
+                      uri_redacted=redacted, control="pinning", reason="resource list changed; re-lock required")
             raise RpcError(-32603, "Blocked by gateway (pinning): resource list changed; re-lock required.")
 
         # 3. Egress check
         egress_error = self._check_resource_egress(server_name, uri)
         if egress_error:
-            self._log("resource_blocked", server=server_name, uri=audit_name(uri[:120]),
-                      control="egress", reason=egress_error)
+            audit_u, redacted = _audit_uri(uri)
+            self._log("resource_blocked", server=server_name, uri=audit_name(audit_u[:120]),
+                      uri_redacted=redacted, control="egress", reason=egress_error)
             raise RpcError(-32603, f"Blocked by gateway (egress): {egress_error}.")
 
         # 4. Upstream call
@@ -711,13 +739,13 @@ class Gateway:
 
         # Apply scrubbing to content items
         c = self.policy.controls
-        content_items = result.get("content", [])
+        content_items = result.get("contents", result.get("content", []))
         out_items = []
         removed = []
         filtered = 0
         first_text = True
         for item in (content_items if isinstance(content_items, list) else []):
-            if isinstance(item, dict) and item.get("type") == "text" and isinstance(item.get("text"), str):
+            if isinstance(item, dict) and item.get("type", "text") == "text" and isinstance(item.get("text"), str):
                 text = item["text"]
                 if c.sanitise:
                     text, r = clean(text)
@@ -754,8 +782,10 @@ class Gateway:
                   content_length=content_length,
                   uri_redacted=has_query)
 
-        # 7. Size limit
-        result_out = {**result, "content": out_items}
+        # 7. Size limit — only pass allowed top-level fields (not _meta, structuredContent, etc.)
+        result_out = {"content": out_items}
+        if "uri" in result:
+            result_out["uri"] = result["uri"]
         if len(json.dumps(result_out, ensure_ascii=False)) > MAX_RESULT_CHARS:
             raise RpcError(-32603, f"Resource result too large (limit {MAX_RESULT_CHARS} characters).")
 
@@ -797,7 +827,7 @@ class Gateway:
 
         # 1. Profile check
         allow = self.policy.profile_prompts.get(self.profile)
-        if allow is not None and not _match_resource_allow(allow, server_name, prompt_name):
+        if allow is None or not _match_resource_allow(allow, server_name, prompt_name):
             self._log("prompt_blocked", server=server_name, name=audit_name(prompt_name),
                       control="profile", reason="prompt not allowed by profile")
             raise RpcError(-32603, "Blocked by gateway (profile): prompt not allowed by profile.")
@@ -860,6 +890,8 @@ class Gateway:
     def _handle_logging_set_level(self, params: dict) -> dict:
         level = params.get("level")
         if not isinstance(level, str) or level not in _LOG_LEVELS:
+            self._log("method_blocked", method="logging/setLevel",
+                      reason=f"invalid level: {_safe_str(str(level)[:20])}")
             raise RpcError(-32602, f"logging/setLevel: level must be one of {', '.join(sorted(_LOG_LEVELS))}")
         # Forward to all upstreams
         for name, up in self.upstreams.items():
@@ -868,6 +900,9 @@ class Gateway:
             except RpcError:
                 pass
             self._log("logging_level_set", server=name, level=level)
+            # Process any notifications that arrived during the request (e.g. notifications/message)
+            notes = up.drain_notifications()
+            self._process_notifications(name, notes)
         return {}
 
     # ------------------------------------------------------------------ the decision

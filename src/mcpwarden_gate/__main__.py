@@ -859,8 +859,9 @@ def _tty_confirm(prompt: str) -> bool:
     return answer in ("y", "yes")
 
 
-def _probe_server(policy: Policy, name: str, timeout: float) -> "tuple[list[dict], str] | None":
-    """Start one server, call tools/list, stop. Returns (tools, cmd_fp) or None."""
+def _probe_server(policy: Policy, name: str, timeout: float) -> "tuple[list[dict], str, list[dict], list[dict], list[dict]] | None":
+    """Start one server, call tools/list and resource/prompt lists, stop.
+    Returns (tools, cmd_fp, resources, resource_templates, prompts) or None."""
     srv = policy.servers.get(name)
     if srv is None:
         return None
@@ -871,7 +872,10 @@ def _probe_server(policy: Policy, name: str, timeout: float) -> "tuple[list[dict
         up.initialize()
         tools = up.list_tools()
         fp = command_fingerprint(srv.command, srv.env, srv.env_passthrough)
-        return tools, fp
+        resources = _list_safe(up, "resources/list", "resources")
+        templates = _list_safe(up, "resources/templates/list", "resourceTemplates")
+        prompts = _list_safe(up, "prompts/list", "prompts")
+        return tools, fp, resources, templates, prompts
     finally:
         if up is not None:
             up.close()
@@ -908,14 +912,27 @@ def _client_snippets(policy_path: str, name: str) -> str:
     return "\n".join(lines)
 
 
-def _lock_one(policy: Policy, name: str, tools: list[dict], cmd_fp: str) -> int:
+def _lock_one(policy: Policy, name: str, tools: list[dict], cmd_fp: str,
+              resources: "list[dict] | None" = None,
+              resource_templates: "list[dict] | None" = None,
+              prompts: "list[dict] | None" = None) -> int:
     """Update lockfile for one server; keep all other entries unchanged."""
     old = LockFile.load(policy.lockfile)
     data: dict = dict(old.servers) if old else {}
-    data[name] = {
+    entry: dict = {
         "command": cmd_fp,
         "tools": {t["name"]: tool_fingerprint(t) for t in tools},
     }
+    if resources is not None:
+        entry["resources"] = {r["uri"]: resource_fingerprint(r) for r in resources
+                              if isinstance(r, dict) and isinstance(r.get("uri"), str)}
+    if resource_templates is not None:
+        entry["resource_templates"] = {t["uriTemplate"]: resource_template_fingerprint(t) for t in resource_templates
+                                       if isinstance(t, dict) and isinstance(t.get("uriTemplate"), str)}
+    if prompts is not None:
+        entry["prompts"] = {p["name"]: prompt_fingerprint(p) for p in prompts
+                            if isinstance(p, dict) and isinstance(p.get("name"), str)}
+    data[name] = entry
     ordered = {n: data[n] for n in policy.servers if n in data}
     try:
         LockFile(ordered).save(policy.lockfile)
@@ -1010,7 +1027,7 @@ def add_cmd(a, policy: Policy) -> int:
     if result is None:
         print(f"mcpwarden-gate add: '{_safe(name)}' not in policy", file=sys.stderr)
         return 2
-    tools, cmd_fp = result
+    tools, cmd_fp, resources, resource_templates, prompts = result
     _show_tools_table(name, tools, cmd_fp)
     hints = _env_hints(policy.servers[name])
     if hints:
@@ -1025,7 +1042,7 @@ def add_cmd(a, policy: Policy) -> int:
     if not confirmed:
         print("mcpwarden-gate add: aborted (nothing written).")
         return 1
-    rc = _lock_one(policy, name, tools, cmd_fp)
+    rc = _lock_one(policy, name, tools, cmd_fp, resources, resource_templates, prompts)
     if rc != 0:
         return rc
     print(_client_snippets(a.policy, name))
@@ -1063,7 +1080,7 @@ def update_cmd(a, policy: Policy) -> int:
     if result is None:
         print(f"mcpwarden-gate update: '{_safe(name)}' not in policy", file=sys.stderr)
         return 2
-    tools, new_cmd_fp = result
+    tools, new_cmd_fp, resources, resource_templates, prompts = result
     old_srv = old_lock.servers[name]
     old_tools: dict = old_srv.get("tools") or {}
     new_tools = {t["name"]: tool_fingerprint(t) for t in tools}
@@ -1099,7 +1116,7 @@ def update_cmd(a, policy: Policy) -> int:
     if not confirmed:
         print("mcpwarden-gate update: aborted (nothing written).")
         return 1
-    rc = _lock_one(policy, name, tools, new_cmd_fp)
+    rc = _lock_one(policy, name, tools, new_cmd_fp, resources, resource_templates, prompts)
     if rc != 0:
         return rc
     print(f"mcpwarden-gate update: '{_safe(name)}' re-pinned.")
