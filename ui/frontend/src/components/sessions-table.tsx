@@ -67,9 +67,9 @@ export function SessionsTable({ sessions, total }: { sessions: SessionRow[]; tot
                     <TableCell className="text-right">{formatInt(s.granted)}</TableCell>
                     <TableCell><EndLabels labels={s.labels_end} /></TableCell>
                     <TableCell><StateBadge state={s.state} /></TableCell>
-                    <TableCell className="text-right">
+                    <TableCell className="whitespace-nowrap text-right">
                       {validSid(s.sid) ? (
-                        <a href={sessionHref(s.sid)} className="rounded-sm text-sm font-medium underline underline-offset-2">
+                        <a href={sessionHref(s.sid)} className="whitespace-nowrap rounded-sm text-sm font-bold underline underline-offset-4 hover:bg-accent">
                           {de.sessions.open}<span className="sr-only"> {shortSid(s.sid)}</span>
                         </a>
                       ) : null}

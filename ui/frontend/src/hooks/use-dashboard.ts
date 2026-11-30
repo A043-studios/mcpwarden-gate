@@ -52,6 +52,7 @@ export function useDashboard(transport: Transport = realTransport, mock = false)
   const [bucketPref, setBucketPref] = useState<Bucket | null>(null);
   const [profile, setProfile] = useState("");
   const [ready, setReady] = useState(mock);
+  const [epoch, setEpoch] = useState(0); // a new credential
   const [nonce, setNonce] = useState(0); // bumped by every stream hint and by reload()
 
   const firstTs = typeof model?.summary.first_ts === "number" ? model.summary.first_ts : null;
@@ -76,8 +77,15 @@ export function useDashboard(transport: Transport = realTransport, mock = false)
       if (alive) setReady(true);
     })();
     const onHash = () => {
-      const cred = takeCredential(); // a new URL pasted while the page is open
-      if (cred) window.location.reload();
+      // a new URL pasted while the page is open: forget what was loaded with the old credential and start again
+      const cred = takeCredential();
+      if (!cred) return;
+      void (async () => {
+        if (cred.kind === "c" && !(await redeemCode(cred.value))) { setFatal(de.states.badCode); setConn("unauthorized"); return; }
+        setFatal(null); setModel(null); setStats(null); setModelError(null); setStatsError(null); setConn("connecting");
+        setReady(true);
+        setEpoch((e) => e + 1);
+      })();
     };
     window.addEventListener("hashchange", onHash);
     return () => { alive = false; window.removeEventListener("hashchange", onHash); };
@@ -95,7 +103,7 @@ export function useDashboard(transport: Transport = realTransport, mock = false)
       },
     });
     return () => s.stop();
-  }, [ready, mock]);
+  }, [ready, mock, epoch]);
   useEffect(() => { if (mock) setConn("connected"); }, [mock]);
 
   // ---- model
@@ -117,7 +125,7 @@ export function useDashboard(transport: Transport = realTransport, mock = false)
         setModelError(failure(e));
       }
     })();
-  }, [ready, transport, nonce]);
+  }, [ready, transport, nonce, epoch]);
 
   // ---- stats (own request: another range or profile does not reload the model)
   const statsSeq = useRef(0);
@@ -145,7 +153,7 @@ export function useDashboard(transport: Transport = realTransport, mock = false)
     })();
     // effBucket reads only bucketPref (listed) and the range just computed
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, transport, range, bucketPref, profile, nonce, firstTs]);
+  }, [ready, transport, range, bucketPref, profile, nonce, firstTs, epoch]);
 
   const profiles = useMemo(() => {
     const set = new Set<string>();

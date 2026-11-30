@@ -26,9 +26,9 @@ export function HostsCard({ stats }: { stats: Stats | null }) {
         ) : (
           <ul className="flex max-h-80 flex-col divide-y overflow-y-auto">
             {hosts.map((h, i) => (
-              <li key={`${i}:${h.host}`} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2">
-                <code className="min-w-0 max-w-full flex-1 [overflow-wrap:anywhere]">{h.host === "" ? de.common.empty : h.host}</code>
-                <span className="flex items-center gap-2">
+              <li key={`${i}:${h.host}`} className="flex flex-col gap-1 py-2">
+                <code className="block max-w-full break-all">{h.host === "" ? de.common.empty : h.host}</code>
+                <span className="flex flex-wrap items-center gap-2">
                   <span className="text-xs tabular-nums text-muted-foreground">{de.hosts.count(formatInt(h.count))}</span>
                   <AllowBadge allowed={h.allowed} />
                 </span>

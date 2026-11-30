@@ -25,9 +25,12 @@ export default function App({ transport, mock }: { transport?: Transport; mock?:
     if (first.current) { first.current = false; return; }
     main.current?.focus({ preventScroll: false });
   }, [route.id]);
+  const menuBtn = useRef<HTMLElement | null>(null);
   useEffect(() => {
     if (!menu) return;
-    const on = (e: KeyboardEvent) => { if (e.key === "Escape") setMenu(false); };
+    menuBtn.current = document.activeElement as HTMLElement | null;
+    document.querySelector<HTMLElement>("#sidebar nav a")?.focus(); // keyboard focus moves into the opened menu
+    const on = (e: KeyboardEvent) => { if (e.key === "Escape") { setMenu(false); menuBtn.current?.focus(); } };
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
   }, [menu]);

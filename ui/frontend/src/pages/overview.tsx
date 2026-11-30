@@ -44,12 +44,12 @@ export function OverviewPage({ d }: { d: Dashboard }) {
         <KpiCards stats={stats} model={model} />
 
         {loadingFirst ? (
-          <div className="grid gap-4 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3 [&>*]:min-w-0">
             <CardSkeleton className="lg:col-span-2" lines={5} />
             <CardSkeleton lines={5} />
           </div>
         ) : (
-          <div className="grid gap-4 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3 [&>*]:min-w-0">
             <div className="lg:col-span-2"><CallsChart stats={stats} bucket={d.bucket} onBucket={d.setBucket} coarsened={stats?.truncated.bucket_coarsened === true || (stats !== null && stats.range.bucket !== d.bucket)} /></div>
             <ControlsDonut stats={stats} />
             <div className="lg:col-span-2"><ToolsChart stats={stats} /></div>
@@ -57,7 +57,7 @@ export function OverviewPage({ d }: { d: Dashboard }) {
           </div>
         )}
 
-        <div className="grid gap-4 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3 [&>*]:min-w-0">
           <LabelHistory sessions={sessions} />
           <div className="lg:col-span-2">
             {model ? <SessionsTable sessions={sessions} total={sessions.length} /> : <CardSkeleton lines={4} />}
