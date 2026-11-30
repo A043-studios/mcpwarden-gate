@@ -623,7 +623,8 @@ def test_s7_the_time_left_counts_from_when_each_request_was_fetched():
 
 def test_s9_no_raw_tool_name_in_an_attribute_and_no_null_in_the_dialog():
     js = (STATIC / "inbox.js").read_text()
-    assert "aria-label" not in js or "req.tool" not in js.split("aria-label", 1)[1].split("\n", 1)[0]
+    import re
+    assert not re.search(r'aria-label"?\s*:\s*`[^`]*\$\{', js), "a raw value in an aria-label"
     assert ".filter(Boolean)" in js or ".filter((x) => x" in js
 
 
