@@ -710,10 +710,6 @@ def render(records: list[dict], *, verify: dict | None = None, policy=None,
     return "".join(parts)
 
 
-def source_sha256(path: str | Path) -> str:
-    """SHA-256 over the input log bytes: the file's bytes, or for a directory the bytes of its
-    session files (``index.jsonl`` excluded) concatenated in ``evidence.load_log`` order."""
-    h = hashlib.sha256()
-    for f in ev._log_files(Path(path)):
-        h.update(f.read_bytes())
-    return h.hexdigest()
+# SHA-256 over the input log bytes (a file, or the session files of a directory in ``evidence.load_log`` order).
+# The safe reader lives in ``evidence`` (no FIFO, device or symbolic link, size limit); same digest for ordinary files.
+source_sha256 = ev.source_sha256

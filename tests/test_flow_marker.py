@@ -36,7 +36,9 @@ from mcpwarden_gate import logmodel
 ROOT = Path(__file__).resolve().parents[1]
 SRC, UISRC = ROOT / "src", ROOT / "ui" / "src"
 STATIC = UISRC / "mcpwarden_ui" / "static"
-REPORT_SHA256 = "edad30eb19550fc23832af31ff7aee86be11fb4b8c56d8a2015a1e7eaf3daeac"
+# Adapted on purpose (hardening, rest of 5a, H3): report.source_sha256 now IS evidence.source_sha256 (safe read: no
+# FIFO, symlink or oversize file). That is the only change to report.py; the report output is bit-identical.
+REPORT_SHA256 = "bb9d4abcca500094118f5ba70cc27991e25df5a9ebcb1990fbc79de9100583cd"
 GENESIS = "mcpgate-evidence-v1"
 T0 = 1_000_000_000.0
 POLICY_A = hashlib.sha256(b"policy-a").hexdigest()

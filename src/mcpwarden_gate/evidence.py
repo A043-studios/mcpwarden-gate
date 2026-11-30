@@ -213,6 +213,17 @@ def _log_files(path: Path, skipped: list | None = None) -> list[Path]:
     return sorted(files, key=lambda f: _log_sort_key(f.name, start))
 
 
+def source_sha256(path: str | Path) -> str:
+    """SHA-256 over the input log bytes: the file's bytes, or for a directory the bytes of its session files
+    (``index.jsonl`` excluded) concatenated in ``load_log`` order. Every file is read with ``read_log_file``
+    (no FIFO, device or symbolic link, size limit): ``LogFileError`` / ``OSError`` for one that must not be read.
+    (``report.source_sha256`` is this function.)"""
+    h = hashlib.sha256()
+    for f in _log_files(Path(path)):
+        h.update(read_log_file(f))
+    return h.hexdigest()
+
+
 def _load_log(path: str | Path, skipped: list | None = None):
     """Records, unreadable lines, origins and the SHA-256 of the bytes that were read (the files'
     bytes one after the other, in reading order): the digest belongs to exactly what was parsed.
