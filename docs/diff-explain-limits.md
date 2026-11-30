@@ -41,4 +41,4 @@ Beide Befehle sind Lesehilfen für Policy-Dateien (und, bei `explain --event`, f
 - **Die Lock-Datei des Gateways** (`pinning.LockFile.load`, `gateway.py`) wird beim Start von `run`/`review`/`lock` weiter mit `read_text`/`read_bytes` gelesen: ein FIFO als `lockfile` hält diese Befehle an. `explain` und `diff` lesen sie sicher. Das ist Sache des Gateway-Kerns, nicht dieser Stufe.
 - **`audit_log` als FIFO beim Schreiben** (Gateway, `audit.py`) ist nicht Teil des Lesepfads dieses Reviews.
 - **Geheimnisse ohne erkennbare Form** in Start-Befehlen stehen in `diff` im Klartext (dokumentierte Grenze, s. o.); Ladefehler zeigen nie einen Wert.
-- **`scan --suggest-policy`** schreibt weiter deutsche Kommentare (nicht Teil von `diff`/`explain`).
+- **`scan --suggest-policy`**: die Kommentare der Datei sind seit der Härtung (Reste 5a) Englisch.
