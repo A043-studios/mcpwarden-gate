@@ -102,7 +102,12 @@ function checkSession(s) {
   if (!isObj(s)) return "no object";
   if (!isStr(s.sid) || !isStr(s.state)) return "sid/state";
   for (const k of ["events", "calls", "blocked", "asked", "stamped", "granted"]) if (!isNum(s[k])) return k;
-  if (!isNumOrNull(s.start_ts) || !isNumOrNull(s.end_ts) || !isNumOrNull(s.rule_of_two_seq) || !isNumOrNull(s.flow_trigger_seq)) return "times";
+  if (!isNumOrNull(s.start_ts) || !isNumOrNull(s.end_ts) || !isNumOrNull(s.rule_of_two_seq)) return "times";
+  // the flow fields came with a later version of the model: an older one has none (undefined), which the views
+  // show as "keine Angabe"; null is "not triggered"
+  if (s.flow_trigger_seq !== undefined && !isNumOrNull(s.flow_trigger_seq)) return "flow_trigger_seq";
+  if (s.flow_trigger_control !== undefined && s.flow_trigger_control !== null && !isStr(s.flow_trigger_control)) return "flow_trigger_control";
+  if (s.flow_trigger_in_view !== undefined && s.flow_trigger_in_view !== null && typeof s.flow_trigger_in_view !== "boolean") return "flow_trigger_in_view";
   if (s.profile !== undefined && !isStr(s.profile)) return "profile";
   if (s.labels_end !== null && s.labels_end !== undefined && !Array.isArray(s.labels_end)) return "labels_end";
   if (s.strip !== undefined) {

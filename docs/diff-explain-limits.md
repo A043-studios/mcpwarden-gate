@@ -34,3 +34,11 @@ Beide Befehle sind Lesehilfen für Policy-Dateien (und, bei `explain --event`, f
 
 - Das Modell kennt je Session `flow_trigger_seq`, `flow_trigger_control` und `flow_trigger_in_view`: die erste Zeile mit der Kontrolle `rule_of_two` oder `integrity`. `rule_of_two_seq` bleibt wie zuvor. Das Dashboard zeigt die Marke an dieser Stelle; ein späterer zweiter Auslöser (auch der andere Kontrolltyp) steht nur in der Zeitleiste.
 - `report.py` ist unverändert: der Bericht kennt weiter nur die Rule-of-Two-Marke, nicht die Integritäts-Kontrolle (siehe `docs/report-limits.md`).
+
+## Review 5a: bekannte Grenzen
+
+- **`report.py` bleibt unverändert** (Spec Teil 3): die Bibliotheksfunktion `report.source_sha256` liest Logdateien weiter ohne die Schutzregeln von `evidence.read_log_file`; der Befehl `report` benutzt sie nicht (er nimmt den Digest aus `evidence._load_log`).
+- **Die Lock-Datei des Gateways** (`pinning.LockFile.load`, `gateway.py`) wird beim Start von `run`/`review`/`lock` weiter mit `read_text`/`read_bytes` gelesen: ein FIFO als `lockfile` hält diese Befehle an. `explain` und `diff` lesen sie sicher. Das ist Sache des Gateway-Kerns, nicht dieser Stufe.
+- **`audit_log` als FIFO beim Schreiben** (Gateway, `audit.py`) ist nicht Teil des Lesepfads dieses Reviews.
+- **Geheimnisse ohne erkennbare Form** in Start-Befehlen stehen in `diff` im Klartext (dokumentierte Grenze, s. o.); Ladefehler zeigen nie einen Wert.
+- **`scan --suggest-policy`** schreibt weiter deutsche Kommentare (nicht Teil von `diff`/`explain`).

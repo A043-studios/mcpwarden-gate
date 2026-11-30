@@ -366,7 +366,8 @@ export function viewSession(st, sid, focusAnchor) {
         kv("lock_sha256", sess.lock_sha256 ? h("code", { class: "hash" }, sess.lock_sha256) : "–"),
         kv("Ereignisse", `${num(sess.events)} (Aufrufe ${num(sess.calls)}, blockiert ${num(sess.blocked)}, gefragt ${num(sess.asked)}, gestempelt ${num(sess.stamped)}, freigegeben ${num(sess.granted)})`),
         kv("Labels am Ende", labelChips(sess.labels_end)),
-        kv("Flow-Schutz", sess.flow_trigger_seq === null || sess.flow_trigger_seq === undefined ? "nicht ausgelöst"
+        kv("Flow-Schutz", sess.flow_trigger_seq === undefined ? "keine Angabe"
+          : sess.flow_trigger_seq === null ? "nicht ausgelöst"
           : (sess.flow_trigger_in_view ? h("a", { href: anchorHref(`s-${sid}-${sess.flow_trigger_seq}`) || null, "data-key": "r2" }, `ausgelöst bei seq ${sess.flow_trigger_seq} (Kontrolle ${flowName(sess.flow_trigger_control)})`) : `ausgelöst bei seq ${sess.flow_trigger_seq} (Kontrolle ${flowName(sess.flow_trigger_control)}; älter als die gezeigte Zeitleiste)`)),
       ]));
       const stripSig = stableSig([sess.strip, sess.flow_trigger_seq, sess.flow_trigger_control]);

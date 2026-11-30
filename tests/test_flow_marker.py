@@ -477,11 +477,14 @@ def test_api_model_equals_the_model_of_the_same_log(server):
 
 @pytest.mark.parametrize("sid", list(API_EXPECT))
 def test_api_session_answer_has_the_flow_fields(sid, server):
-    page = server.json(f"/api/v1/sessions/{sid}")
+    # the fields are part of the session rows of /api/v1/model (sessions[]), not of the event page
+    # /api/v1/sessions/<sid> (Review 5a, T): see docs/SPEC-diff-explain.md part 3
+    m = server.json("/api/v1/model")
+    sess = next(x for x in m["sessions"] if x["sid"] == sid)
     seq, control, in_view, _ = API_EXPECT[sid]
-    assert find_key(page, "flow_trigger_seq") == [seq], page.keys()
-    assert find_key(page, "flow_trigger_control") == [control]
-    assert find_key(page, "flow_trigger_in_view") == [in_view]
+    assert find_key(sess, "flow_trigger_seq") == [seq], sess.keys()
+    assert find_key(sess, "flow_trigger_control") == [control]
+    assert find_key(sess, "flow_trigger_in_view") == [in_view]
 
 
 @unclear("the spec says `/sessions` and `/model`; only `/api/v1/sessions/<sid>` exists as a path today")
