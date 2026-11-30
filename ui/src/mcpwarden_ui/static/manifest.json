@@ -1,0 +1,102 @@
+{
+  "manifest_version": 1,
+  "entry": "index.html",
+  "files": [
+    {
+      "path": "assets/barlow-condensed-latin-500-normal-BgYH2mbd.woff2",
+      "content_type": "font/woff2",
+      "size": 21424,
+      "sha256": "460f141ec8f6c9a1516bfd2bd9fe71656246d7a9d04a0955faf53158d8970c4c"
+    },
+    {
+      "path": "assets/barlow-condensed-latin-700-normal-v1xN8_Wq.woff2",
+      "content_type": "font/woff2",
+      "size": 22444,
+      "sha256": "3787a5a419171630e6890cfa47c4da067474d005cd0ff8dc11ec090fdc3ee2b8"
+    },
+    {
+      "path": "assets/barlow-condensed-latin-ext-500-normal-yA5ONLQ9.woff2",
+      "content_type": "font/woff2",
+      "size": 14180,
+      "sha256": "a6ff9214bfa7832cb91d246454fd48b10ef921e8af052d479fdf1f0ecb903504"
+    },
+    {
+      "path": "assets/barlow-condensed-latin-ext-700-normal-CwuXbfVR.woff2",
+      "content_type": "font/woff2",
+      "size": 14640,
+      "sha256": "9d351bd9222bfab90f943850f8039aa73cdb40e0a6cfe4127308a48bef59d5f5"
+    },
+    {
+      "path": "assets/charts-DQksOnlo.js",
+      "content_type": "text/javascript; charset=utf-8",
+      "size": 396579,
+      "sha256": "fec876d8904abf0f5c15f8f7184039aab246003c799b7187ef73bb4bb44c1ade"
+    },
+    {
+      "path": "assets/index-BXCjnTiM.js",
+      "content_type": "text/javascript; charset=utf-8",
+      "size": 199835,
+      "sha256": "d87f026d89ff9edf0494018e99cab5c9c8834d80faae62141afe95bc7fdf28d7"
+    },
+    {
+      "path": "assets/jost-latin-ext-wght-normal-BDUtSsKd.woff2",
+      "content_type": "font/woff2",
+      "size": 17104,
+      "sha256": "312ef2b80cefd8d6fd0e8553536862e7103f80be117a5aeba333dac68e4c0a6a"
+    },
+    {
+      "path": "assets/jost-latin-wght-normal-ObQm3Zd1.woff2",
+      "content_type": "font/woff2",
+      "size": 26576,
+      "sha256": "7726a5cd6f3c0e876c028ea2a643d45f7aad4b0f164b70966c669f4a4668f4b9"
+    },
+    {
+      "path": "assets/react-DbsxZ-Ry.js",
+      "content_type": "text/javascript; charset=utf-8",
+      "size": 145624,
+      "sha256": "6fdeeec54b1df05188b966b61fbe3e635390a4e4a0adba1c9b323b6fc9fe153b"
+    },
+    {
+      "path": "assets/style-cdFvadjT.css",
+      "content_type": "text/css; charset=utf-8",
+      "size": 33717,
+      "sha256": "cbea63af3188eb933261a4bc7bcd39fae88440bbff5b559586f7017798743b31"
+    },
+    {
+      "path": "brand/a43-logo-sm.webp",
+      "content_type": "image/webp",
+      "size": 10218,
+      "sha256": "72f751a4f38d1bdc0d3a3b1303789da2f9c07f45d71942529c4302b9a51df2bc"
+    },
+    {
+      "path": "brand/apple-touch-icon.png",
+      "content_type": "image/png",
+      "size": 3726,
+      "sha256": "86396761a0c43161b367f4fa3c18e2d2f7303af054d227a4b4f22488e3bc9b3e"
+    },
+    {
+      "path": "brand/favicon.ico",
+      "content_type": "image/x-icon",
+      "size": 1868,
+      "sha256": "31eebfd17eea54e9f2ad26c431b31c453295b9fc036d657afdb4a2a759486e0a"
+    },
+    {
+      "path": "brand/favicon.svg",
+      "content_type": "image/svg+xml",
+      "size": 297,
+      "sha256": "e8eab4b6b105ed8a2478ec6c2fbd832ca2bc3c38d2787a00e3985130f862fbc4"
+    },
+    {
+      "path": "index.html",
+      "content_type": "text/html; charset=utf-8",
+      "size": 1014,
+      "sha256": "8fa49fcf44db0d4ea68f0ea0599762497c84d749ac5a0b648deeb13e49cd4b7f"
+    },
+    {
+      "path": "theme-init.js",
+      "content_type": "text/javascript; charset=utf-8",
+      "size": 657,
+      "sha256": "39b49aeca0a2640c9dae82190d6e01f8376c756d4eaa8db81d87ac3d359dd718"
+    }
+  ]
+}

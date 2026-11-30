@@ -10,10 +10,13 @@ import time
 
 import pytest
 
-from uihelpers import (SID1, SSEReader, build_request, http_raw, parse_response, start_server, allowed, rows, write_log)
+from uihelpers import (ENTRY_CSS, ENTRY_JS, FAVICON, SID1, SSEReader, build_request, http_raw, parse_response, start_server,
+                       allowed, rows, static_paths, write_log)
 
-STATIC = {"/index.html": "text/html", "/app.js": ("text/javascript", "application/javascript"),
-          "/style.css": "text/css", "/favicon.svg": "image/svg+xml"}
+# the files of the build have names with a content hash: the bundle and the stylesheet are found through the page
+JS_NAME, CSS_NAME = ENTRY_JS.lstrip("/"), ENTRY_CSS.lstrip("/")
+STATIC = {"/index.html": "text/html", ENTRY_JS: ("text/javascript", "application/javascript"),
+          ENTRY_CSS: "text/css", FAVICON: "image/svg+xml"}
 REQUIRED_HEADERS = {
     "cache-control": "no-store",
     "x-content-type-options": "nosniff",
@@ -21,8 +24,9 @@ REQUIRED_HEADERS = {
     "cross-origin-resource-policy": "same-origin",
     "x-frame-options": "DENY",
 }
-SPEC_CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
-            "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+# docs/SPEC-ui.md B2 plus font-src 'self' (docs/SPEC-ui2.md D5: the fonts are served by this server)
+SPEC_CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; "
+            "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
 
 def csp_set(value: str) -> set[str]:
@@ -103,7 +107,7 @@ def test_right_token_is_200(shared_server):
     assert r.status == 200 and r.json()["ok"] is True
 
 
-@pytest.mark.parametrize("path", ["/", "/index.html", "/app.js", "/style.css", "/favicon.svg"])
+@pytest.mark.parametrize("path", ["/", "/index.html", *static_paths()])
 def test_static_files_need_no_token(shared_server, path):
     r = shared_server.get(path, auth=False)
     assert r.status == 200 and len(r.body) > 0, r
@@ -111,10 +115,10 @@ def test_static_files_need_no_token(shared_server, path):
 
 def test_static_files_do_not_contain_the_token_or_data(shared_server):
     t = shared_server.token
-    for path in ("/", "/app.js", "/style.css", "/favicon.svg"):
+    for path in ("/", *static_paths()):
         r = shared_server.get(path, auth=False)
         assert t.encode() not in r.body
-        assert b"sha256" not in r.body.lower() or path == "/app.js"      # the script may mention field names
+        assert b"sha256" not in r.body.lower() or path.endswith(".js")      # the script may mention field names
 
 
 def test_token_never_in_response_headers_or_error_bodies(shared_server):
@@ -195,7 +199,7 @@ def test_duplicate_host_headers_are_not_accepted_when_one_is_foreign(shared_serv
 
 
 def test_host_check_applies_to_static_and_stream_too(shared_server):
-    for target in ("/", "/app.js", "/style.css", "/favicon.svg", "/index.html", "/no-such-file"):
+    for target in ("/", ENTRY_JS, ENTRY_CSS, FAVICON, "/index.html", "/no-such-file"):
         r = http_raw(shared_server.port, "GET", target, host="evil.example")
         assert r.status == 421, (target, r.status)
     r = http_raw(shared_server.port, "GET", "/api/v1/stream", host="evil.example", token=shared_server.token, timeout=3)
@@ -205,7 +209,7 @@ def test_host_check_applies_to_static_and_stream_too(shared_server):
 def test_wrong_host_without_token_is_never_a_success(shared_server):
     r = http_raw(shared_server.port, "GET", "/api/v1/model", host="evil.example")
     assert r.status in (401, 421)
-    r = http_raw(shared_server.port, "GET", "/app.js", host="evil.example")
+    r = http_raw(shared_server.port, "GET", ENTRY_JS, host="evil.example")
     assert r.status == 421
 
 
@@ -240,7 +244,7 @@ def test_foreign_origins_are_403(shared_server):
 
 
 def test_origin_is_checked_on_static_files_and_stream(shared_server):
-    for target in ("/", "/app.js", "/api/v1/model"):
+    for target in ("/", ENTRY_JS, "/api/v1/model"):
         r = http_raw(shared_server.port, "GET", target, token=shared_server.token, headers={"Origin": "http://evil.example"})
         assert r.status == 403, (target, r.status)
     r = http_raw(shared_server.port, "GET", "/api/v1/stream", token=shared_server.token,
@@ -251,7 +255,7 @@ def test_origin_is_checked_on_static_files_and_stream(shared_server):
 def test_sec_fetch_site_cross_site_is_rejected(shared_server):
     r = _health(shared_server, headers={"Sec-Fetch-Site": "cross-site"})
     assert r.status in (400, 403), r
-    for target in ("/", "/app.js", "/api/v1/model"):
+    for target in ("/", ENTRY_JS, "/api/v1/model"):
         r = http_raw(shared_server.port, "GET", target, token=shared_server.token,
                      headers={"Sec-Fetch-Site": "cross-site"})
         assert r.status in (400, 403), (target, r.status)
@@ -277,7 +281,7 @@ def test_combined_good_origin_with_cross_site_is_rejected(shared_server):
 
 # =========================================================================== methods
 @pytest.mark.parametrize("method", ["POST", "PUT", "DELETE", "PATCH", "OPTIONS"])
-@pytest.mark.parametrize("target", ["/api/v1/health", "/api/v1/model", "/", "/app.js", "/api/v1/stream", "/nope"])
+@pytest.mark.parametrize("target", ["/api/v1/health", "/api/v1/model", "/", ENTRY_JS, "/api/v1/stream", "/nope"])
 def test_other_methods_are_405_with_allow_header(shared_server, method, target):
     r = http_raw(shared_server.port, method, target, token=shared_server.token, timeout=5)
     assert r.status == 405, (method, target, r.status)
@@ -340,7 +344,7 @@ def test_get_with_a_body_is_not_read_or_used(shared_server):
 
 
 def test_head_matches_get_without_body(shared_server):
-    for target, auth in (("/", False), ("/app.js", False), ("/api/v1/health", True), ("/api/v1/model", True)):
+    for target, auth in (("/", False), (ENTRY_JS, False), ("/api/v1/health", True), ("/api/v1/model", True)):
         g = shared_server.get(target, auth=auth)
         h = shared_server.req(target, "HEAD", auth=auth)
         assert h.status == g.status == 200, (target, h.status, g.status)
@@ -359,7 +363,7 @@ def test_head_without_token_on_api_is_401_without_body(shared_server):
 def _responses(srv):
     p = srv.port
     yield srv.get("/", auth=False)
-    yield srv.get("/app.js", auth=False)
+    yield srv.get(ENTRY_JS, auth=False)
     yield srv.get("/api/v1/health")
     yield srv.get("/api/v1/health", auth=False)
     yield srv.get("/api/v1/nope")
@@ -395,9 +399,9 @@ def _matrix(srv):
     p = srv.port
     yield "static html", srv.get("/", auth=False)
     yield "static index", srv.get("/index.html", auth=False)
-    yield "static js", srv.get("/app.js", auth=False)
-    yield "static css", srv.get("/style.css", auth=False)
-    yield "static svg", srv.get("/favicon.svg", auth=False)
+    yield "static js", srv.get(ENTRY_JS, auth=False)
+    yield "static css", srv.get(ENTRY_CSS, auth=False)
+    yield "static svg", srv.get(FAVICON, auth=False)
     yield "api 200", srv.get("/api/v1/health")
     yield "api model", srv.get("/api/v1/model")
     yield "api policy", srv.get("/api/v1/policy")
@@ -473,7 +477,7 @@ def test_content_type_is_fixed_by_extension(shared_server):
 
 
 def test_content_type_ignores_accept_header(shared_server):
-    r = shared_server.get("/app.js", auth=False, headers={"Accept": "text/html"})
+    r = shared_server.get(ENTRY_JS, auth=False, headers={"Accept": "text/html"})
     assert not r.header("content-type", "").lower().startswith("text/html")
 
 
@@ -495,10 +499,16 @@ def test_responses_are_not_larger_than_5_mb(shared_server):
 
 
 # =========================================================================== static allowlist and traversal
-@pytest.mark.parametrize("path", ["/server.py", "/app.js.map", "/static/app.js", "/static/", "/static", "/mcpwarden_ui/static/app.js",
-                                  "/__init__.py", "/__main__.py", "/index.htm", "/APP.JS", "/Index.html", "/app.js/", "/style.css/",
-                                  "/.git/config", "/.env", "/favicon.ico", "/robots.txt", "/app.min.js", "/app.js~", "/app.js.bak",
-                                  "/app.mjs", "/index.html/", "/README.md", "/pyproject.toml", "/api", "/a", "/x.html"])
+OUTSIDE = ["/server.py", "/static/index.html", "/static/", "/static", "/mcpwarden_ui/static/index.html", "/__init__.py",
+           "/__main__.py", "/index.htm", "/Index.html", "/index.html/", "/.git/config", "/.env", "/robots.txt",
+           "/README.md", "/pyproject.toml", "/api", "/a", "/x.html", "/app" ".js", "/style" ".css", "/favicon" ".ico",   # names of the first interface
+           "/assets", "/assets/", "/brand", "/brand/", "/brand/README.md", "/vite-manifest.json", "/manifest.json.bak",
+           "/theme-init.js.map", "/assets/index.js", "/node_modules/react/index.js", "/src/main.tsx", "/package.json",
+           ENTRY_JS + ".map", ENTRY_JS + "/", ENTRY_CSS + "/", ENTRY_JS + "~", ENTRY_JS + ".bak", ENTRY_JS.upper(),
+           ENTRY_JS.replace(".js", ".mjs"), "/static" + ENTRY_JS, ENTRY_JS.replace("/assets/", "/Assets/")]
+
+
+@pytest.mark.parametrize("path", OUTSIDE)
 def test_files_outside_the_allowlist_are_404(shared_server, path):
     r = shared_server.get(path, auth=False)
     assert r.status in (404, 401), (path, r.status)           # /api without slash may count as an API path
@@ -507,7 +517,7 @@ def test_files_outside_the_allowlist_are_404(shared_server, path):
     assert b"def " not in r.body and b"import " not in r.body
 
 
-TRAVERSAL = ["/../app.js", "/..%2fapp.js", "/..%2Fapp.js", "/%2e%2e/app.js", "/%2E%2E/app.js", "/%2e%2e%2fapp.js",
+_TRAVERSAL_BASE = ["/../app.js", "/..%2fapp.js", "/..%2Fapp.js", "/%2e%2e/app.js", "/%2E%2E/app.js", "/%2e%2e%2fapp.js",
              "/.%2e/app.js", "/..%5capp.js", "/..\\app.js", "/..\\..\\etc\\passwd", "/%5c..%5c..%5cetc%5cpasswd",
              "//app.js", "//etc/passwd", "///app.js", "/%2e/app.js", "/static/../app.js", "/app.js/..",
              "/app.js/../style.css", "/%2e%2e/%2e%2e/%2e%2e/etc/passwd", "/..%2f..%2f..%2f..%2fetc%2fpasswd",
@@ -517,10 +527,13 @@ TRAVERSAL = ["/../app.js", "/..%2fapp.js", "/..%2Fapp.js", "/%2e%2e/app.js", "/%
              "/etc/passwd", "/../../../../../../etc/passwd", "/%2e%2e%2f%2e%2e%2f%2e%2e%2fetc%2fpasswd"]
 
 
+TRAVERSAL = [t.replace("app.js", JS_NAME).replace("style.css", CSS_NAME) for t in _TRAVERSAL_BASE]
+
+
 @pytest.mark.parametrize("path", TRAVERSAL)
 def test_traversal_and_odd_paths_never_serve_anything(shared_server, path):
     r = http_raw(shared_server.port, "GET", path, token=shared_server.token)
-    ok_same_file = path in ("/app.js?/../../etc/passwd",)
+    ok_same_file = path in (ENTRY_JS + "?/../../etc/passwd",)             # the query of a static file does not count
     if ok_same_file:
         assert r.status in (200, 400, 404)
     else:
@@ -531,11 +544,12 @@ def test_traversal_and_odd_paths_never_serve_anything(shared_server, path):
 
 @pytest.mark.xfail(strict=False, reason="spec unclear: a bare '.' path segment is not in the list of rejected forms")
 def test_single_dot_segment_is_404(shared_server):
-    assert http_raw(shared_server.port, "GET", "/./app.js", token=shared_server.token).status == 404
+    assert http_raw(shared_server.port, "GET", "/." + ENTRY_JS, token=shared_server.token).status == 404
 
 
 def test_raw_nul_and_control_bytes_in_the_path_are_400_or_404(shared_server):
-    for target in (b"/app.js\x00", b"/\x00", b"/app.js\x00.png", b"/app\x01.js", b"/app.js\x7f", b"/\xff\xfe", b"/ app.js"):
+    js = ENTRY_JS.encode()
+    for target in (js + b"\x00", b"/\x00", js + b"\x00.png", js.replace(b"index", b"ind\x01ex"), js + b"\x7f", b"/\xff\xfe", b"/ " + js[1:]):
         r = http_raw(shared_server.port, "GET", target, token=shared_server.token)
         assert r.status in (0, 400, 404), (target, r.status)
     assert shared_server.get("/api/v1/health").status == 200            # still alive

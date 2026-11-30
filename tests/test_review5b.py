@@ -614,18 +614,23 @@ def test_s6_the_cancellation_of_another_request_changes_nothing(tmp_path):
 STATIC = REPO / "ui" / "src" / "mcpwarden_ui" / "static"
 
 
+_FE = Path(__file__).resolve().parents[1] / "ui" / "frontend" / "src"
+
+
 def test_s7_the_time_left_counts_from_when_each_request_was_fetched():
-    js = (STATIC / "inbox.js").read_text()
-    assert "fetchedAt" not in js
-    assert "req.at" in js
-    assert "at:" in (STATIC / "inbox.js").read_text()
+    lib = (_FE / "lib" / "inbox.ts").read_text()
+    page = (_FE / "pages" / "inbox.tsx").read_text()
+    assert "fetchedAt" not in lib and "fetchedAt" not in page
+    assert "at: now" in lib and "(now - req.at) / 1000" in lib      # counted from the answer that brought this request
+    assert "secondsLeft(req, now)" in page and "left <= 0" in page   # "Freigeben" is locked after the real time left
 
 
 def test_s9_no_raw_tool_name_in_an_attribute_and_no_null_in_the_dialog():
-    js = (STATIC / "inbox.js").read_text()
     import re
-    assert not re.search(r'aria-label"?\s*:\s*`[^`]*\$\{', js), "a raw value in an aria-label"
-    assert ".filter(Boolean)" in js or ".filter((x) => x" in js
+    page = (_FE / "pages" / "inbox.tsx").read_text()
+    assert not re.search(r'aria-label=\{`[^`]*\$\{', page), "a raw value in an aria-label"
+    assert "aria-labelledby={`req-${req.id}`}" in page             # only the checked 32-hex id
+    assert "String(" not in page and '"null"' not in page         # React writes nothing for null (the old page wrote the text "null")
 
 
 # =========================================================================== S8: housekeeping and races

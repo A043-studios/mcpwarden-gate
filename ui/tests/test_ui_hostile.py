@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from uihelpers import (GENESIS, SID1, SID2, SID3, SessionWriter, T0, allowed, blocked, dangerous, digest, dumps_rows,
+from uihelpers import (ENTRY_CSS, ENTRY_JS, FAVICON, GENESIS, SID1, SID2, SID3, SessionWriter, T0, allowed, blocked, dangerous, digest, dumps_rows,
                        ev_row, http_raw, rows, run_cli, start_server, walk_strings, write_dir_log, write_log, canon)
 
 EXTRA_INVISIBLE = ([chr(c) for c in range(0xFE00, 0xFE10)] + [chr(c) for c in range(0xE0100, 0xE01F0)]
@@ -126,7 +126,7 @@ def test_markup_characters_in_the_log_do_not_appear_as_html_in_any_static_or_api
              args_sha256="0" * 16)
     log = write_log(tmp_path / "h.jsonl", rows(SID1, [("call_blocked", f)], ts0=time.time() - 5))
     srv = server_factory(log)
-    for p in ("/", "/app.js", "/style.css", "/favicon.svg"):
+    for p in ("/", ENTRY_JS, ENTRY_CSS, FAVICON):
         r = srv.get(p, auth=False)
         assert "onerror=alert" not in r.text and SCRIPT not in r.text
     r = srv.api("/model")
@@ -429,7 +429,7 @@ def test_huge_log_every_endpoint_answers_in_under_5_seconds(huge_single):
         r, dt = timed(srv, p)
         assert r.status == 200 and dt < 5, (p, r.status, dt)
         assert len(r.body) <= 5 * 1024 * 1024
-    for p in ("/", "/app.js", "/style.css"):
+    for p in ("/", ENTRY_JS, ENTRY_CSS):
         t0 = time.perf_counter()
         assert srv.get(p, auth=False).status == 200
         assert time.perf_counter() - t0 < 5
