@@ -488,19 +488,34 @@ def _emit_stdout(page: str, data: bytes) -> int:
     return 0
 
 
-def _refuse_diff_target(out: str, inputs: list[str]) -> str | None:
-    """Why ``diff`` must not write ``out``, or None: a symbolic link, or one of the two policy files."""
+def _same_file(out: str, p) -> bool:
+    if os.path.realpath(p) == os.path.realpath(out):
+        return True
+    try:
+        return os.path.exists(out) and os.path.exists(p) and os.path.samefile(out, p)
+    except OSError:
+        return False
+
+
+def _refuse_diff_target(out: str, inputs: list[str], policies=()) -> str | None:
+    """Why ``diff`` must not write ``out``, or None: a symbolic link, one of the two policy files, the lock
+    file or the audit log of either policy (a log directory: the directory and everything in it). Not even
+    ``--force`` lifts this."""
     if os.path.islink(out):
         return "is a symbolic link"
-    target = os.path.realpath(out)
     for p in inputs:
-        if os.path.realpath(p) == target:
+        if _same_file(out, p):
             return f"is one of the policy files ({_safe(os.path.basename(p))})"
-        try:
-            if os.path.exists(out) and os.path.exists(p) and os.path.samefile(out, p):
-                return f"is one of the policy files ({_safe(os.path.basename(p))})"
-        except OSError:
-            pass
+    target = os.path.realpath(out)
+    for pol in policies:
+        for what, p in (("lock file", pol.lockfile), ("audit log", pol.audit_log)):
+            if p is not None and _same_file(out, p):
+                return f"is the {what} of a policy ({_safe(os.path.basename(p))})"
+        log = pol.audit_log
+        if log is not None and (pol.audit_log_dir or os.path.isdir(log)):
+            root = os.path.realpath(log)
+            if target.startswith(root.rstrip(os.sep) + os.sep):
+                return f"is inside the audit log directory of a policy ({_safe(os.path.basename(str(log)))})"
     return None
 
 
@@ -520,7 +535,7 @@ def diff_cmd(a, paths: list[str]) -> int:
     old, new = sides
     out = a.out or "-"
     if out != "-":
-        why = _refuse_diff_target(out, paths)
+        why = _refuse_diff_target(out, paths, [side.policy for side in sides])
         if why is None and os.path.lexists(out) and not a.force:
             why = "exists (use --force to overwrite it)"
         if why:

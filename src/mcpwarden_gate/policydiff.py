@@ -23,6 +23,7 @@ import json
 import os
 import re
 import tomllib
+from collections import deque
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 
@@ -131,6 +132,25 @@ def _command_note(old: list[str], new: list[str]) -> str:
                                  ("removed: " + ", ".join(removed)) if removed else "") if p)
 
 
+_PATH_DEFAULTS = {"lockfile": "mcp.lock.json", "root": "."}
+
+
+def _norm_path(name: str, raw) -> str | None:
+    """A path setting as the text to compare: ``None`` for an unset (or empty) ``audit_log``; the default for a
+    missing ``lockfile``/``root`` (missing and explicitly the default are the same); otherwise ``normpath``
+    of what is written (a trailing slash of an ``audit_log`` is kept: it says the log is a directory)."""
+    if not isinstance(raw, str) or not raw:
+        return _PATH_DEFAULTS.get(name)
+    norm = os.path.normpath(raw)
+    if name == "audit_log" and raw.endswith(("/", "\\")):
+        norm += "/"
+    return _v(norm, 300)
+
+
+def _null_device(path: str) -> bool:
+    return path.lower().rstrip("/") in ("/dev/null", "nul", "nul:", "\\\\.\\nul")
+
+
 def _set_changes(c: _Collector, kind: str, parts: tuple, old: set, new: set, *, adding: str, note: str = "",
                  section=None, key=None):
     """One change per element that came or went; ``adding`` is the severity of an element that came."""
@@ -149,16 +169,50 @@ def _eff_effect(t: ToolPolicy | None) -> str:
     return t.effect if t is not None and t.effect else DEFAULT_EFFECT
 
 
-def _tool_changes(c: _Collector, sname: str, tname: str, o: ToolPolicy | None, n: ToolPolicy | None,
-                  owner_changed: bool) -> None:
-    base = ("servers", sname, "tools", tname)
-    before = len(c.changes)
-    unset = " (unset = default)" if (o is None or o.effect is None or n is None or n.effect is None) else ""
+def _entry_summary(t: ToolPolicy) -> dict:
+    return {"effect": t.effect, "labels": sorted(t.labels) if t.labels is not None else None,
+            "recipient_args": [_v(x, 80) for x in sorted(t.recipient_args)],
+            "path_args": [_v(x, 80) for x in sorted(t.path_args)], "owner_reply_ok": t.owner_reply_ok}
+
+
+UNSET_NOTE = "unset: the default now comes from the server's annotations (not known to a file comparison)"
+
+
+def _effect_changes(c: _Collector, base: tuple, o: ToolPolicy | None, n: ToolPolicy | None, internal: bool) -> None:
+    set_o = o is not None and o.effect is not None
+    set_n = n is not None and n.effect is not None
+    if internal and set_o != set_n:
+        # the real default of an internal server comes from its annotations: unknown here
+        if set_o:
+            c.add("tool_effect_unset", "widening", base + ("effect",), o.effect, None, UNSET_NOTE)
+        else:
+            lowered = EFFECT_RANK[n.effect] < EFFECT_RANK[DEFAULT_EFFECT]
+            c.add("tool_effect_lowered" if lowered else "tool_effect_set", "widening" if lowered else "changed",
+                  base + ("effect",), None, n.effect,
+                  "set where the default came from the server's annotations; "
+                  + ("weaker than the third-party default" if lowered else "not weaker than the third-party default"))
+        return
+    unset = " (unset = default)" if not (set_o and set_n) else ""
     eo, en = _eff_effect(o), _eff_effect(n)
     if eo != en:
         lowered = EFFECT_RANK[en] < EFFECT_RANK[eo]
         c.add("tool_effect_lowered" if lowered else "tool_effect_raised", "widening" if lowered else "narrowing",
               base + ("effect",), eo, en, ("effect weakened" if lowered else "effect strengthened") + unset)
+
+
+def _label_changes(c: _Collector, base: tuple, o: ToolPolicy | None, n: ToolPolicy | None, internal: bool) -> None:
+    set_o = o is not None and o.labels is not None
+    set_n = n is not None and n.labels is not None
+    if internal and set_o != set_n:
+        if set_o:
+            c.add("tool_labels_unset", "widening", base + ("labels",), sorted(o.labels), None, UNSET_NOTE)
+        else:
+            weaker = not DEFAULT_LABELS <= set(n.labels)
+            c.add("tool_labels_reduced" if weaker else "tool_labels_set", "widening" if weaker else "changed",
+                  base + ("labels",), None, sorted(n.labels),
+                  "set where the default came from the server's annotations; "
+                  + ("fewer labels than the third-party default" if weaker else "not fewer labels than the third-party default"))
+        return
     lo, ln = _eff_labels(o), _eff_labels(n)
     if lo != ln:
         removed = bool(lo - ln)
@@ -166,10 +220,32 @@ def _tool_changes(c: _Collector, sname: str, tname: str, o: ToolPolicy | None, n
               base + ("labels",), sorted(lo), sorted(ln),
               "the tool's output brings fewer labels into the session" if removed
               else "the tool's output brings more labels into the session")
+
+
+def _tool_changes(c: _Collector, sname: str, tname: str, o: ToolPolicy | None, n: ToolPolicy | None,
+                  owner_changed: bool, internal: bool = False) -> None:
+    base = ("servers", sname, "tools", tname)
+    if internal and o is not None and n is None:
+        c.add("tool_policy_removed", "widening", base, _entry_summary(o), None,
+              "the entry is gone: the defaults now come from the server's annotations (not known to a file comparison)",
+              section=base[:-1], key=tname)
+        return
+    before = len(c.changes)
+    _effect_changes(c, base, o, n, internal)
+    _label_changes(c, base, o, n, internal)
     ro = set(o.recipient_args) if o else set()
     rn = set(n.recipient_args) if n else set()
-    _set_changes(c, "tool_recipient_arg", base + ("recipient_args",), ro, rn, adding="narrowing",
-                 note="recipient fields are checked against the allowlist")
+    if not ro and rn:
+        # nothing was classified before: from now on, with a known schema, the other fields are not scanned
+        # for hosts, and owner_reply_ok (which needs a non-empty recipient_args) can take effect
+        note = "with a known input schema the other fields are no longer scanned for hosts"
+        if n.owner_reply_ok:
+            note += "; owner_reply_ok becomes effective (a send to the owner needs no approval)"
+        for x in sorted(rn):
+            c.add("tool_recipient_arg_added", "widening", base + ("recipient_args",), None, _v(x), note)
+    else:
+        _set_changes(c, "tool_recipient_arg", base + ("recipient_args",), ro, rn, adding="narrowing",
+                     note="recipient fields are checked against the allowlist")
     po = set(o.path_args) if o else set()
     pn = set(n.path_args) if n else set()
     _set_changes(c, "tool_path_arg", base + ("path_args",), po, pn, adding="widening",
@@ -189,8 +265,12 @@ def _tool_changes(c: _Collector, sname: str, tname: str, o: ToolPolicy | None, n
 
 
 def _server_sig(s) -> tuple:
-    return (tuple(s.command), s.trust, tuple(sorted(s.env.items())), tuple(sorted(s.env_passthrough)),
-            tuple(sorted((k, repr(v)) for k, v in s.tools.items())))
+    """What makes two servers the same server under two names (start command, trust, env and tool entries),
+    in a form that does not depend on the order of lists and sets."""
+    tools = tuple(sorted((k, v.effect, tuple(sorted(v.labels)) if v.labels is not None else None,
+                          tuple(sorted(v.recipient_args)), tuple(sorted(v.path_args)), v.owner_reply_ok)
+                         for k, v in s.tools.items()))
+    return (tuple(s.command), s.trust, tuple(sorted(s.env.items())), tuple(sorted(s.env_passthrough)), tools)
 
 
 def _server_summary(s) -> dict:
@@ -208,21 +288,22 @@ def compare(old: Side, new: Side) -> list[Change]:
     gone = sorted(set(po.servers) - set(pn.servers))
     came = sorted(set(pn.servers) - set(po.servers))
     renamed: dict[str, str] = {}                # old name -> new name (a rename: same server, other name)
-    free = list(came)
+    pool: dict[tuple, deque] = {}               # signature -> the new names that have it (sorted): each signature once
+    for cn in came:
+        pool.setdefault(_server_sig(pn.servers[cn]), deque()).append(cn)
     for g in gone:
-        for cn in free:
-            if _server_sig(po.servers[g]) == _server_sig(pn.servers[cn]):
-                renamed[g] = cn
-                free.remove(cn)
-                break
+        names = pool.get(_server_sig(po.servers[g]))
+        if names:
+            renamed[g] = names.popleft()
     renamed_new = set(renamed.values())
+    renamed_from = {cn: g for g, cn in renamed.items()}
     for name in gone:
         note = f"renamed? same start command, trust and tool policies as new server {_v(renamed[name], 80)}" \
             if name in renamed else ""
         c.add("server_removed", "changed" if name in renamed else "narrowing", ("servers", name),
               _server_summary(po.servers[name]), None, note, section=("servers",), key=name)
     for name in came:
-        was = next((g for g, cn in renamed.items() if cn == name), None)
+        was = renamed_from.get(name)
         note = f"renamed? same start command, trust and tool policies as removed server {_v(was, 80)}" if was else ""
         c.add("server_added", "changed" if name in renamed_new else "widening", ("servers", name), None,
               _server_summary(pn.servers[name]), note, section=("servers", name), key=None)
@@ -230,9 +311,12 @@ def compare(old: Side, new: Side) -> list[Change]:
         so, sn = po.servers[name], pn.servers[name]
         base = ("servers", name)
         if so.trust != sn.trust:
+            # neither direction is a gain a file comparison can prove: without annotations the default of an
+            # internal tool is `destructive` (flow protection applies), that of a third-party tool `communication`
             up = so.trust == "third_party"
-            c.add("trust_raised" if up else "trust_lowered", "widening" if up else "narrowing", base + ("trust",),
-                  so.trust, sn.trust, "its annotations are believed now" if up else "its annotations are ignored now")
+            c.add("trust_raised" if up else "trust_lowered", "widening", base + ("trust",), so.trust, sn.trust,
+                  ("its annotations are believed now" if up else "its annotations are ignored now")
+                  + ": the defaults of the tools without an entry change")
         if so.command != sn.command:
             c.add("command_changed", "widening", base + ("command",), _mask_cmd(so.command), _mask_cmd(sn.command),
                   _command_note(so.command, sn.command) + " (the lock file pins the start command: lock again after review)")
@@ -240,15 +324,19 @@ def compare(old: Side, new: Side) -> list[Change]:
                      set(sn.env_passthrough), adding="widening", note="the server sees this variable of the gateway's environment")
         for k in sorted(set(so.env) | set(sn.env)):
             if k not in so.env or k not in sn.env:
-                c.add("env_name_added" if k in sn.env else "env_name_removed", "changed", base + ("env", k),
-                      None if k in sn.env else _v(k, 80), _v(k, 80) if k in sn.env else None,
-                      "env values are never shown", section=base + ("env",), key=k)
+                added = k in sn.env
+                c.add("env_name_added" if added else "env_name_removed", "widening" if added else "changed",
+                      base + ("env", k), None if added else _v(k, 80), _v(k, 80) if added else None,
+                      "the server starts with this variable (env values are never shown)" if added
+                      else "env values are never shown", section=base + ("env",), key=k)
             elif so.env[k] != sn.env[k]:
-                c.add("env_value_changed", "changed", base + ("env", k), None, None,
-                      f"the value of {_v(k, 80)} changed (values are never shown)", section=base + ("env",), key=k)
+                c.add("env_value_changed", "widening", base + ("env", k), None, None,
+                      f"the value of {_v(k, 80)} changed (values are never shown): it can change what the server loads",
+                      section=base + ("env",), key=k)
+        internal = "internal" in (so.trust, sn.trust)
         for t in sorted(set(so.tools) | set(sn.tools)):
             if so.tools.get(t) != sn.tools.get(t):
-                _tool_changes(c, name, t, so.tools.get(t), sn.tools.get(t), owner_changed)
+                _tool_changes(c, name, t, so.tools.get(t), sn.tools.get(t), owner_changed, internal)
 
     # ---- profiles
     for p in sorted(set(po.profiles) | set(pn.profiles)):
@@ -279,13 +367,20 @@ def compare(old: Side, new: Side) -> list[Change]:
                   ("gateway", name), a, b)
     rawo, rawn = old.raw_gateway, new.raw_gateway
     for name in ("audit_log", "lockfile", "root"):
-        a, b = rawo.get(name), rawn.get(name)
-        if a != b:
-            note = {"lockfile": "check the lock file: it pins tools and start commands (run `mcpwarden-gate review`)",
-                    "audit_log": "audit log disabled" if b is None else "",
-                    "root": "the directory the servers start in"}[name]
-            c.add(f"{name}_changed", "changed", ("gateway", name),
-                  _v(a) if isinstance(a, str) else None, _v(b) if isinstance(b, str) else None, note)
+        a, b = _norm_path(name, rawo.get(name)), _norm_path(name, rawn.get(name))
+        if a == b:
+            continue
+        if name == "audit_log":
+            off = b is None or _null_device(b)
+            severity = "widening" if off else "changed"
+            note = ("audit log disabled: nothing is recorded any more" if off
+                    else ("audit log enabled" if a is None else ""))
+        elif name == "lockfile":
+            severity = "widening"
+            note = "check the lock file: it pins tools and start commands (run `mcpwarden-gate review`)"
+        else:
+            severity, note = "widening", "the directory the servers start in"
+        c.add(f"{name}_changed", severity, ("gateway", name), a, b, note)
 
     # ---- controls
     for f in fields(Controls):

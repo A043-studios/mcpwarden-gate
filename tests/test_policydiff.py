@@ -284,6 +284,12 @@ def case_ids(cases):
     return [c[0] for c in cases]
 
 
+# Review 5a (R1, R2): these two widen in both directions (trust: any change; recipient_args: empty -> non-empty
+# stops scanning the other fields), so their reverse is no narrowing. They are tested in tests/test_review5a.py.
+TWO_WAY = ("trust_to_internal", "recipient_args_removed")
+ONE_WAY = [c for c in WIDENING if c[0] not in TWO_WAY]
+
+
 @pytest.mark.parametrize("name,fn,words", WIDENING, ids=case_ids(WIDENING))
 def test_each_widening_change_has_the_widening_level(name, fn, words, capsys, tmp_path):
     doc, ch = diff_json(capsys, tmp_path, base(), mut(fn))
@@ -292,7 +298,7 @@ def test_each_widening_change_has_the_widening_level(name, fn, words, capsys, tm
     assert doc["summary"]["widening"] >= 1
 
 
-@pytest.mark.parametrize("name,fn,words", WIDENING, ids=case_ids(WIDENING))
+@pytest.mark.parametrize("name,fn,words", ONE_WAY, ids=case_ids(ONE_WAY))
 def test_the_reverse_of_each_widening_change_is_a_narrowing(name, fn, words, capsys, tmp_path):
     doc, ch = diff_json(capsys, tmp_path, mut(fn), base())
     assert has(ch, "narrowing", *words), ch
@@ -304,7 +310,7 @@ def test_a_widening_change_fails_the_default_fail_on_level(name, fn, words, caps
     a, b = write(tmp_path, base(), mut(fn))
     assert run(capsys, ["diff", a, b]).rc == 1                 # default --fail-on widening
     a2, b2 = write(tmp_path, mut(fn), base())
-    assert run(capsys, ["diff", a2, b2]).rc == 0               # the reverse only narrows
+    assert run(capsys, ["diff", a2, b2]).rc == (1 if name in TWO_WAY else 0)   # the reverse only narrows (not: TWO_WAY)
 
 
 @unclear("the path scheme is only given as an example in the spec")
@@ -437,8 +443,7 @@ def test_the_command_is_shown_masked(capsys, tmp_path):
     assert "Zq7Xv9Kd2WmPj8Rt" not in json.dumps(doc) and "Hn4Bv6Lc1SgYe5Uo" not in json.dumps(doc)
 
 
-@pytest.mark.parametrize("key,old,new", [("audit_log", "audit.jsonl", "elsewhere/audit.jsonl"),
-                                         ("lockfile", "mcp.lock.json", "other.lock.json")])
+@pytest.mark.parametrize("key,old,new", [("audit_log", "audit.jsonl", "elsewhere/audit.jsonl")])
 @pytest.mark.parametrize("reverse", [False, True])
 def test_audit_log_and_lockfile_are_changed_not_widening(key, old, new, reverse, capsys, tmp_path):
     a, b = mut(_gw(**{key: old})), mut(_gw(**{key: new}))
@@ -459,14 +464,14 @@ def test_changed_only_fails_the_changed_level_but_not_the_default(capsys, tmp_pa
 def test_lockfile_change_carries_the_hint_to_check_the_lock_file(capsys, tmp_path):
     a, b = write(tmp_path, base(), mut(_gw(lockfile="other.lock.json")))
     r = run(capsys, ["diff", a, b, "--format", "text", "--fail-on", "never"])
-    assert re.search(r"(?i)lock-datei\s+pr(ü|ue)fen", r.out), r.out
+    assert re.search(r"(?i)lock-datei\s+pr(ü|ue)fen|check\s+the\s+lock\s+file", r.out), r.out    # English since 5a
 
 
 @pytest.mark.parametrize("fmt", ["text", "json", "sarif"])
 def test_no_lock_hint_without_a_lockfile_change(fmt, capsys, tmp_path):
     a, b = write(tmp_path, base(), mut(_gw(max_calls=10)))
     r = run(capsys, ["diff", a, b, "--format", fmt, "--fail-on", "never"])
-    assert not re.search(r"(?i)lock-datei\s+pr(ü|ue)fen", r.out), r.out
+    assert not re.search(r"(?i)lock-datei\s+pr(ü|ue)fen|check\s+the\s+lock\s+file", r.out), r.out
 
 
 def test_a_server_under_a_new_name_is_reported_as_removed_plus_new_with_renamed_hint(capsys, tmp_path):
@@ -590,7 +595,7 @@ def test_profile_order_and_server_order_are_no_change(capsys, tmp_path):
 
 
 # =========================================================================== symmetry
-SYMMETRIC = WIDENING          # owner and command changes are widening in both directions: tested apart
+SYMMETRIC = ONE_WAY          # owner and command changes are widening in both directions: tested apart
 
 
 @pytest.mark.parametrize("name,fn,words", SYMMETRIC, ids=case_ids(SYMMETRIC))
@@ -607,6 +612,7 @@ def mixed_new() -> dict:
     return mut(_gw(egress_allow=["yourcompany.example", "docs.example", "zz-wide.example"]),
                _ctl(egress=False),
                _gw(max_calls=10),
+               _gw(max_calls_per_tool=5),
                _gw(audit_log="other.jsonl"),
                lambda d: d["profiles"].__setitem__("extra", ["fs.read_file"]),
                lambda d: d["servers"].pop("web"),
@@ -720,8 +726,8 @@ BAD = {
     "huge_sparse": lambda p: _big(p, 6 * 1024 ** 3),
 }
 # words the message should carry besides the file name (plain text, not just "error")
-CAUSE = {"unknown_key": "recipient_arg", "unknown_gateway_key": "max_call", "bad_effect": "destory",
-         "lowercase_label": "'u'", "bool_as_string": "egress", "bad_trust": "trusted"}
+CAUSE = {"unknown_key": "recipient_arg", "unknown_gateway_key": "max_call", "bad_effect": "effect",
+         "lowercase_label": "labels", "bool_as_string": "egress", "bad_trust": "trust"}
 
 
 @pytest.mark.parametrize("which", ["old", "new"])

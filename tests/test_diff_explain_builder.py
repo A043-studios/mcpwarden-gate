@@ -72,19 +72,21 @@ def test_diff_widening_kinds_and_symmetry(tmp_path, capsys):
     assert {"tool_effect_lowered", "tool_labels_reduced", "tool_recipient_arg_removed", "egress_allow_added",
             "owner_changed", "control_off", "profile_tool_added"} <= _kinds(fwd, "widening")
     _, rev, _ = _diff(capsys, b, a, "--fail-on", "never")
-    assert _kinds(rev, "widening") == {"owner_changed"}          # a changed owner is widening in both directions
-    assert {c["path"] for c in fwd["changes"] if c["severity"] == "widening"} - {"gateway.owner"} <= \
+    # a changed owner is widening in both directions; so is a recipient_args list that goes from empty to non-empty (5a, R1)
+    assert _kinds(rev, "widening") == {"owner_changed", "tool_recipient_arg_added"}
+    assert {c["path"] for c in fwd["changes"] if c["severity"] == "widening"} - {"gateway.owner"} - \
+        {c["path"] for c in fwd["changes"] if "recipient_args" in c["path"]} <= \
         {c["path"] for c in rev["changes"] if c["severity"] == "narrowing"}
 
 
 def test_diff_fail_on_matrix_and_lockfile_note(tmp_path, capsys):
     a = _write(tmp_path, "a.toml", BASE)
     b = _write(tmp_path, "b.toml", BASE.replace("a.lock.json", "b.lock.json"))
-    assert _diff(capsys, a, b)[0] == 0                          # changed does not reach the default (widening)
+    assert _diff(capsys, a, b)[0] == 1                          # a lock file path is widening since 5a (R4)
     assert _diff(capsys, a, b, "--fail-on", "changed")[0] == 1
     assert _diff(capsys, a, b, "--fail-on", "never")[0] == 0
     rc = main(["diff", a, b])
-    assert "lock file" in capsys.readouterr().out and rc == 0
+    assert "lock file" in capsys.readouterr().out and rc == 1
     with pytest.raises(SystemExit) as exc:                       # a scan level is not a diff level (argparse exit 2)
         main(["diff", a, b, "--fail-on", "high"])
     assert exc.value.code == 2

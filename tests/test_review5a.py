@@ -151,14 +151,14 @@ def test_r1_the_widening_is_real_a_dead_owner_reply_ok_becomes_live(tmp_path):
     """The change the reviewer found: the gateway really lets the owner mail through after it."""
     base = 'effect = "communication"\nlabels = ["U"]\nowner_reply_ok = true\n'
     a, b = tmp_path / "old.toml", tmp_path / "new.toml"
-    a.write_text(P(tools=tool(base)), encoding="utf-8")
-    b.write_text(P(tools=tool(base + ra(["to"]))), encoding="utf-8")
+    a.write_text(P(tools=tool(base)).replace("o@x.example", "o@a.example"), encoding="utf-8")
+    b.write_text(P(tools=tool(base + ra(["to"]))).replace("o@x.example", "o@a.example"), encoding="utf-8")
     out = []
     for path in (a, b):
         pol = Policy.load(path)
         info = derive("third_party", {"name": "send"}, pol.servers["s"].tools["send"], "s.send")
         info.status = "pinned"
-        out.append(decide(info, {"to": "o@x.example"}, Session(labels={"U", "D"}), pol, "p").verdict)
+        out.append(decide(info, {"to": "o@a.example"}, Session(labels={"U", "D"}), pol, "p").verdict)
     assert out == ["approve", "allow"], out
     chs = pd.compare(pd.load_side(str(a)), pd.load_side(str(b)))
     assert "widening" in sev_at(chs, "recipient_args")
