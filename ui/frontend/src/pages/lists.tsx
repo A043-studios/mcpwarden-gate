@@ -9,7 +9,8 @@ import { validSid } from "@/lib/safe-href";
 import { Card, CardContent } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CardSkeleton } from "@/components/states";
-import { Dash, Note, PageIntro, SeqLink, SessionLink, kindText } from "@/components/bits";
+import { Fragment } from "react";
+import { Dash, Note, PageIntro, SeqLink, SessionLink, ToolName, kindText } from "@/components/bits";
 import { CheckCircle2, HelpCircle, ShieldX } from "lucide-react";
 
 function truncNote(trunc: Record<string, number>, key: string) {
@@ -36,9 +37,9 @@ export function BlocksPage({ d }: { d: Dashboard }) {
             <TableBody>
               {m.blocks.map((b, i) => (
                 <TableRow key={`${i}:${b.control}`} className="align-top">
-                  <TableCell><code className="rounded-sm bg-muted px-1">{b.control || de.texts.unnamedControl}</code></TableCell>
+                  <TableCell className="min-w-[14ch]"><span className="rounded-sm bg-muted px-1">{b.control ? <ToolName name={b.control} /> : de.texts.unnamedControl}</span></TableCell>
                   <TableCell className="text-right">{formatInt(b.count)}</TableCell>
-                  <TableCell>{b.tools.join(", ") || "–"}{b.tools_truncated ? de.blocksPage.moreTools(b.tools_truncated) : ""}</TableCell>
+                  <TableCell className="min-w-[14ch]">{b.tools.length === 0 ? "–" : b.tools.map((t, i) => <Fragment key={`${i}:${t}`}>{i > 0 ? ", " : null}<ToolName name={t} /></Fragment>)}{b.tools_truncated ? de.blocksPage.moreTools(b.tools_truncated) : ""}</TableCell>
                   <TableCell>
                     <ul className="flex flex-col gap-1">
                       {b.reasons.map((r, j) => <li key={`${j}:${r.text}`}>{r.text || de.common.noReason} <span className="text-muted-foreground">({formatInt(r.count)}×)</span></li>)}

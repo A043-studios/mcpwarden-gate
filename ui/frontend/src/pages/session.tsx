@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CardSkeleton } from "@/components/states";
-import { Dash, KindCell, Kv, LabelChips, LabelsCell, Note, OutcomeCell, StateBadge, WhyCell, stateHint } from "@/components/bits";
+import { Dash, ToolName, KindCell, Kv, LabelChips, LabelsCell, Note, OutcomeCell, StateBadge, WhyCell, stateHint } from "@/components/bits";
 import { SessionStrip, flowControlName } from "@/components/session-strip";
 import { validAnchor } from "@/lib/safe-href";
 
@@ -150,7 +150,7 @@ export function SessionPage({ d, sid, anchor }: { d: Dashboard; sid: string; anc
                     <TableCell>{e.seq === null ? "–" : formatInt(e.seq)}</TableCell>
                     <TableCell className="whitespace-nowrap">{formatRel(e.rel_ms)}</TableCell>
                     <TableCell className="min-w-44"><KindCell e={e} /></TableCell>
-                    <TableCell className="[overflow-wrap:anywhere]">{e.tool ? <code>{e.tool}</code> : <Dash />}</TableCell>
+                    <TableCell className="min-w-[14ch] [overflow-wrap:anywhere]">{e.tool ? <ToolName name={e.tool} /> : <Dash />}</TableCell>
                     <TableCell className="[overflow-wrap:anywhere]"><OutcomeCell outcome={e.outcome} /></TableCell>
                     <TableCell className="min-w-56"><WhyCell e={e} /></TableCell>
                     <TableCell className="whitespace-nowrap"><LabelsCell e={e} /></TableCell>
