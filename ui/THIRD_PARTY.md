@@ -16,7 +16,7 @@ Jost and Barlow Condensed fonts, class-variance-authority, clsx, tailwind-merge)
 - Brand: the logo, favicon and touch icon in `ui/frontend/public/brand/` are copies from https://www.a043.xyz/ (retrieved
   30.11.2026). The rights to logo and brand belong to A+43. The MIT license of the code does NOT extend to the brand.
 
-## Direct dependencies (26)
+## Direct dependencies (28)
 
 | Package | Version | License | Role |
 |---|---|---|---|
@@ -29,6 +29,7 @@ Jost and Barlow Condensed fonts, class-variance-authority, clsx, tailwind-merge)
 | @types/node | 20.19.43 | MIT | build / development |
 | @types/react | 18.3.31 | MIT | build / development |
 | @types/react-dom | 18.3.7 | MIT | build / development |
+| @types/react-test-renderer | 18.3.1 | MIT | build / development |
 | @vitejs/plugin-react | 4.7.0 | MIT | build / development |
 | class-variance-authority | 0.7.1 | Apache-2.0 | shipped (bundled) |
 | clsx | 2.1.1 | MIT | shipped (bundled) |
@@ -39,6 +40,7 @@ Jost and Barlow Condensed fonts, class-variance-authority, clsx, tailwind-merge)
 | react | 18.3.1 | MIT | shipped (bundled) |
 | react-dom | 18.3.1 | MIT | shipped (bundled) |
 | react-is | 18.3.1 | MIT | shipped (bundled) |
+| react-test-renderer | 18.3.1 | MIT | build / development |
 | recharts | 3.10.1 | MIT | shipped (bundled) |
 | tailwind-merge | 3.7.0 | MIT | shipped (bundled) |
 | tailwindcss | 4.3.5 | MIT | build / development |
@@ -107,7 +109,7 @@ Jost and Barlow Condensed fonts, class-variance-authority, clsx, tailwind-merge)
 | use-sync-external-store | 1.7.0 | MIT |
 | victory-vendor | 37.4.1 | MIT AND ISC AND BSD-3-Clause |
 
-## Transitive build and development packages (197)
+## Transitive build and development packages (199)
 
 | Package | Version | License |
 |---|---|---|
@@ -263,6 +265,7 @@ Jost and Barlow Condensed fonts, class-variance-authority, clsx, tailwind-merge)
 | nanoid | 3.3.20 | MIT |
 | natural-compare | 1.4.0 | MIT |
 | node-releases | 2.0.66 | MIT |
+| object-assign | 4.1.1 | MIT |
 | optionator | 0.9.4 | MIT |
 | p-limit | 3.1.0 | MIT |
 | p-locate | 5.0.0 | MIT |
@@ -277,6 +280,7 @@ Jost and Barlow Condensed fonts, class-variance-authority, clsx, tailwind-merge)
 | prelude-ls | 1.2.1 | MIT |
 | punycode | 2.3.1 | MIT |
 | react-refresh | 0.17.0 | MIT |
+| react-shallow-renderer | 16.15.0 | MIT |
 | resolve-from | 4.0.0 | MIT |
 | rollup | 4.69.1 | MIT |
 | semver | 6.3.2 | ISC |
