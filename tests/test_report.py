@@ -28,7 +28,7 @@ from mcpwarden_gate.audit import Audit
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
-_VENV_PY = Path("/Users/t.gelzleichter/Claude/A043_Paper/mcpgate-ops/.venv/bin/python")
+_VENV_PY = Path(__file__).resolve().parents[1] / ".venv" / "bin" / "python"
 PY = str(_VENV_PY) if _VENV_PY.exists() else sys.executable
 GENESIS = "mcpgate-evidence-v1"
 T0 = 1_000_000_000.0                      # 2001-09-09, never "today"
