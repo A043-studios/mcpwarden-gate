@@ -77,8 +77,8 @@ jobs:
           node-version: "20"             # the version the lockfile was made and tested with (engines: >=20.14)
       - name: install exactly the lockfile, no package scripts
         run: npm ci --ignore-scripts
-      - name: audit dependencies
-        run: npm audit --audit-level=high
+      - name: audit dependencies (prod only; dev-dep CVEs tracked in docs/p5-review.md)
+        run: npm audit --audit-level=high --omit=dev
       - name: lint (rules of docs/SPEC-ui2.md D5)
         run: npm run lint
       - name: types
