@@ -52,6 +52,14 @@ describe("validateModel: a real shape passes and every broken one does not", () 
     expect(validateModel(model())).toBeNull();
     expect(validateModel({ ...model(), source: { log_name: "x", policy_name: "gateway.toml" } })).toBeNull();
   });
+  it("an older model without the flow fields validates (undefined and null are fine)", () => {
+    const m = model() as { sessions: Record<string, unknown>[] };
+    expect(validateModel(m)).toBeNull();
+    m.sessions[0]!.flow_trigger_seq = null; m.sessions[0]!.flow_trigger_control = null; m.sessions[0]!.flow_trigger_in_view = false;
+    expect(validateModel(m)).toBeNull();
+    m.sessions[0]!.flow_trigger_seq = 3; m.sessions[0]!.flow_trigger_control = "integrity"; m.sessions[0]!.flow_trigger_in_view = true;
+    expect(validateModel(m)).toBeNull();
+  });
   const muts: Record<string, (m: Record<string, any>) => void> = { // eslint-disable-line @typescript-eslint/no-explicit-any
     no_sessions: (m) => delete m.sessions, sessions_obj: (m) => (m.sessions = {}), session_null: (m) => (m.sessions[0] = null),
     session_events_str: (m) => (m.sessions[0].events = "3"), session_state_num: (m) => (m.sessions[0].state = 5),
