@@ -1,0 +1,113 @@
+import { useEffect, useState } from "react";
+import { BadgeCheck, ExternalLink, FileText, Globe, Inbox, LayoutDashboard, Radio, Rows3, ShieldAlert, ShieldBan, X } from "lucide-react";
+import { de } from "@/i18n/de";
+import { A043_NAME, A043_URL } from "@/lib/brand";
+import { chainState } from "@/lib/chain";
+import { routeHref, type Route, type RouteId } from "@/lib/safe-href";
+import type { ConnState, Model } from "@/lib/types";
+import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+
+const ITEMS: { id: RouteId; icon: typeof Inbox }[] = [
+  { id: "overview", icon: LayoutDashboard },
+  { id: "live", icon: Radio },
+  { id: "sessions", icon: Rows3 },
+  { id: "blocks", icon: ShieldBan },
+  { id: "egress", icon: Globe },
+  { id: "approvals", icon: BadgeCheck },
+  { id: "inbox", icon: Inbox },
+  { id: "quarantine", icon: ShieldAlert },
+  { id: "policy", icon: FileText },
+];
+
+interface Props {
+  route: Route;
+  model: Model | null;
+  conn: ConnState;
+  retryAt: number;
+  inboxPending: number | null;
+  open: boolean;
+  onClose(): void;
+}
+
+function useCountdown(retryAt: number, active: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) return;
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [active]);
+  return Math.max(0, Math.ceil((retryAt - now) / 1000));
+}
+
+export function AppSidebar({ route, model, conn, retryAt, inboxPending, open, onClose }: Props) {
+  const secs = useCountdown(retryAt, conn === "disconnected");
+  const state = chainState(model);
+  const logName = model?.sessions.find((s) => typeof s.file === "string" && s.file !== "")?.file;
+  const kind = model?.origin?.kind;
+  const connText = conn === "connected" ? de.source.connected : conn === "connecting" ? de.source.connecting : conn === "disconnected" ? de.source.disconnected(secs) : de.source.unauthorized;
+  const dot = conn === "connected" ? "bg-ok" : conn === "connecting" ? "bg-muted-foreground" : "bg-bad";
+
+  return (
+    <>
+      {open ? <div aria-hidden className="fixed inset-0 z-30 bg-black/50 lg:hidden" onClick={onClose} /> : null}
+      <aside
+        id="sidebar"
+        data-open={open}
+        className={cn(
+          "fixed inset-y-0 left-0 z-40 flex w-64 flex-col gap-5 border-r bg-card px-3 py-4 transition-transform",
+          "max-lg:-translate-x-full max-lg:invisible data-[open=true]:max-lg:visible data-[open=true]:max-lg:translate-x-0",
+          "lg:sticky lg:top-0 lg:z-10 lg:h-svh lg:translate-x-0 lg:shrink-0",
+        )}
+      >
+        <div className="flex items-center justify-between px-2">
+          <a href={routeHref("overview")} className="flex items-center gap-3 rounded-sm">
+            <img src="/brand/a43-logo-sm.webp" alt={A043_NAME} width="73" height="26" className="brand-logo" />
+            <span className="label-caps text-[17px] font-bold leading-none tracking-[0.12em]">{de.app.name}</span>
+          </a>
+          <Button variant="ghost" size="icon" className="lg:hidden" onClick={onClose} aria-label={de.nav.close}><X aria-hidden /></Button>
+        </div>
+
+        <section aria-labelledby="source-h" className="rounded-lg border bg-background p-3">
+          <h2 id="source-h" className="label-caps text-[13px] font-medium text-muted-foreground">{de.source.title}</h2>
+          <p className="mt-1 truncate text-sm font-bold" title={logName ?? undefined}>{logName ?? (kind ? (de.source.kinds[kind] ?? de.source.log) : de.source.logUnknown)}</p>
+          <p className="text-xs text-muted-foreground">{de.source.log}{kind ? `, ${de.source.kinds[kind] ?? kind}` : ""}</p>
+          <p className="mt-2 flex items-center gap-2 text-xs">
+            <span aria-hidden className={cn("size-2 shrink-0 rounded-full", dot)} />
+            <span role="status">{connText}</span>
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">{de.source.chain[state]}</p>
+        </section>
+
+        <nav aria-label={de.nav.label} className="flex-1 overflow-y-auto">
+          <ul className="flex flex-col gap-0.5">
+            {ITEMS.filter((it) => it.id !== "inbox" || inboxPending !== null).map(({ id, icon: Icon }) => {
+              const current = route.id === id || (id === "sessions" && route.id === "session");
+              return (
+                <li key={id}>
+                  <a
+                    href={routeHref(id)}
+                    aria-current={current ? "page" : undefined}
+                    onClick={onClose}
+                    className={cn("label-caps flex items-center gap-2.5 rounded-sm px-2.5 py-2 text-[15px] text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground", current && "bg-accent font-bold text-accent-foreground")}
+                  >
+                    <Icon aria-hidden className="size-4" />
+                    <span className="flex-1">{de.nav[id]}</span>
+                    {id === "inbox" && inboxPending !== null ? <span className="rounded-md bg-primary px-1.5 text-xs text-primary-foreground tabular-nums">{inboxPending}</span> : null}
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
+
+        <div className="flex flex-col gap-1 px-2 text-xs text-muted-foreground">
+          <p>{de.app.version}</p>
+          <a href={A043_URL} rel="noopener noreferrer" target="_blank" className="label-caps inline-flex items-center gap-1.5 rounded-sm text-[13px] text-foreground underline underline-offset-4 hover:bg-accent">
+            {de.app.about}<ExternalLink aria-hidden className="size-3" /><span className="sr-only"> ({de.app.newTab})</span>
+          </a>
+        </div>
+      </aside>
+    </>
+  );
+}

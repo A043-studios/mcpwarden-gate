@@ -1,0 +1,66 @@
+import { AlertTriangle, ArrowDown, ArrowUp, CheckCircle2, HelpCircle, Minus, ShieldX } from "lucide-react";
+import { de } from "@/i18n/de";
+import { chainState, type ChainState } from "@/lib/chain";
+import { compare, formatDelta, formatInt, formatQuota, type Delta } from "@/lib/format";
+import type { Model, Stats, Totals } from "@/lib/types";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent } from "@/components/ui/card";
+
+function DeltaBadge({ delta }: { delta: Delta }) {
+  if (delta.kind === "none") return null;
+  const Icon = delta.kind === "up" ? ArrowUp : delta.kind === "down" ? ArrowDown : Minus;
+  const word = delta.kind === "up" ? de.kpi.up : delta.kind === "down" ? de.kpi.down : de.kpi.flat;
+  return (
+    <Badge variant="muted" title={de.kpi.vsPrevious}>
+      <Icon aria-hidden />
+      <span aria-hidden>{formatDelta(delta)}</span>
+      <span className="sr-only">{`${word}: ${formatDelta(delta)} ${de.kpi.vsPrevious}`}</span>
+    </Badge>
+  );
+}
+
+function Kpi({ title, value, sub, source, delta, extra }: { title: string; value: string; sub?: string; source: string; delta?: Delta; extra?: React.ReactNode }) {
+  return (
+    <Card className="gap-2 py-4">
+      <CardContent className="flex flex-col gap-1">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="label-caps text-[14px] font-medium text-muted-foreground">{title}</h2>
+          {delta ? <DeltaBadge delta={delta} /> : null}
+        </div>
+        <p className="text-4xl font-bold leading-tight tracking-tight tabular-nums">{value}</p>
+        {sub ? <p className="text-xs text-muted-foreground tabular-nums">{sub}</p> : null}
+        {extra}
+        <p className="mt-1 text-[11px] leading-snug text-muted-foreground">{source}</p>
+      </CardContent>
+    </Card>
+  );
+}
+
+const CHAIN_ICON: Record<ChainState, typeof CheckCircle2> = { ok: CheckCircle2, warn: AlertTriangle, broken: ShieldX, unknown: HelpCircle };
+const CHAIN_VARIANT: Record<ChainState, "ok" | "warn" | "bad"> = { ok: "ok", warn: "warn", broken: "bad", unknown: "bad" };
+
+export function KpiCards({ stats, model }: { stats: Stats | null; model: Model | null }) {
+  const t: Totals | null = stats ? stats.totals : null;
+  const prev = stats?.previous ?? null;
+  // a comparison only when both periods have data; a previous value of 0 gives "–" (see compare())
+  const both = !!t && !!prev && t.calls > 0 && prev.calls > 0;
+  const cmp = (k: keyof Totals): Delta => (t ? compare(t[k], prev ? prev[k] : null, both) : { kind: "none" });
+  const state = chainState(model);
+  const ChainIcon = CHAIN_ICON[state];
+
+  return (
+    <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+      <Kpi title={de.kpi.sessions.title} value={t ? formatInt(t.sessions) : "–"} source={de.kpi.sessions.source} delta={cmp("sessions")} />
+      <Kpi title={de.kpi.calls.title} value={t ? formatInt(t.calls) : "–"} sub={t ? de.kpi.calls.allowed(formatInt(t.allowed)) : undefined} source={de.kpi.calls.source} delta={cmp("calls")} />
+      <Kpi title={de.kpi.blocked.title} value={t ? formatInt(t.blocked) : "–"} sub={t ? de.kpi.blocked.quota(formatQuota(t.blocked, t.calls)) : undefined} source={de.kpi.blocked.source} delta={cmp("blocked")} />
+      <Kpi title={de.kpi.asked.title} value={t ? formatInt(t.asked) : "–"} sub={t ? de.kpi.asked.split(formatInt(t.granted), formatInt(t.denied), formatInt(t.stamped)) : undefined} source={de.kpi.asked.source} delta={cmp("asked")} />
+      <Kpi title={de.kpi.foreign.title} value={t ? formatInt(t.foreign_destinations) : "–"} sub={de.kpi.foreign.hint} source={de.kpi.foreign.source} delta={cmp("foreign_destinations")} />
+      <Kpi
+        title={de.kpi.chain.title}
+        value={de.kpi.chain.value[state]}
+        source={de.kpi.chain.source}
+        extra={<Badge variant={CHAIN_VARIANT[state]} className="mt-1"><ChainIcon aria-hidden />{de.chain.heading[state].replace("Chain-Status: ", "")}</Badge>}
+      />
+    </div>
+  );
+}

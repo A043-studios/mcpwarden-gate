@@ -53,6 +53,36 @@ jobs:
       - name: the shipped policy is reviewable
         run: PYTHONPATH=src python -m mcpwarden_gate review --policy gateway.toml
 
+  frontend:
+    name: frontend (lint, types, tests, build, licenses)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: ui/frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "20"             # the version the lockfile was made and tested with (engines: >=20.14)
+      - name: install exactly the lockfile, no package scripts
+        run: npm ci --ignore-scripts
+      - name: lint (rules of docs/SPEC-ui2.md D5)
+        run: npm run lint
+      - name: types
+        run: npm run typecheck
+      - name: unit tests (pure logic, lint rules, colour contrast)
+        run: npm test
+      - name: build (checks the output for the strict CSP; writes dist/manifest.json)
+        run: npm run build
+      - name: licenses and supply chain (allowlist, integrity, exact versions)
+        run: npm run licenses
+      - name: ui/THIRD_PARTY.md is up to date
+        run: node scripts/third-party.mjs --check
+      # Phase P4 adds: dist/ is checked in, and this job fails when a rebuild changes it.
+
   packaging:
     name: install both packages and run the commands
     runs-on: ubuntu-latest
