@@ -12,7 +12,7 @@ import threading
 import time
 from urllib.parse import parse_qsl
 
-from mcpwarden_gate import logmodel
+from mcpwarden_gate import logmodel, logstats
 from mcpwarden_gate.logtail import LogTail
 
 from . import __version__
@@ -24,6 +24,8 @@ REFRESH_EVERY = 5.0       # seconds: rebuild the cached model even without news 
 _SID = re.compile(r"[0-9a-f]{16}\Z")
 _DIGITS = re.compile(r"-?[0-9]{1,12}\Z")
 _CURSOR = re.compile(r"[0-9]{1,12}\Z")
+_EPOCH = re.compile(r"[0-9]{1,12}(\.[0-9]{1,6})?\Z")      # seconds since the epoch: no sign, no exponent, no NaN
+MAX_STATS_CACHE = 32      # answers of /stats that are kept (one per state of the log and set of parameters)
 
 
 def dumps(obj) -> bytes:
@@ -51,6 +53,9 @@ class Hub:
         self._sessions: dict[str, dict] = {}
         self._hint: dict = {"changed": True, "last_seq": {}, "chain_ok": True, "read_errors": 0}
         self._built = 0.0
+        self._stats_lock = threading.Lock()
+        self._stats_cache: dict = {}
+        self.stats_builds = 0                       # how many times the statistics were computed (not served from the cache)
         self._stale_pending = False
         self._thread: threading.Thread | None = None
 
@@ -137,6 +142,34 @@ class Hub:
                               "version": self.version, "read_errors": self.errors}
                 self._cond.notify_all()
 
+    def stats(self, from_, to, bucket: str | None, profile: str | None) -> bytes:
+        """The body of ``/api/v1/stats`` for these parameters (``ValueError`` for a parameter that is not valid).
+
+        Counted over every row the tail holds (``LogTail.records``), not over the model's timeline. The answer is
+        cached per ``(state of the held rows, parameters)``: while the log does not change a repeated request is
+        a dictionary lookup, and concurrent requests for one state compute it once (the computations are
+        serialised; at most ``MAX_STATS_CACHE`` answers are kept). The read is as old as the last poll (at most
+        one interval)."""
+        logstats.validate(from_, to, bucket, profile)               # a bad parameter costs nothing
+        params = (from_, to, bucket, profile or None)
+        stamp = self.tail.records_stamp()
+        with self._stats_lock:
+            hit = self._stats_cache.get((stamp, params))
+            if hit is not None:
+                return hit
+            stamp, rows = self.tail.records()
+            hit = self._stats_cache.get((stamp, params))
+            if hit is not None:
+                return hit
+            body = dumps(logstats.build_stats(rows, from_=from_, to=to, bucket=bucket, profile=profile or None,
+                                              allow=self.allow))
+            rows = None
+            self.stats_builds += 1
+            self._stats_cache[(stamp, params)] = body
+            while len(self._stats_cache) > MAX_STATS_CACHE:
+                self._stats_cache.pop(next(iter(self._stats_cache)))          # the oldest
+            return body
+
     # ------------------------------------------------------------------ what clients read
     def wait(self, version: int, timeout: float) -> int:
         """Block until ``version`` has moved on (or the hub is closed or ``timeout`` ran out); the current version."""
@@ -222,6 +255,27 @@ def route(hub: Hub, policy_json: bytes, path: str, query: str, inbox=None) -> by
         return hub.overview()
     if path == "/api/v1/policy":
         return policy_json
+    if path == "/api/v1/stats":
+        q = _query(query)
+        if set(q) - {"from", "to", "bucket", "profile"}:
+            raise ApiError(400, "bad_request")
+        times = {}
+        for key in ("from", "to"):
+            if key in q:
+                if not _EPOCH.match(q[key]):
+                    raise ApiError(400, "bad_request")
+                num = float(q[key])
+                times[key] = int(num) if num.is_integer() else num
+        bucket = q.get("bucket")
+        if bucket is not None and bucket not in logstats.BUCKETS:
+            raise ApiError(400, "bad_request")
+        profile = q.get("profile") or None
+        if profile is not None and len(profile) > 200:
+            raise ApiError(400, "bad_request")
+        try:
+            return hub.stats(times.get("from"), times.get("to"), bucket, profile)
+        except ValueError:                                # from > to, a range over 366 days, a time out of range
+            raise ApiError(400, "bad_request") from None
     if path.startswith("/api/v1/sessions/"):
         sid = path[len("/api/v1/sessions/"):]
         if not (_SID.match(sid) or sid == "n1"):
