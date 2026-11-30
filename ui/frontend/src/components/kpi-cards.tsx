@@ -44,7 +44,7 @@ function Kpi({ title, value, sub, source, delta, extra }: { title: string; value
           </h2>
           {delta ? <DeltaBadge delta={delta} /> : null}
         </div>
-        <p className="text-2xl font-bold leading-tight tracking-tight tabular-nums [overflow-wrap:anywhere] xl:text-3xl">{value}</p>
+        <p className="text-2xl font-bold leading-tight tracking-tight tabular-nums [overflow-wrap:anywhere] 2xl:text-3xl">{value}</p>
         {sub ? <p className="text-xs text-muted-foreground tabular-nums">{sub}</p> : null}
         {extra}
         <p id={id} hidden={!open} className="mt-1 text-[11px] leading-snug text-muted-foreground">{source}</p>

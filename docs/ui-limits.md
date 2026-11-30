@@ -42,3 +42,10 @@ Request-Zeile höchstens 2 KB, alle Köpfe zusammen höchstens 16 KB, höchstens
 
 ## Browser
 Gebaut und geprüft mit einem aktuellen Chromium-Browser (Module, `fetch` mit `ReadableStream`, SVG). Ohne JavaScript zeigt die Seite nur einen Hinweis. Die Oberfläche ist per Tastatur bedienbar (Tabs mit Pfeiltasten, sichtbarer Fokus), folgt `prefers-color-scheme` und `prefers-reduced-motion` und ist druckbar; eine Prüfung mit Screenreadern oder durch ein Werkzeug für Barrierefreiheit hat nicht stattgefunden.
+
+## Nach dem Review (Dashboard 2)
+- **Statistik-Abrufe** wegen Strom-Hinweisen: höchstens alle 3 s; die Zahlen können daher bis zu 3 s plus 2 s (Server) hinter dem Log liegen. Eine laufende Anfrage wird beim Seitenwechsel abgebrochen.
+- **Hinweiszeilen** unter den Kennzahlen nennen Zeilen ohne gültige Zeit und jede gezählte Kürzung; die Zahlen der Tool- und Ziel-Listen sind bei sehr vielen verschiedenen Namen Näherungswerte (mit Abweichung, siehe `docs/stats-limits.md`).
+- **Live-Seite:** die 30 neuesten Sessions, mehr nur auf Klick; höchstens 6 gleichzeitige Anfragen.
+- **Tabellen** scrollen seitlich innerhalb der Karte, wenn sie nicht passen (Schatten am Rand zeigt es); die Seite selbst scrollt nicht seitlich (gemessen bei 1360, 1280, 1024 und 375 px).
+- **Tests der Oberfläche:** Komponententests laufen ohne DOM (`react-test-renderer`); sie prüfen Verhalten und Quelltext, nicht das gerenderte Layout (dafür fehlt ein Browser in der CI).
