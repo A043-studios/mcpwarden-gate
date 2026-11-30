@@ -80,3 +80,29 @@ Gleichheit mit `decide()` (parametrisierter Vergleich über alle Kontrollen: pin
 
 # Reihenfolge
 Builder (Teil 1 bis 3) und Spec-Tester parallel, Merge, adversarialer Review, Fixer.
+
+---
+
+# Entscheidungen (Builder 5a)
+
+Unklarheiten der Spec, wie sie umgesetzt wurden (Details und Grenzen: `docs/diff-explain-limits.md`).
+
+**Kommandozeile**
+- `command` bleibt ein einzelnes Positional; dahinter nimmt `files` (`nargs="*"`) die Dateien von `diff`: `diff ALT NEU` **und** `diff --old ALT --new NEU` (nicht gemischt, genau zwei, sonst Exit 2 über argparse). Gelesen wird mit `parse_intermixed_args`, damit Optionen zwischen den Positionalen stehen dürfen. Positionale Dateien bei anderen Befehlen: Fehler wie bisher.
+- `--fail-on` hat keine feste `choices`-Liste mehr, sondern wird nach Befehl geprüft: `diff` widening|changed|never (Standard widening), alle anderen Befehle wie bisher critical|high|medium|low|info|never (Standard high). Ein falscher Wert beendet wie vorher mit argparse-Exit 2.
+- `--format` bleibt text|json|sarif; `explain` lehnt `sarif` mit Exit 2 ab. Zusätzliche Flags: `--old`, `--new`, `--tool`, `--args`, `--args-file`, `--labels`, `--calls`, `--schema`, `--event` und, über die Spec hinaus, `--calls-tool N` (Zähler für das Tool-Limit des Circuit-Breakers; `--calls` setzt nur den Zähler der Session).
+- `explain` schreibt nie (`--out` wird mit Exit 2 abgelehnt).
+
+**diff**
+- `Policy.load` ist in `load` (sicheres Lesen) und `Policy.from_bytes(path, data)` geteilt, damit Hash, Text (für Zeilennummern) und Policy aus denselben Bytes stammen. Rohwerte für `lockfile`, `audit_log` und `root` werden vor der Auflösung verglichen (zwei Dateien in verschiedenen Ordnern mit gleichem relativem `lockfile` sind gleich).
+- Mehrere Änderungen am selben Pfad sind je ein Eintrag (je Host, je Element von `recipient_args`/`path_args`/`env_passthrough`/Profil-Tools). Art-Namen: `server_added|removed`, `trust_raised|lowered`, `command_changed`, `env_passthrough_added|removed`, `env_name_added|removed`, `env_value_changed`, `tool_effect_lowered|raised`, `tool_labels_reduced|extended`, `tool_recipient_arg_added|removed`, `tool_path_arg_added|removed`, `tool_owner_reply_enabled|disabled`, `tool_policy_added|removed`, `profile_tool_added|removed`, `profile_added|removed` (nur leere Profile), `egress_allow_added|removed`, `initial_label_added|removed`, `owner_changed`, `limit_raised|lowered`, `lockfile_changed`, `audit_log_changed`, `root_changed`, `control_off|on`, `approval_relaxed|tightened`.
+- Labels: fällt irgendein Label weg, ist es `widening` (auch beim Tausch); nur Zusatz ist `narrowing`. `initial_labels` umgekehrt (Label weg = `widening`).
+- Umbenennung: nur wenn Befehl, `trust`, `env`, `env_passthrough` und alle Tool-Einträge gleich sind; beide Einträge `changed`, Hinweis `renamed?`.
+- SARIF: nur `widening` (D001, error) und `changed` (D002, warning) als Ergebnisse; alle drei Regeln stehen immer in `rules`. JSON-`path` und Texte sind sichtbar gemacht; `old`/`new` bei Befehlen sind maskierte Listen, bei `env` immer null.
+
+**explain**
+- Entscheidung: `ask` entspricht dem Verdict `approve` unter `controls.approval = "elicit"`; im JSON steht zusätzlich das rohe `verdict` und `approval_mode`.
+- `status` (siehe Grenzen): ohne Lock-Datei `unlocked`; Server fehlt im Lock `new`; Start-Befehl weicht ab `changed`; Tool im Lock `pinned`, sonst `new`. Die Lock-Datei wird sicher gelesen (regulär, höchstens 4 MB); eine kaputte Lock-Datei ist Exit 2.
+- Unbekanntes Tool: Fehler (Exit 2) nur bei unbekanntem Server, fehlendem Punkt, Steuerzeichen oder Länge über 160; ein Tool, das nirgends vorkommt, wird wie ein neues behandelt (so lässt sich auch „warum wäre ein neues Tool abgelehnt“ fragen). Ein nicht definiertes Profil ist kein Fehler (es erlaubt kein Tool; der Hinweis steht in der Ausgabe).
+- Die Ursache bei Egress wird dem Grundtext von `decide()` entnommen (Präfixe als Konstanten in `explain.py`); die Zuordnung Host → Feld im Trockenlauf wiederholt nur die Klassifizierung der Felder mit denselben `sanitize`-Funktionen und entscheidet nichts.
+- `--event`: gefunden wird über die Zeitleiste des Modells (`s-<sid>-<seq>`, `-<n>`, `-i<index>` als Zeilennummer in der Session); `load_model` prüft das Log, das Ergebnis erscheint nicht.

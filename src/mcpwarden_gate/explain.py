@@ -431,8 +431,15 @@ def from_log(model: dict, anchor: str, policy: Policy | None, policy_path: str =
     """Explain one row of the audit log (``model`` is ``logmodel.load_model``). Raises ``ExplainError``."""
     found = None
     sess = None
+    alias = re.fullmatch(r"(s-[0-9a-z]{1,16})-i([0-9]{1,9})", anchor)    # s-<sid>-i<index>: the index-th row of the session
     for s in model["sessions"]:
-        for e in model["events"].get(s["sid"], ()):
+        evs = model["events"].get(s["sid"], ())
+        if alias and alias.group(1) == s["anchor"]:
+            k = int(alias.group(2)) - s["events_truncated"]          # the timeline keeps only the last rows
+            if 0 <= k < len(evs):
+                found, sess = evs[k], s
+                break
+        for e in evs:
             if e["anchor"] == anchor:
                 found, sess = e, s
                 break
