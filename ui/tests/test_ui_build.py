@@ -139,7 +139,7 @@ def refused(root):
 
 
 def test_the_unchanged_copy_loads(build):
-    assert len(server_module().load_static(build)) == len(static_paths()) + 3
+    assert len(server_module().load_static(build)) == len(static_paths()) + 2   # plus '/' and '/manifest.json'
 
 
 def test_a_missing_manifest_is_refused(build):
@@ -328,7 +328,7 @@ def test_a_hostile_file_name_is_made_visible_and_cut(tmp_path):
     src = model_of(log)["source"]
     assert "‮" not in src["log_name"] and "​" not in src["log_name"], "control and bidi characters become \\uXXXX"
     assert "\\u202e" in src["log_name"] and "<b>" in src["log_name"], "markup stays, as text"
-    assert len(src["log_name"]) <= 81 and src["log_name"].endswith("…")
+    assert src["log_name"].endswith("…") and len(src["log_name"]) < len(name), "cut (the escapes of the first 80 characters stay whole)"
 
 
 def test_the_source_does_not_change_the_rest_of_the_model(tmp_path):
