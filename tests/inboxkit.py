@@ -5,9 +5,11 @@ section 2 and the command lines (``mcpwarden-gate approve``, ``mcpwarden-ui --in
 implementation is imported.
 
 Assumptions (listed in the report of the spec tester):
-- MAC = HMAC-SHA256(key, canonical({id, tool, session_id, args_sha256, decision, created_ts})) as lower-case HEX,
-  canonical = ``json.dumps(sort_keys=True, ensure_ascii=False)`` (default separators), like the audit log. The spec
-  does not fix the encoding or the separators: every test that needs a hand-signed decision is marked xfail.
+- MAC = HMAC-SHA256(key, canonical({id, tool, session_id, args_sha256, decision, created_ts, via, display_sha256,
+  channel})) as lower-case HEX, canonical = ``json.dumps(sort_keys=True, ensure_ascii=False)`` (default separators),
+  like the audit log. ``via`` and ``display_sha256`` (the digest of what a person was shown, written into the request
+  by the gateway) and the fixed ``channel`` are in it since review 5b (docs/SPEC-inbox.md, "Entscheidungen (Review 5b)").
+  The spec does not fix the encoding or the separators: every test that needs a hand-signed decision is marked xfail.
 - A request file is ``<state_dir>/approvals/<id>.req.json``, a decision ``<id>.dec.json``; ``tool`` is the
   qualified name (``server.tool``); ``created_ts`` is the number the gateway wrote into the request.
 - ``args_sha256`` is the 16-hex digest of the audit log (``sha256(json.dumps(args, sort_keys=True))[:16]``).
@@ -47,8 +49,12 @@ def sha16(args: dict) -> str:
     return hashlib.sha256(json.dumps(args, sort_keys=True).encode()).hexdigest()[:16]
 
 
+CHANNEL = "mcpwarden-gate/inbox/decision/v2"
+
+
 def mac_of(key: bytes, fields: dict) -> str:
-    body = {k: fields[k] for k in ("id", "tool", "session_id", "args_sha256", "decision", "created_ts")}
+    body = {k: fields[k] for k in ("id", "tool", "session_id", "args_sha256", "decision", "created_ts", "via",
+                                   "display_sha256", "channel")}
     return hmac.new(key, canonical(body).encode("utf-8"), hashlib.sha256).hexdigest()
 
 
@@ -56,11 +62,14 @@ def signed_decision(key: bytes, req: dict, decision: str = "grant", via: str = "
                     file_fields: dict | None = None) -> dict:
     """A decision file body for ``req``. ``sign_over`` replaces fields only in what the MAC covers,
     ``file_fields`` replaces fields only in the file (after signing)."""
+    shown = req.get("display_sha256") or "0" * 64        # the digest the gateway wrote into its request
     covered = {"id": req["id"], "tool": req["tool"], "session_id": req["session_id"],
-               "args_sha256": req["args_sha256"], "decision": decision, "created_ts": req["created_ts"]}
+               "args_sha256": req["args_sha256"], "decision": decision, "created_ts": req["created_ts"],
+               "via": via, "display_sha256": shown, "channel": CHANNEL}
     covered.update(sign_over or {})
     dec = {"v": 1, "id": req["id"], "decision": decision, "args_sha256": req["args_sha256"],
-           "decided_ts": time.time(), "via": via, "mac": mac_of(key, covered)}
+           "decided_ts": time.time(), "via": via, "display_sha256": covered["display_sha256"],
+           "mac": mac_of(key, covered)}
     dec.update(file_fields or {})
     return dec
 
@@ -141,7 +150,8 @@ def _q(s) -> str:
 
 def policy_text(*, state: Path | str | None = None, timeout: int | None = 20, approval: str = "inbox",
                 audit_log: str = "audit.jsonl", extra_gateway: str = "", controls: dict | None = None,
-                servers: str | None = None, profile_allow=("mail.delete_emails", "mail.send_email", "mail.read_inbox")) -> str:
+                servers: str | None = None, profile_allow=("mail.delete_emails", "mail.send_email", "mail.read_inbox"),
+                unsafe_ok: bool = True) -> str:
     """A policy file. Default servers are never started (the in-process rig injects its own tools)."""
     gw = ['owner = "tim@yourcompany.example"', 'egress_allow = ["yourcompany.example"]',
           'lockfile = "mcp.lock.json"', f"audit_log = {_q(audit_log)}", 'initial_labels = ["D"]']
@@ -149,6 +159,8 @@ def policy_text(*, state: Path | str | None = None, timeout: int | None = 20, ap
         gw.append(f"approval_timeout = {int(timeout)}")
     if state is not None:
         gw.append(f"state_dir = {_q(state)}")
+        if unsafe_ok:                       # the test state directories live under the policy directory
+            gw.append("state_dir_unsafe_ok = true")
     if extra_gateway:
         gw.append(extra_gateway)
     ctl = {"approval": approval}
@@ -580,7 +592,19 @@ class PtyProc:
                 return
         self.pump(0.1)
 
+    PROMPT = b"Enter = deny"
+
     def send(self, text: str):
+        """Type like a person: not before the prompt is on the screen (``approve`` drops keys pressed while a request
+        is shown and before its prompt, review 5b). Waits for a prompt that has not been answered yet (at most 4 s)."""
+        if text and text[0] not in ("\x04", "\x03"):
+            end = time.time() + 4.0
+            while time.time() < end and self.proc.poll() is None:
+                self.pump(0.05)
+                if self.buf.count(self.PROMPT) > getattr(self, "_answered", 0):
+                    break
+            self._answered = min(self.buf.count(self.PROMPT), getattr(self, "_answered", 0) + 1)
+            time.sleep(0.05)
         try:
             os.write(self.master, text.encode())
         except OSError:

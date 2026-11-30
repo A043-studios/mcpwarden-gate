@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import io
+import os
 import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -16,6 +18,8 @@ for p in (str(HERE), str(REPO / "src")):          # the core package is needed t
         sys.path.insert(0, p)
 
 from uihelpers import start_server  # noqa: E402
+
+os.environ["XDG_STATE_HOME"] = tempfile.mkdtemp(prefix="mwg-xdg-")   # the default state directory of the inbox
 
 SECRET_ARG = "GW-SECRET-ARG-VALUE-31337"
 

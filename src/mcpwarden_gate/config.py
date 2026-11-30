@@ -77,7 +77,18 @@ class Policy:
     base_dir: Path = Path(".")
     audit_log_dir: bool = False           # audit_log names a directory (written as "dir/" or already one)
     source_sha256: str = ""               # SHA-256 of the policy file's bytes, as loaded
-    state_dir: Path | None = None         # approvals inbox: requests, decisions and key (docs/SPEC-inbox.md, 1)
+    state_dir: Path | None = None         # approvals inbox: requests, decisions and key; None: the default (below)
+    state_dir_unsafe_ok: bool = False     # start although state_dir is where a server can reach it (docs/inbox-limits.md)
+    policy_dir: Path | None = None        # the directory of the policy file
+
+    def resolved_state_dir(self) -> Path:
+        """The state directory of the inbox: ``state_dir`` of the policy, or by default
+        ``$XDG_STATE_HOME/mcpwarden-gate/<sha256 of the policy file [:12]>`` (``inbox.default_state_dir``): outside
+        the policy directory and the servers' root, where a server cannot find the key by a relative path."""
+        if self.state_dir is not None:
+            return self.state_dir
+        from .inbox import default_state_dir
+        return default_state_dir(self.source_sha256 or hashlib.sha256(str(self.lockfile).encode()).hexdigest())
 
     @classmethod
     def load(cls, path: str | Path) -> "Policy":
@@ -141,9 +152,10 @@ class Policy:
         root = (path.parent / _str(gw.get("root", "."), "root")).resolve()   # where server commands run
         audit_log = _str(gw["audit_log"], "audit_log") if gw.get("audit_log") else None
         lockfile = _str(gw.get("lockfile", "mcp.lock.json"), "lockfile")
-        state_dir = _str(gw.get("state_dir", ".mcpwarden-gate"), "state_dir")
-        if not state_dir:
+        state_dir = _str(gw["state_dir"], "state_dir") if "state_dir" in gw else None
+        if state_dir is not None and not state_dir:
             raise ValueError("state_dir must not be empty")
+        state_dir_unsafe_ok = _bool(gw.get("state_dir_unsafe_ok", False), "state_dir_unsafe_ok")
         approval_timeout = _int(gw.get("approval_timeout", DEFAULT_APPROVAL_TIMEOUT), "approval_timeout")
         if controls.approval == "inbox" and approval_timeout < 1:
             raise ValueError("approval = \"inbox\" needs an approval_timeout of at least 1 second "
@@ -164,12 +176,14 @@ class Policy:
             base_dir=root,
             audit_log_dir=bool(audit_log) and (audit_log.endswith(("/", "\\")) or (path.parent / audit_log).is_dir()),
             source_sha256=hashlib.sha256(data).hexdigest(),
-            state_dir=path.parent / state_dir,
+            state_dir=(path.parent / state_dir) if state_dir is not None else None,
+            state_dir_unsafe_ok=state_dir_unsafe_ok,
+            policy_dir=path.parent,
         )
 
 
 _GATEWAY_KEYS = {"root", "egress_allow", "owner", "lockfile", "audit_log", "max_calls", "max_calls_per_tool",
-                 "max_rejected", "approval_timeout", "initial_labels", "state_dir"}
+                 "max_rejected", "approval_timeout", "initial_labels", "state_dir", "state_dir_unsafe_ok"}
 _SERVER_KEYS = {"command", "trust", "env", "tools", "env_passthrough"}
 _TOOL_KEYS = {"labels", "effect", "recipient_args", "path_args", "owner_reply_ok"}
 

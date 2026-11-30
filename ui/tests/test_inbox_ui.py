@@ -90,7 +90,9 @@ class Env:
         return make_req(self.state, **kw)
 
     def post(self, rid, body=b'{"decision":"deny"}', *, auth=True, csrf="auto", origin="auto", ctype="application/json",
-             host=None, extra=(), pace=True, method="POST", target=None):
+             host=None, extra=(), pace=True, method="POST", target=None, listed=True):
+        if listed:                           # a person decides on what the page showed: the dashboard signs only that
+            self.srv.api("/inbox")
         if pace:
             time.sleep(max(0.0, 0.26 - (time.time() - self._last)))
         self._last = time.time()
@@ -588,10 +590,12 @@ def test_the_decision_is_in_the_body_never_in_the_query(env):
 
 def test_posting_does_not_touch_the_audit_log_or_the_policy(env, small_log):
     req = env.req()
-    before = ik.tree(small_log.parent)
-    pol_before = env.policy.read_bytes()
+    # the state directory sits beside the log in this test and gets the decision file (that is the one intended write)
+    outside = lambda: {k: v for k, v in ik.tree(small_log.parent).items() if not k.startswith("st")}   # noqa: E731
+    before = outside()
+    log_before, pol_before = small_log.read_bytes(), env.policy.read_bytes()
     assert env.post(req["id"], {"decision": "deny"}).status == 200
-    assert ik.tree(small_log.parent) == before and env.policy.read_bytes() == pol_before
+    assert outside() == before and small_log.read_bytes() == log_before and env.policy.read_bytes() == pol_before
 
 
 def test_the_key_is_never_changed_or_shown(env):
@@ -906,9 +910,11 @@ def test_texts_go_through_textcontent_and_no_raw_value_into_attributes(js):
 
 
 def test_errors_are_visible_in_the_inbox_view(js):
+    """The page maps the status codes of the decision endpoint (410 expired, 409 already_decided, 404 not_found) to
+    German texts; the error codes themselves are the server's, not the page's."""
     text = joined(js)
-    for word in ("expired", "already_decided", "not_found"):
-        assert word in text, word
+    for code, word in ((410, "abgelaufen"), (409, "schon entschieden"), (404, "nicht (mehr) offen")):
+        assert re.search(rf"\b{code}\s*:\s*\"[^\"]*{re.escape(word)}", text), (code, word)
 
 
 @pytest.mark.xfail(strict=False, reason="spec unclear: exact wording of the banner; the spec only says 'not read-only any more'")

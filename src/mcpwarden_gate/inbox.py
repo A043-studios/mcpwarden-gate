@@ -16,7 +16,10 @@ Rules the code keeps:
   argument text, and the argument values appear nowhere but in the short-lived, shortened and masked ``preview``.
 
 The honest limit (docs/inbox-limits.md): whoever can read the key and write into the state directory can sign a
-decision. The state directory belongs where the agent's tools cannot reach.
+decision, and a process of the same user can. The inbox protects against the model on the MCP channel and against
+other web pages, not against an agent with a shell or a file tool, or a server of the gateway, under the same user.
+The state directory therefore lives outside the policy directory and the servers' working directory by default, and
+the gateway refuses to start with it anywhere they can reach (``unsafe_location``).
 """
 
 from __future__ import annotations
@@ -44,7 +47,9 @@ APPROVALS_DIR = "approvals"
 PREVIEW_FIELDS = 20
 PREVIEW_VALUE = 200
 PREVIEW_NAME = 80
-DEFAULT_STATE_DIR = ".mcpwarden-gate"
+DEFAULT_STATE_DIR = ".mcpwarden-gate"       # the old default next to the policy: no longer used, kept for the .gitignore
+CHANNEL = "mcpwarden-gate/inbox/decision/v2"    # part of the MAC: a signature made for another purpose is no decision
+STALE_AFTER = 60.0                          # seconds past its expiry a request is swept by whoever looks next
 
 _ID = re.compile(r"[0-9a-f]{32}\Z")
 _REQ_NAME = re.compile(r"([0-9a-f]{32})\.req\.json\Z")
@@ -97,7 +102,12 @@ def _check_dir(path: Path, what: str) -> None:
 
 
 def _make_dir(path: Path) -> None:
-    os.mkdir(path, 0o700)
+    """Make a directory 0700. One that appeared a moment ago (several first starts at the same time) is fine: what
+    is there is checked afterwards (``_check_dir``), never trusted."""
+    try:
+        os.mkdir(path, 0o700)
+    except FileExistsError:
+        return
     os.chmod(path, 0o700)
 
 
@@ -127,14 +137,16 @@ def prepare_state_dir(state_dir: Path, *, create: bool) -> Path:
 
 
 def create_key(state_dir: Path) -> bool:
-    """Create ``approvals.key`` (32 random bytes, 0600, ``O_EXCL``). False if there is one already. The key is
-    never returned, printed or logged."""
+    """Create ``approvals.key`` (32 random bytes, 0600). False if there is one already. The key is never returned,
+    printed or logged. It is written complete into a temporary file (``O_EXCL``, 0600) and then published with a
+    hard link, which fails if the name is taken: the first start wins, and a start that loses never sees half a key."""
     path = Path(state_dir) / KEY_NAME
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
-    try:
-        fd = os.open(path, flags, 0o600)
-    except FileExistsError:
+    if os.path.lexists(path):
         return False
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+    tmp = Path(state_dir) / f".key-{secrets.token_hex(8)}"
+    try:
+        fd = os.open(tmp, flags, 0o600)
     except OSError as exc:
         raise InboxError(f"cannot create the key file: {exc.strerror or type(exc).__name__}") from None
     try:
@@ -143,14 +155,56 @@ def create_key(state_dir: Path) -> bool:
         while done < len(data):
             done += os.write(fd, data[done:])
         os.fsync(fd)
+    except OSError as exc:
+        _unlink(tmp)
+        raise InboxError(f"cannot create the key file: {exc.strerror or type(exc).__name__}") from None
     finally:
         os.close(fd)
+    try:
+        os.link(tmp, path)
+    except FileExistsError:
+        return False
+    except OSError as exc:
+        if exc.errno in (errno.EPERM, errno.ENOTSUP, errno.EXDEV, errno.EMLINK):   # no hard links here: rename if free
+            if os.path.lexists(path):
+                return False
+            os.rename(tmp, path)
+            return True
+        raise InboxError(f"cannot create the key file: {exc.strerror or type(exc).__name__}") from None
+    finally:
+        _unlink(tmp)
     return True
+
+
+def check_key_file(state_dir: Path) -> None:
+    """The key file as the directory shows it, without reading it: a regular file (no link), ours, no group or other
+    bits, exactly 32 bytes. For every new request and every decision the gateway looks at (``InboxError``)."""
+    path = Path(state_dir) / KEY_NAME
+    try:
+        st = os.lstat(path)
+    except OSError as exc:
+        raise InboxError(f"the key file cannot be read: {exc.strerror or type(exc).__name__}") from None
+    if not stat.S_ISREG(st.st_mode):
+        raise InboxError("the key file is not a regular file")
+    if _euid() is not None:
+        if st.st_uid != _euid():
+            raise InboxError("the key file belongs to another user")
+        if stat.S_IMODE(st.st_mode) & 0o177:
+            raise InboxError(f"the key file has the rights {stat.S_IMODE(st.st_mode):04o}: it must be 0600 (chmod 600)")
+    if st.st_size != KEY_BYTES:
+        raise InboxError("the key file does not hold a key of 32 bytes")
 
 
 def read_key(state_dir: Path) -> bytes:
     """The key: a regular file of exactly 32 bytes, ours, with the rights 0600 (no group or other bits)."""
     path = Path(state_dir) / KEY_NAME
+    for _ in range(5):                       # a key file that is empty may be one that is just being written
+        try:
+            if os.lstat(path).st_size != 0:
+                break
+        except OSError:
+            break
+        time.sleep(0.1)
     flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
     try:
         fd = os.open(path, flags)
@@ -185,6 +239,52 @@ def init_state(state_dir: Path) -> tuple[Path, bool]:
     created = create_key(state_dir)
     read_key(state_dir)                      # the key that is there must be one we may use
     return Path(state_dir), created
+
+
+def default_state_dir(policy_sha256: str) -> Path:
+    """The state directory when the policy names none: ``$XDG_STATE_HOME/mcpwarden-gate/<policy sha256[:12]>``
+    (``~/.local/state/...`` without ``XDG_STATE_HOME``, on macOS too). Outside the policy directory and the servers'
+    working directory, so a server that starts there does not find the key by its relative path."""
+    base = os.environ.get("XDG_STATE_HOME", "")
+    if not (base and os.path.isabs(base)):
+        home = os.path.expanduser("~")
+        if home == "~" or not os.path.isabs(home):
+            raise InboxError("cannot find the default state directory: set state_dir in the policy or HOME / XDG_STATE_HOME")
+        base = os.path.join(home, ".local", "state")
+    return Path(base) / "mcpwarden-gate" / (policy_sha256 or "default")[:12]
+
+
+def _under(path: str, base: str) -> bool:
+    return path == base or path.startswith(base.rstrip(os.sep) + os.sep)
+
+
+def unsafe_location(state_dir: Path, *, policy_dir: Path | None, root: Path | None, cwds=()) -> str:
+    """Why ``state_dir`` (resolved, symbolic links followed) is where a server of the gateway can reach it ("" if it
+    is not): under the policy directory, under the servers' root or working directory, or a directory that holds one
+    of them. Whoever starts in such a place finds the key by a relative path."""
+    here = os.path.realpath(state_dir)
+    for label, base in (("the policy directory", policy_dir), ("the servers' root directory", root),
+                        *[("the working directory of a server", c) for c in cwds]):
+        if base is None:
+            continue
+        b = os.path.realpath(base)
+        if _under(here, b):
+            return f"the state directory is inside {label} ({b})"
+        if _under(b, here):
+            return f"the state directory holds {label} ({b})"
+    return ""
+
+
+def in_git_work_tree(path: Path) -> bool:
+    """Is ``path`` inside a directory that has a ``.git`` (a repository the key could be committed to)?"""
+    p = os.path.realpath(path)
+    while True:
+        if os.path.lexists(os.path.join(p, ".git")):
+            return True
+        parent = os.path.dirname(p)
+        if parent == p:
+            return False
+        p = parent
 
 
 # ------------------------------------------------------------------------------------ reading and writing files
@@ -282,11 +382,24 @@ def canonical(obj: dict) -> str:
 
 
 def decision_mac(key: bytes, *, id: str, tool: str, session_id: str, args_sha256: str, decision: str,
-                 created_ts) -> str:
-    """``HMAC-SHA256(key, canonical({id, tool, session_id, args_sha256, decision, created_ts}))`` as lower-case hex."""
+                 created_ts, via: str, display_sha256: str) -> str:
+    """``HMAC-SHA256(key, canonical({id, tool, session_id, args_sha256, decision, created_ts, via, display_sha256,
+    channel}))`` as lower-case hex. ``display_sha256`` binds the decision to what the person was shown, ``via`` to the
+    channel they used, ``channel`` to this purpose."""
     body = canonical({"id": id, "tool": tool, "session_id": session_id, "args_sha256": args_sha256,
-                      "decision": decision, "created_ts": created_ts})
+                      "decision": decision, "created_ts": created_ts, "via": via, "display_sha256": display_sha256,
+                      "channel": CHANNEL})
     return hmac.new(key, body.encode("utf-8", "surrogatepass"), hashlib.sha256).hexdigest()
+
+
+def display_digest(req: dict) -> str:
+    """The digest of what a person is shown of a request (normalised, as ``normalise_request`` returns it): the readable
+    form, the preview, the destinations, the reason, the control, the labels, the argument names and the expiry. A
+    decision is signed over the digest of what was on the screen, and the gateway holds the digest of what it wrote."""
+    body = {"form": req["form"], "preview": req["preview"], "preview_more": req["preview_more"],
+            "destinations": req["destinations"], "reason": req["reason"], "control": req["control"],
+            "labels_before": req["labels_before"], "args_names": req["args_names"], "expires_ts": req["expires_ts"]}
+    return hashlib.sha256(canonical(body).encode("utf-8", "surrogatepass")).hexdigest()
 
 
 # ------------------------------------------------------------------------------------ the request
@@ -312,15 +425,17 @@ def _str_list(v, count: int, limit: int) -> list[str] | None:
 
 def _facts(v) -> dict:
     """The part of ``facts`` a view shows, bounded; anything else is dropped."""
-    out = {"tool": "", "consequence": "", "reason": "", "destinations": [], "foreign": [], "obfuscated": [], "arg_len": 0}
+    out = {"tool": "", "consequence": "", "reason": "", "destinations": [], "foreign": [], "obfuscated": [], "arg_len": 0,
+           "dest_total": 0}
     if not isinstance(v, dict):
         return out
     for k in ("tool", "consequence", "reason"):
         out[k] = _str(v.get(k), 600) or ""
     for k in ("foreign", "obfuscated"):
         out[k] = _str_list(v.get(k), 50, 200) or []
-    if isinstance(v.get("arg_len"), int) and not isinstance(v.get("arg_len"), bool):
-        out["arg_len"] = v["arg_len"]
+    for k in ("arg_len", "dest_total"):
+        if isinstance(v.get(k), int) and not isinstance(v.get(k), bool):
+            out[k] = v[k]
     dests = []
     for d in (v.get("destinations") if isinstance(v.get("destinations"), list) else [])[:50]:
         if not isinstance(d, dict):
@@ -333,7 +448,8 @@ def _facts(v) -> dict:
 
 
 def normalise_request(obj, name_id: str) -> dict | None:
-    """A request as a reader may use it (bounded, typed), or None if the file is not a request of this name."""
+    """A request as a reader may use it (bounded, typed), or None if the file is not a request of this name. It carries
+    ``display_sha256``, the digest of what it shows (never the file's own claim). Normalising it again changes nothing."""
     if not isinstance(obj, dict) or obj.get("v") != 1 or obj.get("id") != name_id:
         return None
     if not (_number(obj.get("created_ts")) and _number(obj.get("expires_ts"))):
@@ -358,17 +474,46 @@ def normalise_request(obj, name_id: str) -> dict | None:
         if isinstance(k, str) and isinstance(val, str):
             shown[k[:PREVIEW_NAME * 2]] = val[:PREVIEW_VALUE * 2]
     more = obj.get("preview_more")
-    return {"id": name_id, "created_ts": obj["created_ts"], "expires_ts": obj["expires_ts"], "session_id": session_id,
-            "tool": tool, "control": control, "reason": reason, "labels_before": labels, "args_sha256": sha,
-            "args_names": names, "destinations": dests, "form": {"message": message, "facts": _facts(form.get("facts"))},
-            "preview": shown, "preview_more": more if isinstance(more, int) and not isinstance(more, bool) else 0}
+    req = {"v": 1, "id": name_id, "created_ts": obj["created_ts"], "expires_ts": obj["expires_ts"],
+           "session_id": session_id, "tool": tool, "control": control, "reason": reason, "labels_before": labels,
+           "args_sha256": sha, "args_names": names, "destinations": dests,
+           "form": {"message": message, "facts": _facts(form.get("facts"))}, "preview": shown,
+           "preview_more": more if isinstance(more, int) and not isinstance(more, bool) else 0}
+    req["display_sha256"] = display_digest(req)          # of what is shown here, whatever the file says about it
+    return req
 
 
-def _load_json(raw: bytes):
+def _refuse_constant(_name):
+    raise ValueError("NaN and Infinity are no JSON")
+
+
+def _refuse_float(text):
+    value = float(text)
+    if not math.isfinite(value):
+        raise ValueError("a number that is no number")
+    return value
+
+
+def _refuse_repeats(pairs):
+    out = {}
+    for key, value in pairs:
+        if key in out:
+            raise ValueError("a repeated key")
+        out[key] = value
+    return out
+
+
+def load_json(raw: bytes):
+    """The JSON in ``raw``, strictly: no ``NaN``/``Infinity``, no repeated key in an object (which of the two would a
+    reader take?), valid UTF-8. None if it is not."""
     try:
-        return json.loads(raw.decode("utf-8"))
+        return json.loads(raw.decode("utf-8"), parse_constant=_refuse_constant, parse_float=_refuse_float,
+                          object_pairs_hook=_refuse_repeats)
     except (ValueError, UnicodeDecodeError, RecursionError):
         return None
+
+
+_load_json = load_json
 
 
 def list_requests(state_dir: Path, now: float | None = None, limit: int = MAX_OPEN) -> tuple[list[dict], int]:
@@ -409,11 +554,28 @@ def list_requests(state_dir: Path, now: float | None = None, limit: int = MAX_OP
     return out[:limit], invalid
 
 
-def write_decision(state_dir: Path, request_id: str, decision: str, via: str, now: float | None = None) -> dict:
+def write_decision(state_dir: Path, request, decision: str, via: str, now: float | None = None) -> dict:
     """Sign and write a person's decision on one open request. Raises ``DecisionError`` (``bad_request``,
-    ``not_found``, ``expired``, ``already_decided``, ``unavailable``); the first decision for a request wins."""
-    if not (isinstance(request_id, str) and _ID.match(request_id)) or decision not in DECISIONS or via not in VIA:
+    ``not_found``, ``expired``, ``already_decided``, ``unavailable``); the first decision for a request wins.
+
+    ``request`` is the request the person was shown (a dict from ``list_requests``): the decision is signed over the
+    digest of exactly that object, in memory, and nothing of the request is read from the disk again. A request id
+    (a string) is accepted for callers that showed nothing (tests): the file is read once, then it is the same."""
+    if isinstance(request, str):
+        if not _ID.match(request):
+            raise DecisionError("bad_request")
+        try:
+            obj = load_json(read_small(Path(state_dir) / APPROVALS_DIR / f"{request}.req.json"))
+        except FileProblem as exc:
+            raise DecisionError("not_found" if exc.code == "missing" else "bad_request") from None
+        shown = normalise_request(obj, request)
+    elif isinstance(request, dict) and isinstance(request.get("id"), str):
+        shown = normalise_request(request, request["id"])
+    else:
+        shown = None
+    if shown is None or decision not in DECISIONS or via not in VIA or not _ID.match(shown["id"]):
         raise DecisionError("bad_request")
+    request_id = shown["id"]
     now = time.time() if now is None else now
     try:
         prepare_state_dir(state_dir, create=False)
@@ -421,21 +583,17 @@ def write_decision(state_dir: Path, request_id: str, decision: str, via: str, no
     except InboxError:
         raise DecisionError("unavailable") from None
     directory = Path(state_dir) / APPROVALS_DIR
-    try:
-        obj = _load_json(read_small(directory / f"{request_id}.req.json"))
-    except FileProblem as exc:
-        raise DecisionError("not_found" if exc.code == "missing" else "bad_request") from None
-    req = normalise_request(obj, request_id)
-    if req is None:
-        raise DecisionError("bad_request")
-    if req["expires_ts"] <= now:
+    if shown["expires_ts"] <= now:
         raise DecisionError("expired")
     if os.path.lexists(directory / f"{request_id}.dec.json"):
         raise DecisionError("already_decided")
-    doc = {"v": 1, "id": request_id, "decision": decision, "args_sha256": req["args_sha256"],
-           "decided_ts": round(now, 3), "via": via,
-           "mac": decision_mac(key, id=request_id, tool=req["tool"], session_id=req["session_id"],
-                               args_sha256=req["args_sha256"], decision=decision, created_ts=req["created_ts"])}
+    if not os.path.lexists(directory / f"{request_id}.req.json"):
+        raise DecisionError("not_found")                 # withdrawn by the gateway (or decided and cleaned up)
+    doc = {"v": 1, "id": request_id, "decision": decision, "args_sha256": shown["args_sha256"],
+           "decided_ts": round(now, 3), "via": via, "display_sha256": shown["display_sha256"],
+           "mac": decision_mac(key, id=request_id, tool=shown["tool"], session_id=shown["session_id"],
+                               args_sha256=shown["args_sha256"], decision=decision, created_ts=shown["created_ts"],
+                               via=via, display_sha256=shown["display_sha256"])}
     try:
         write_once(directory, f"{request_id}.dec.json", doc)
     except FileExistsError:
@@ -443,6 +601,54 @@ def write_decision(state_dir: Path, request_id: str, decision: str, via: str, no
     except OSError:
         raise DecisionError("unavailable") from None
     return doc
+
+
+def sweep_stale(state_dir: Path, now: float | None = None) -> int:
+    """Remove what a gateway that was killed left behind: requests that are more than ``STALE_AFTER`` seconds past
+    their expiry (with their decisions), orphaned decisions and temporary files that are old. Only our own regular
+    files in our own ``approvals`` directory, only the three kinds of name. The number of files removed."""
+    return _sweep(Path(state_dir) / APPROVALS_DIR, time.time() if now is None else now)
+
+
+def _sweep(directory: Path, now: float) -> int:
+    try:
+        with os.scandir(directory) as it:
+            entries = [e.name for e in it][:MAX_SCAN * 4]
+    except OSError:
+        return 0
+    removed = 0
+    mine = _euid()
+
+    def ours(path: Path):
+        try:
+            st = os.lstat(path)
+        except OSError:
+            return None
+        if not stat.S_ISREG(st.st_mode) or (mine is not None and st.st_uid != mine):
+            return None
+        return st
+
+    for name in entries:
+        path = directory / name
+        m = _REQ_NAME.match(name)
+        if not (m or name.endswith(".dec.json") or name.startswith(".tmp-")):
+            continue
+        st = ours(path)
+        if st is None:
+            continue
+        age = now - st.st_mtime
+        if m:
+            try:
+                obj = load_json(read_small(path))
+            except FileProblem:
+                obj = None
+            exp = obj.get("expires_ts") if isinstance(obj, dict) else None
+            if (_number(exp) and exp + STALE_AFTER < now) or (not _number(exp) and age > 3600):
+                removed += _unlink(path)
+                removed += _unlink(directory / f"{m.group(1)}.dec.json")
+        elif age > 3600:
+            removed += _unlink(path)
+    return removed
 
 
 # ------------------------------------------------------------------------------------ the gateway side
@@ -454,6 +660,7 @@ class Request:
     session_id: str
     tool: str
     args_sha256: str
+    display_sha256: str             # of what the person is shown, as the gateway wrote it (held here, not read back)
     deadline: float                 # monotonic: the gateway's own clock for the wait
 
 
@@ -488,33 +695,14 @@ class Inbox:
 
     # -- housekeeping
     def sweep(self, now: float | None = None) -> None:
-        """Remove what a gateway that died left behind: expired requests (with their decisions), orphaned decisions and
-        temporary files that are old. Never a request that is still open."""
-        now = time.time() if now is None else now
-        try:
-            with os.scandir(self.directory) as it:
-                entries = [e.name for e in it][:MAX_SCAN * 4]
-        except OSError:
-            return
-        for name in entries:
-            path = self.directory / name
-            try:
-                age = now - os.lstat(path).st_mtime
-            except OSError:
-                continue
-            m = _REQ_NAME.match(name)
-            if m:
-                try:
-                    obj = _load_json(read_small(path))
-                except FileProblem:
-                    obj = None
-                exp = obj.get("expires_ts") if isinstance(obj, dict) else None
-                if (_number(exp) and exp + 60 < now) or (not _number(exp) and age > 3600):
-                    _unlink(path)
-                    _unlink(self.directory / f"{m.group(1)}.dec.json")
-            elif name.endswith(".dec.json") or name.startswith(".tmp-"):
-                if age > 3600:
-                    _unlink(path)
+        """Remove what a gateway that died left behind (``sweep_stale``). Never a request that is still open."""
+        _sweep(self.directory, time.time() if now is None else now)
+
+    def recheck(self) -> None:
+        """The state directory, the approvals directory and the key file as they are now (``InboxError``): checked at
+        every new request and every decision, not only at the start."""
+        prepare_state_dir(self.state_dir, create=False)
+        check_key_file(self.state_dir)
 
     def pending_count(self) -> int:
         try:
@@ -528,6 +716,10 @@ class Inbox:
                args_sha256: str, args_names: list[str], destinations: list[str], form: dict, preview: dict,
                preview_more: int = 0) -> Request:
         """Write the request. ``InboxError`` with the text ``inbox full`` or ``inbox unavailable``."""
+        try:
+            self.recheck()
+        except InboxError:
+            raise InboxError("inbox unavailable") from None
         if self.pending_count() >= MAX_OPEN:
             raise InboxError("inbox full")
         now = time.time()
@@ -548,10 +740,15 @@ class Inbox:
         if preview_more:
             doc["preview_more"] = preview_more
         try:
+            seen = normalise_request(json.loads(_dumps(doc)), rid)      # what a reader will get out of the file
+            if seen is None:
+                raise InboxError("inbox unavailable")
+            doc["display_sha256"] = seen["display_sha256"]
             write_replace(self.directory, f"{rid}.req.json", doc)
-        except (OSError, InboxError):
+        except (OSError, InboxError, ValueError):
             raise InboxError("inbox unavailable") from None
-        req = Request(rid, created, expires, session_id, tool, args_sha256, time.monotonic() + self.timeout)
+        req = Request(rid, created, expires, session_id, tool, args_sha256, doc["display_sha256"],
+                      time.monotonic() + self.timeout)
         self._open[rid] = req
         return req
 
@@ -561,6 +758,10 @@ class Inbox:
         path = self.directory / f"{req.id}.dec.json"
         outcome = None
         if os.path.lexists(path):
+            try:
+                self.recheck()
+            except InboxError:
+                return Outcome("deny", "inbox unavailable", "gateway")
             outcome = self._read_decision(req, path)
         if outcome is not None and outcome.decision == "grant" and self._late(req):
             return Outcome("deny", "timeout", "gateway")
@@ -583,20 +784,22 @@ class Inbox:
         if not isinstance(doc, dict):
             return bad("malformed")
         decision, did, sha, mac = doc.get("decision"), doc.get("id"), doc.get("args_sha256"), doc.get("mac")
+        shown, via = doc.get("display_sha256"), doc.get("via")
         if (doc.get("v") != 1 or decision not in DECISIONS or not isinstance(did, str) or not isinstance(sha, str)
-                or not isinstance(mac, str) or len(mac) > 128):
+                or not isinstance(mac, str) or len(mac) > 128 or not isinstance(shown, str) or len(shown) > 128
+                or not isinstance(via, str) or via not in VIA):
             return bad("malformed")
-        if did != req.id or sha != req.args_sha256:
-            return bad("mismatch")
+        if did != req.id or sha != req.args_sha256 or shown != req.display_sha256:
+            return bad("mismatch")                       # another call, or another display than the one written
         expected = decision_mac(self._key, id=req.id, tool=req.tool, session_id=req.session_id,
-                                args_sha256=req.args_sha256, decision=decision, created_ts=req.created_ts)
+                                args_sha256=req.args_sha256, decision=decision, created_ts=req.created_ts,
+                                via=via, display_sha256=req.display_sha256)
         try:
             ok = hmac.compare_digest(mac.encode("ascii"), expected.encode("ascii"))
         except UnicodeEncodeError:
             ok = False
         if not ok:
             return bad("bad signature")
-        via = doc.get("via") if doc.get("via") in VIA else "unknown"
         return Outcome("grant", "", via) if decision == "grant" else Outcome("deny", "declined", via)
 
     def finish(self, req: Request) -> list[str]:

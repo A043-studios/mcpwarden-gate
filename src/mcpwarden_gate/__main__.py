@@ -163,9 +163,19 @@ def _left(seconds: float) -> str:
     return f"{n // 60} min {n % 60:02d} s" if n >= 60 else f"{n} s"
 
 
+MIN_DISPLAY = 1.0          # seconds a request is on screen before the prompt shows and keys are taken
+
+
 def _print_request(req: dict, now: float, explain: bool) -> None:
     facts = req["form"]["facts"]
     print(f"\n=== request {req['id'][:8]}  expires in {_left(req['expires_ts'] - now)}  session {_tty_safe(req['session_id'])[:8]}")
+    # what the call reaches that is not yours comes first, whatever else is on the screen
+    for label, key in (("FOREIGN destinations (not on the allowlist)", "foreign"), ("HIDDEN destinations (disguised)", "obfuscated")):
+        if facts[key]:
+            print(f"!! {label}: " + ", ".join(_tty_safe(h) for h in facts[key]))
+    total = facts.get("dest_total", 0)
+    if total > 20:
+        print(f"!! this call names {total} destinations: check every one or decline")
     print(_tty_safe(req["form"]["message"]))
     labels = " ".join(req["labels_before"]) or "none"
     print(f"labels before the call: {_tty_safe(labels)}")
@@ -178,6 +188,29 @@ def _print_request(req: dict, now: float, explain: bool) -> None:
     if explain:
         print("foreign destinations: " + (", ".join(_tty_safe(h) for h in facts["foreign"]) or "none"))
         print("hidden destinations:  " + (", ".join(_tty_safe(h) for h in facts["obfuscated"]) or "none"))
+        for d in facts["destinations"]:
+            print(f"  [{_tty_safe(d['kind'])}] {_tty_safe(d['host'] or d['effective'])}"
+                  + (f"  hidden by {_tty_safe(', '.join(d['flags']))}" if d["flags"] else ""))
+
+
+def _flush_input() -> None:
+    """Throw away what was typed ahead (a terminal only): a key pressed before the request was on screen is no answer."""
+    try:
+        import termios
+        termios.tcflush(sys.stdin.fileno(), termios.TCIFLUSH)
+    except Exception:       # not a terminal, or no termios (Windows): nothing to flush
+        pass
+
+
+def _ask_person() -> str:
+    """One answer at the prompt: exactly ``g``/``grant``, ``d``/``deny``/Enter or ``s``/``skip``; anything else asks
+    again. No case folding, no blanks removed: `` g`` and ``G`` are not a grant."""
+    while True:
+        _flush_input()
+        ans = input("[g]rant / [d]eny / [s]kip  (Enter = deny): ")
+        if ans in ("", "d", "deny", "g", "grant", "s", "skip"):
+            return ans
+        print("please answer g, d or s")
 
 
 def approve(policy: Policy, once: bool = False, explain: bool = False, init: bool = False, list_only: bool = False) -> int:
@@ -186,15 +219,24 @@ def approve(policy: Policy, once: bool = False, explain: bool = False, init: boo
     nothing (exit 3); there is no switch and no environment variable that answers for a person."""
     import time
     from . import inbox as ib
-    state = policy.state_dir or (policy.lockfile.parent / ib.DEFAULT_STATE_DIR)
+    try:
+        state = policy.resolved_state_dir()
+    except ib.InboxError as exc:
+        print(f"error: {_safe(exc)}", file=sys.stderr)
+        return 2
     if init:
+        from .gateway import check_state_location
         try:
+            check_state_location(policy, state)
             path, created = ib.init_state(state)
         except ib.InboxError as exc:
             print(f"error: {_safe(exc)}", file=sys.stderr)
             return 2
         print(f"state directory ready: {_safe(path)} (rights 0700)")
         print("key: " + ("created (approvals.key, rights 0600; it is never printed)" if created else "exists"))
+        if ib.in_git_work_tree(path):
+            print("warning: the state directory is inside a git work tree: the key could be committed. Add it to "
+                  ".gitignore, or move state_dir out of the repository.", file=sys.stderr)
         return 0
     try:
         ib.prepare_state_dir(state, create=False)
@@ -202,6 +244,7 @@ def approve(policy: Policy, once: bool = False, explain: bool = False, init: boo
     except ib.InboxError as exc:
         print(f"error: {_safe(exc)}", file=sys.stderr)
         return 2
+    ib.sweep_stale(state)                  # a gateway that was killed leaves requests (with their preview) behind
     requests, invalid = ib.list_requests(state)
     if invalid:
         print(f"{invalid} unusable file(s) in the inbox ignored")
@@ -211,7 +254,7 @@ def approve(policy: Policy, once: bool = False, explain: bool = False, init: boo
     now = time.time()
     if list_only:
         for r in requests:
-            print(f"{r['id'][:8]}  {_left(r['expires_ts'] - now):>9}  {_tty_safe(r['tool'])}  ({_tty_safe(r['control'])})")
+            _print_request(r, now, explain)
         return 0
     if not sys.stdin.isatty():
         for r in requests:
@@ -227,17 +270,15 @@ def approve(policy: Policy, once: bool = False, explain: bool = False, init: boo
                 print(f"\nrequest {r['id'][:8]} expired; skipped")
                 continue
             _print_request(r, now, explain)
-            while True:
-                ans = input("[g]rant / [d]eny / [s]kip  (Enter = deny): ").strip().lower()
-                if ans in ("", "d", "deny", "g", "grant", "s", "skip"):
-                    break
-                print("please answer g, d or s")
+            sys.stdout.flush()
+            time.sleep(MIN_DISPLAY)         # time to read before the prompt shows; what was typed meanwhile is dropped
+            ans = _ask_person()
             if ans in ("s", "skip"):
                 print("  skipped")
                 continue
             decision = "grant" if ans in ("g", "grant") else "deny"
             try:
-                ib.write_decision(state, r["id"], decision, "cli")
+                ib.write_decision(state, r, decision, "cli")      # signs the digest of what is on the screen
             except ib.DecisionError as exc:
                 print(f"  not recorded: {exc.code}")
                 continue
@@ -876,12 +917,13 @@ def main(argv: list[str] | None = None) -> int:
     if policy.controls.approval == "inbox":
         import signal
 
-        def _terminate(*_a):                 # SIGTERM ends the session the normal way: open requests are removed
+        def _terminate(*_a):                 # SIGTERM and SIGHUP end the session the normal way: open requests are removed
             raise SystemExit(143)
-        try:
-            signal.signal(signal.SIGTERM, _terminate)
-        except (ValueError, OSError):
-            pass
+        for name in ("SIGTERM", "SIGHUP"):
+            try:
+                signal.signal(getattr(signal, name), _terminate)
+            except (AttributeError, ValueError, OSError):
+                pass
     gateway.serve()
     return 0
 

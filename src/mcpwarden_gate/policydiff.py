@@ -132,7 +132,7 @@ def _command_note(old: list[str], new: list[str]) -> str:
                                  ("removed: " + ", ".join(removed)) if removed else "") if p)
 
 
-_PATH_DEFAULTS = {"lockfile": "mcp.lock.json", "root": ".", "state_dir": ".mcpwarden-gate"}
+_PATH_DEFAULTS = {"lockfile": "mcp.lock.json", "root": ".", "state_dir": "(default: $XDG_STATE_HOME/mcpwarden-gate/<policy hash>)"}
 
 
 def _norm_path(name: str, raw) -> str | None:
@@ -385,6 +385,11 @@ def compare(old: Side, new: Side) -> list[Change]:
         else:
             severity, note = "widening", "the directory the servers start in"
         c.add(f"{name}_changed", severity, ("gateway", name), a, b, note)
+
+    ua, ub = bool(rawo.get("state_dir_unsafe_ok") is True), bool(rawn.get("state_dir_unsafe_ok") is True)
+    if ua != ub:
+        c.add("state_dir_unsafe_ok_changed", "widening" if ub else "narrowing", ("gateway", "state_dir_unsafe_ok"),
+              ua, ub, "the gateway starts although the inbox key is where a server can reach it" if ub else "")
 
     # ---- controls
     for f in fields(Controls):

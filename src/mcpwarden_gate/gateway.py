@@ -19,12 +19,13 @@ import sys
 import threading
 import time
 from collections import deque
+from pathlib import Path
 from typing import IO
 
 from . import approval, approve as readable
 from .audit import Audit, args_digest, audit_name
 from .config import Policy
-from .inbox import POLL_INTERVAL, Inbox, InboxError, Outcome
+from .inbox import POLL_INTERVAL, Inbox, InboxError, Outcome, unsafe_location
 from .pinning import VISIBLE_FIELDS, LockFile, command_fingerprint, read_lock_bytes
 from .policy import Decision, Session, ToolInfo, decide, derive, is_owner_reply, recipient_fields, record
 from .sanitize import clean, destinations as audit_destinations, mark_untrusted, strip_foreign_links
@@ -81,6 +82,26 @@ def _result_problem(result: dict) -> str:
     return ""
 
 
+def check_state_location(policy: Policy, state: Path) -> None:
+    """The state directory of the inbox must not be where a server of the gateway starts: under the policy directory
+    or the servers' root, the key would be one relative path away from every server (docs/inbox-limits.md).
+    ``InboxError`` (the gateway does not start) unless ``state_dir_unsafe_ok = true``, which warns on every start.
+    A server environment that names the state directory is refused in the same way."""
+    why = unsafe_location(state, policy_dir=policy.policy_dir, root=policy.base_dir, cwds=[policy.base_dir])
+    for name, srv in policy.servers.items():
+        if any(str(state) in str(v) for v in srv.env.values()):
+            why = why or f"the environment of server {name} names the state directory"
+    if not why:
+        return
+    if not policy.state_dir_unsafe_ok:
+        raise InboxError(
+            f"refusing to start: {why}. A server of the gateway runs as the same user and could read the key and sign "
+            "approvals. Put state_dir somewhere else (the default is outside), or set state_dir_unsafe_ok = true in "
+            "[gateway] to start anyway (then the inbox does not protect against the servers)")
+    print(f"[mcpwarden-gate] WARNING: state_dir_unsafe_ok = true: {why}. The servers of this gateway can read the inbox "
+          "key and sign approvals; the inbox protects only against the model on the MCP channel.", file=sys.stderr)
+
+
 class Gateway:
     def __init__(self, policy: Policy, profile: str, stdin: IO[str] = sys.stdin, stdout: IO[str] = sys.stdout,
                  audit: Audit | None = None):
@@ -102,8 +123,9 @@ class Gateway:
         # approval = "inbox": the state directory and the key must be in order, or the gateway does not start
         self.inbox: Inbox | None = None
         if policy.controls.approval == "inbox":
-            self.inbox = Inbox.open(policy.state_dir or (policy.lockfile.parent / ".mcpwarden-gate"),
-                                    policy.approval_timeout)
+            state = policy.resolved_state_dir()
+            check_state_location(policy, state)
+            self.inbox = Inbox.open(state, policy.approval_timeout)
         self.upstreams: dict[str, Upstream] = {}
         self.tools: dict[str, tuple[ToolInfo, dict]] = {}   # qualified name -> (info, raw definition)
         self.client_can_elicit = False
@@ -117,6 +139,9 @@ class Gateway:
         self._last_refresh: dict[str, float] = {}
         self._ask_why = ""
         self._labels_before: list[str] | None = None   # session labels when the current call was decided
+        self._current_rid = None                       # the JSON-RPC id of the request being handled
+        self._cancelled: set = set()                   # ids the client cancelled (notifications/cancelled)
+        self._by_person = False                        # the denial of the current call is a person's decision
 
     # ------------------------------------------------------------------ upstreams
     def start(self) -> None:
@@ -231,6 +256,22 @@ class Gateway:
             self._eof = True
         return msg
 
+    def _note_cancel(self, msg) -> bool:
+        """Take note of a ``notifications/cancelled`` from the client (its request id). True if ``msg`` is one."""
+        if not (isinstance(msg, dict) and msg.get("method") == "notifications/cancelled" and "id" not in msg):
+            return False
+        params = msg.get("params")
+        rid = params.get("requestId") if isinstance(params, dict) else None
+        if isinstance(rid, (int, str)) and not isinstance(rid, bool):
+            if len(self._cancelled) >= 1000:
+                self._cancelled.clear()                  # a flood of cancellations is not a reason to grow
+            self._cancelled.add(rid)
+        return True
+
+    def _cancel_hit(self) -> bool:
+        """Did the client cancel the request that is being handled?"""
+        return self._current_rid is not None and self._current_rid in self._cancelled
+
     def _ask_client(self, method: str, params: dict) -> dict | None:
         """Send a request to the client and wait for its answer (legacy elicitation), for at most
         ``approval_timeout`` seconds. Returns the answer, or None; ``_ask_why`` says why there is none."""
@@ -249,6 +290,11 @@ class Gateway:
             if isinstance(msg, dict) and msg.get("id") == rid and ("result" in msg or "error" in msg):
                 result = msg.get("result")
                 return result if isinstance(result, dict) else None
+            if self._note_cancel(msg):
+                if self._cancel_hit():
+                    self._ask_why = "cancelled"
+                    return None
+                continue
             self._backlog.append(msg)
 
     def _log(self, event: str, **fields) -> None:
@@ -306,10 +352,14 @@ class Gateway:
             self._send_error(None, -32700, "parse error")
             return
         if "method" not in msg or "id" not in msg:
+            self._note_cancel(msg)
             return          # a late answer to a question we stopped waiting for, or a notification
         rid, method = msg["id"], msg["method"]
         if not isinstance(rid, (int, str)) or isinstance(rid, bool):
             self._send_error(None, -32600, "invalid request: id must be a string or a number")
+            return
+        if rid in self._cancelled:
+            self._cancelled.discard(rid)    # the client gave this request up before it was looked at: no work, no answer
             return
         if not isinstance(method, str):
             self._send_error(rid, -32600, "invalid request: method must be a string")
@@ -320,14 +370,21 @@ class Gateway:
         elif not isinstance(params, dict):
             self._send_error(rid, -32602, "invalid params: must be an object")
             return
+        self._current_rid = rid
         try:
             result = self.handle(method, params)
+            if self._cancel_hit():
+                self._cancelled.discard(rid)
+                return      # cancelled while it ran: the client does not wait for an answer
             self._send({"jsonrpc": "2.0", "id": rid, "result": result})
         except RpcError as e:
             self._send_error(rid, e.code, e.message)
         except Exception as exc:        # a bug or a message nobody foresaw: an error answer, the session goes on
             print(f"[mcpwarden-gate] internal error: {type(exc).__name__}", file=sys.stderr)
             self._send_error(rid, -32603, "internal error")
+        finally:
+            self._cancelled.discard(rid)
+            self._current_rid = None
 
     def close(self) -> None:
         if self.inbox is not None:
@@ -408,6 +465,7 @@ class Gateway:
 
     def call(self, params: dict, stateless: bool) -> dict:
         self._labels_before = sorted(self.session.labels)
+        self._by_person = False
         try:
             return self._call(params, stateless)
         finally:
@@ -444,7 +502,8 @@ class Gateway:
         if decision.verdict == "deny":
             self._calls_blocked += 1
             self._log("call_blocked", tool=name, control=decision.control, reason=decision.reason, args=args)
-            self._note_rejected()
+            if not self._by_person:            # a person who says no is not counted against max_rejected
+                self._note_rejected()
             return _error_result(f"Blocked by gateway ({decision.control}): {decision.reason}.")
 
         # outbound filter: links and images to foreign hosts never leave in arguments
@@ -513,18 +572,21 @@ class Gateway:
             return Decision("allow", d.control, "approved by user")
         return Decision("deny", d.control, d.reason + (f" ({why})" if why else " (user declined)"))
 
-    def _wait_for_client(self, seconds: float) -> bool:
-        """Sleep up to ``seconds`` while the client's messages are collected for later. False when the client has
-        closed (the end of its stream). Without a serve loop (a call made directly) there is no client to watch."""
+    def _wait_for_client(self, seconds: float) -> str:
+        """Sleep up to ``seconds`` while the client's messages are collected for later. ``"closed"`` when the client has
+        closed (the end of its stream), ``"cancelled"`` when it cancelled the call that waits, else ``"ok"``. Without a
+        serve loop (a call made directly) there is no client to watch."""
         if not self._pump_started:
             time.sleep(seconds)
-            return True
+            return "ok"
         msg = self._take(seconds)
         if msg is None:
-            return False
+            return "closed"
         if msg is not _TIMEOUT:
+            if self._note_cancel(msg):
+                return "cancelled" if self._cancel_hit() else "ok"
             self._backlog.append(msg)
-        return True
+        return "ok"
 
     def _ask_inbox(self, info: ToolInfo, args: dict, d: Decision) -> Decision:
         """approval = "inbox": write a request, wait for a signed decision that a person makes apart from the chat
@@ -550,8 +612,10 @@ class Gateway:
         try:
             while outcome is None:
                 outcome = inbox.poll(req)
-                if outcome is None and not self._wait_for_client(POLL_INTERVAL):
-                    outcome = Outcome("deny", "client closed", "gateway")
+                if outcome is None:
+                    state = self._wait_for_client(POLL_INTERVAL)
+                    if state != "ok":
+                        outcome = Outcome("deny", state if state == "cancelled" else "client closed", "gateway")
         except BaseException:
             inbox.finish(req)                   # an interrupt or a bug: no request stays behind
             raise
@@ -560,6 +624,7 @@ class Gateway:
         if outcome.decision == "grant":
             self._log("approval_granted", tool=info.qualified, control=d.control, request_id=req.id, via=outcome.via)
             return Decision("allow", d.control, "approved by user (inbox)")
+        self._by_person = outcome.reason == "declined"          # a person's "no" is no sign of a runaway caller
         self._log("approval_denied", tool=info.qualified, control=d.control, request_id=req.id, via=outcome.via,
                   reason=outcome.reason)
         return Decision("deny", d.control, d.reason + f" (inbox: {outcome.reason})")

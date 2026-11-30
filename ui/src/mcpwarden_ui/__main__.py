@@ -92,7 +92,11 @@ def main(argv: list[str] | None = None) -> int:
         from mcpwarden_gate import inbox as core
 
         from .inbox import InboxService
-        state = Path(args.state_dir) if args.state_dir else (policy.state_dir or (policy.lockfile.parent / core.DEFAULT_STATE_DIR))
+        try:
+            state = Path(args.state_dir) if args.state_dir else policy.resolved_state_dir()
+        except core.InboxError as exc:
+            print(f"mcpwarden-ui: the inbox cannot be used: {_safe(exc)}", file=sys.stderr)
+            return 2
         service = InboxService(state)
         try:
             service.check()                                       # directory 0700 and ours, key readable with 0600

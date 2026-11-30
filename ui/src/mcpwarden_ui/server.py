@@ -36,7 +36,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from mcpwarden_gate.inbox import DecisionError
+from mcpwarden_gate.inbox import DecisionError, load_json
 
 from . import api
 from .inbox import InboxService
@@ -368,6 +368,8 @@ class Handler(BaseHTTPRequestHandler):
         if method not in ("GET", "HEAD"):
             m = _DECISION_PATH.match(path) if (srv.inbox is not None and method == "POST") else None
             if m is None:
+                if srv.inbox is not None and method == "POST" and (path == "/api/v1/inbox" or path.startswith("/api/v1/inbox/")):
+                    return send(error_response(404, "not_found"))        # no such route under the inbox
                 return send(error_response(405, "method_not_allowed", extra=(("Allow", "GET, HEAD"),)))
             return self._decision(srv, sock, m.group(1), query, headers, send)
         # 3. the API (token) or a static file (no token, no data)
@@ -434,15 +436,12 @@ class Handler(BaseHTTPRequestHandler):
         if not hmac.compare_digest(headers.get("x-mwg-csrf", "").encode("latin-1", "replace"), inbox.csrf.encode("ascii")):
             return send(error_response(403, "forbidden"))
         length = headers.get("content-length", "")
-        if query or "transfer-encoding" in headers or not length.isdigit() or len(length) > 6 or int(length) > MAX_POST_BODY:
+        if query or "transfer-encoding" in headers or not (length.isascii() and length.isdigit()) or len(length) > 6 or int(length) > MAX_POST_BODY:
             return send(error_response(400, "bad_request"))
         body = self._read_body(sock, int(length))
         if body is None:
             return
-        try:
-            doc = json.loads(body.decode("utf-8"))
-        except (ValueError, UnicodeDecodeError, RecursionError):
-            doc = None
+        doc = load_json(body)                      # strict: no NaN, no repeated key
         if not (isinstance(doc, dict) and set(doc) == {"decision"} and doc["decision"] in ("grant", "deny")):
             return send(error_response(400, "bad_request"))
         if not inbox.rate_ok():

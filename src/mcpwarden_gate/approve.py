@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import html
 import json
+import math
 import re
 import unicodedata
 from urllib.parse import unquote
@@ -41,6 +42,8 @@ _ENCODED = re.compile(r"%[0-9a-fA-F]{2}|&#?\w+;")
 # skimming the argument blob would miss.
 _ARG_CUT = 600
 _RECIP_CUT = 200
+_PLAIN_SHOWN = 20          # destinations that are neither foreign nor hidden: listed up to this many, then counted
+_RISKY_SHOWN = 50          # foreign or hidden destinations: listed in full up to this many (a message has a size)
 
 
 def _show(text, limit: int) -> str:
@@ -157,9 +160,15 @@ def readable_form(tool: str, args: dict, reason: str, recipient_args: list[str] 
     recips = [d for d in dests if d["kind"] == "recipient"]
     hosts = [d for d in dests if d["kind"] == "host"]
 
+    def foreign(d: dict) -> bool:
+        return bool(d["host"] and allow and not sanitize.host_allowed(d["host"], list(allow)))
+
+    def risky(d: dict) -> bool:
+        return foreign(d) or bool(d["flags"])
+
     def mark(d: dict) -> str:
         bits = []
-        if d["host"] and allow and not sanitize.host_allowed(d["host"], list(allow)):
+        if foreign(d):
             bits.append("NOT on your allowlist")
         if d["host"] and d["host"] not in prior_hosts and prior_hosts:
             bits.append("first seen")
@@ -170,12 +179,23 @@ def readable_form(tool: str, args: dict, reason: str, recipient_args: list[str] 
         as_shown = _show(d["raw"], 200) if d["raw"].strip() == eff else f"{_show(eff, 200)}  (shown as: {_show(d['raw'], 120)})"
         return as_shown + (f"  [{'; '.join(bits)}]" if bits else "")
 
+    def listing(items: list[dict]) -> str:
+        """Foreign and hidden destinations first and every one of them (up to ``_RISKY_SHOWN``), then the others up to
+        ``_PLAIN_SHOWN``; what is left out is counted, never silently dropped."""
+        bad = [d for d in items if risky(d)]
+        rest = [d for d in items if not risky(d)]
+        shown = bad[:_RISKY_SHOWN] + rest[:_PLAIN_SHOWN]
+        left = len(items) - len(shown)
+        return "; ".join(mark(d) for d in shown) + (f"; and {left} more NOT listed here" if left else "")
+
     lines = [f"An agent wants to call {tool} — this {_consequence(tool)}."]
     lines.append("Why you are asked: " + reason + ".")
+    if len(dests) > _PLAIN_SHOWN:
+        lines.append(f"WARNING: this call names {len(dests)} destinations. A long list hides the one that matters: "
+                     "the foreign and hidden ones are listed first. Check every one or decline.")
     if recips:
-        lines.append("Sends to: " + "; ".join(mark(d) for d in recips[:20]))
-    lines.append("Other hosts in the arguments: "
-                 + ("; ".join(mark(d) for d in hosts[:20]) if hosts else "none"))
+        lines.append("Sends to: " + listing(recips))
+    lines.append("Other hosts in the arguments: " + (listing(hosts) if hosts else "none"))
     # fatigue/legibility notes computed on the raw argument blob
     if len(shown) > _ARG_CUT:
         buried = [d["raw"] for d in recips if d["raw"] and shown.find(d["raw"]) > _ARG_CUT]
@@ -206,15 +226,49 @@ def readable_form(tool: str, args: dict, reason: str, recipient_args: list[str] 
     }
 
 
+_SECRET_NAME_WORDS = frozenset({"pin", "otp", "cvv", "cvc", "passcode", "mnemonic", "seed"})   # besides scan.name_is_secret
+_TOKEN = re.compile(r"[A-Za-z0-9+=_-]{20,}\Z")
+
+
+def _entropy(text: str) -> float:
+    n = len(text)
+    counts: dict[str, int] = {}
+    for ch in text:
+        counts[ch] = counts.get(ch, 0) + 1
+    return -sum(c / n * math.log2(c / n) for c in counts.values())
+
+
+def _looks_like_a_key(text: str) -> bool:
+    """A long value without a blank that looks drawn at random: letters and digits, a high entropy. A heuristic
+    (a long file name may be caught, a plain-word passphrase is not): what it hides, the person sees as ``***``."""
+    t = text.strip()
+    if len(t) < 20 or not _TOKEN.match(t) or not (any(c.isdigit() for c in t) and any(c.isalpha() for c in t)):
+        return False
+    e = _entropy(t)
+    return e >= 4.0 or (len(t) >= 32 and e >= 3.7)
+
+
+def mask_value(name, value) -> str:
+    """The text of one argument value for a person: ``***`` when the name says it is a secret (``password``,
+    ``api_key``), when the value is a JSON-like structure with such a key, or when it looks like a key; otherwise the
+    value with every recognisable secret in it replaced and invisible characters made visible (not shortened)."""
+    from .scan import _WORD_RE, json_secret, name_is_secret
+    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str)
+    named = name_is_secret(str(name)) or any(w.lower() in _SECRET_NAME_WORDS for w in _WORD_RE.findall(str(name)[:128]))
+    if named or json_secret(text) or _looks_like_a_key(text):
+        return "***"
+    return text
+
+
 def preview_of(args: dict) -> tuple[dict, int]:
     """The arguments of a call as a person may see them in the inbox: at most ``PREVIEW_FIELDS`` fields, each value at
-    most ``PREVIEW_VALUE`` characters, secrets masked, invisible characters made visible. ``(preview, more)``:
-    ``more`` is the number of fields left out. The values stand here and nowhere else (never in the audit log)."""
+    most ``PREVIEW_VALUE`` characters, secrets masked (by their name, their JSON shape, their look and the patterns of
+    ``scan``), invisible characters made visible. ``(preview, more)``: ``more`` is the number of fields left out. The
+    values stand here and nowhere else (never in the audit log)."""
     items = list(args.items())
     shown: dict[str, str] = {}
     for name, value in items[:PREVIEW_FIELDS]:
-        text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str)
-        shown[_show(name, PREVIEW_NAME)] = _show(text, PREVIEW_VALUE)
+        shown[_show(name, PREVIEW_NAME)] = _show(mask_value(name, value), PREVIEW_VALUE)
     return shown, max(0, len(items) - PREVIEW_FIELDS)
 
 
@@ -233,9 +287,12 @@ def inbox_view(tool: str, args: dict, reason: str, recipient_args: list[str] = (
                         + (f" [and {more} more]" if more else ""))
             break
     facts = dict(built["facts"])
+    foreign = set(facts["foreign"])
+    ordered = sorted(facts["destinations"], key=lambda d: not (d["flags"] or (d["host"] and d["host"] in foreign)))
+    facts["dest_total"] = len(ordered)
     facts["destinations"] = [{"raw": _show(d["raw"], 200), "effective": _show(d["effective"], 200),
                               "host": _show(d["host"], 200), "kind": d["kind"], "flags": list(d["flags"])}
-                             for d in facts["destinations"][:50]]
+                             for d in ordered[:50]]               # foreign and hidden ones first: never cut away
     for k in ("foreign", "obfuscated"):
         facts[k] = [_show(x, 200) for x in facts[k][:50]]
     return {"message": "\n".join(lines), "facts": facts}, preview, more

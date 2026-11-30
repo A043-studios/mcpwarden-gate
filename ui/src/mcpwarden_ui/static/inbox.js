@@ -37,7 +37,9 @@ export function cleanInbox(body) {
       id: r.id, tool: str(r.tool, 300), control: str(r.control, 80), reason: str(r.reason, 600),
       labels: strs(r.labels_before, 10), names: strs(r.args_names), message: str(form.message),
       foreign: strs(facts.foreign, 50), hidden: strs(facts.obfuscated, 50), dests, preview,
+      destTotal: Number.isInteger(facts.dest_total) && facts.dest_total >= 0 ? facts.dest_total : dests.length,
       more: Number.isInteger(r.preview_more) ? r.preview_more : 0, remaining: r.remaining_s,
+      at: performance.now(),               // when this request's remaining_s was true: the time left counts from here
     });
   }
   return { requests, invalid: Number.isInteger(body.invalid) ? body.invalid : 0 };
@@ -83,7 +85,7 @@ export function viewInbox(st, act) {
   let timer = null;
 
   function left(req) {
-    return req.remaining - (performance.now() - st.inbox.fetchedAt) / 1000;
+    return req.remaining - (performance.now() - req.at) / 1000;      // from the fetch that brought this very request
   }
 
   function say(text, bad) {
@@ -111,16 +113,23 @@ export function viewInbox(st, act) {
   }
 
   function destList(req) {
-    // foreign destinations first, hidden ones marked
+    // foreign and hidden destinations first, marked; then the others. How many there are and how many are not shown
     const foreign = new Set(req.foreign);
-    const rows = req.dests.slice().sort((a, b) => Number(foreign.has(b.host)) - Number(foreign.has(a.host)));
+    const risky = (d) => foreign.has(d.host) || d.flags.length > 0;
+    const rows = req.dests.slice().sort((a, b) => Number(risky(b)) - Number(risky(a)));
     if (!rows.length) return h("p", { class: "muted" }, "Keine Ziele in den Argumenten erkannt.");
-    return h("ul", { class: "plain" }, rows.map((d) => h("li", null, [
-      h("code", null, d.host || d.effective || d.raw),
-      foreign.has(d.host) ? h("strong", { class: "flag" }, "  nicht auf der Allowlist") : null,
-      d.flags.length ? h("strong", { class: "flag" }, `  getarnt: ${d.flags.join(", ")}`) : null,
-      d.raw && d.raw !== d.host ? h("span", { class: "muted" }, `  (steht so: ${d.raw})`) : null,
-    ])));
+    const total = Math.max(req.destTotal, rows.length);
+    const rest = total - rows.length;
+    return h("div", null, [
+      total > 20 ? h("p", { class: "notice", role: "alert" }, `Achtung: Dieser Aufruf nennt ${total} Ziele. Fremde und getarnte stehen oben. Prüfen Sie jedes einzelne oder lehnen Sie ab.`) : null,
+      h("ul", { class: "plain" }, rows.map((d) => h("li", null, [
+        h("code", null, d.host || d.effective || d.raw),
+        foreign.has(d.host) ? h("strong", { class: "flag" }, "  nicht auf der Allowlist") : null,
+        d.flags.length ? h("strong", { class: "flag" }, `  getarnt: ${d.flags.join(", ")}`) : null,
+        d.raw && d.raw !== d.host ? h("span", { class: "muted" }, `  (steht so: ${d.raw})`) : null,
+      ]))),
+      rest > 0 ? h("p", { class: "notice" }, `und ${rest} weitere Ziele werden hier nicht angezeigt`) : null,
+    ]);
   }
 
   function previewTable(req) {
@@ -153,10 +162,10 @@ export function viewInbox(st, act) {
     const grant = h("button", { type: "button", class: "btn grant", "data-key": "dlg-grant", on: { click: () => send(req, "grant") } }, "Freigeben (einmal, nur diesen Aufruf)");
     const deny = h("button", { type: "button", class: "btn deny", "data-key": "dlg-deny", on: { click: () => send(req, "deny") } }, "Ablehnen");
     const back = h("button", { type: "button", class: "btn", "data-key": "dlg-back", on: { click: closeDialog } }, "Zurück (nichts senden)");
-    dialog.append(h("h3", { id: "dlg-title" }, `Diesen Aufruf freigeben? ${req.tool}`),
+    dialog.append(...[h("h3", { id: "dlg-title" }, `Diesen Aufruf freigeben? ${req.tool}`),
       h("p", null, ["Zeit bis zum Ablauf: ", clock, ". Nach Ablauf lehnt das Gateway den Aufruf ab."]),
       ...details(req),
-      h("p", { class: "dlgbtns" }, [deny, grant, back]));
+      h("p", { class: "dlgbtns" }, [deny, grant, back])].filter(Boolean));       // append(null) would write the text "null"
     dlgClock = [clock, req, grant];
     if (!dialog.open) dialog.showModal();
     deny.focus();                      // the default is to deny
@@ -181,8 +190,8 @@ export function viewInbox(st, act) {
   function card(req) {
     const clock = h("strong", { role: "timer" }, leftText(left(req)));
     clocks.push([clock, req, null]);
-    return h("section", { class: "reqcard", "aria-label": `Anfrage ${req.tool}` }, [
-      h("h3", null, [h("code", null, req.tool), "  ", h("code", { class: "ctl" }, req.control), "  ", clock]),
+    return h("section", { class: "reqcard", "aria-labelledby": `req-${req.id}` }, [      // the id is 32 hex digits (checked)
+      h("h3", { id: `req-${req.id}` }, [h("code", null, req.tool), "  ", h("code", { class: "ctl" }, req.control), "  ", clock]),
       ...details(req),
       h("p", { class: "dlgbtns" }, [
         h("button", { type: "button", class: "btn deny", "data-key": `deny:${req.id}`, on: { click: () => send(req, "deny") } }, "Ablehnen"),

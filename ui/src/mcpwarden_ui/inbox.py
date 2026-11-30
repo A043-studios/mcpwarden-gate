@@ -29,11 +29,13 @@ class InboxService:
         self._lock = threading.Lock()
         self._cache: tuple[float, list[dict], int] | None = None
         self._hits: deque[float] = deque()
+        self._shown: dict[str, dict] = {}              # the requests as the last listing showed them, by id
 
     def check(self) -> None:
         """At the start: the state directory and the key must be in order (``mcpwarden_gate.inbox.InboxError``)."""
         core.prepare_state_dir(self.state_dir, create=False)
         core.read_key(self.state_dir)
+        core.sweep_stale(self.state_dir)               # a gateway that was killed leaves old requests with their preview
 
     def _read(self) -> tuple[list[dict], int]:
         with self._lock:
@@ -49,15 +51,19 @@ class InboxService:
         reqs, invalid = self._read()
         now = self._wall()
         out = []
+        shown: dict[str, dict] = {}
         for r in reqs:
             remaining = r["expires_ts"] - now
             if remaining <= 0:
                 continue
+            shown[r["id"]] = r
             out.append({"id": r["id"], "created_ts": r["created_ts"], "expires_ts": r["expires_ts"], "tool": r["tool"],
                         "control": r["control"], "reason": r["reason"], "labels_before": r["labels_before"],
                         "args_names": r["args_names"], "destinations": r["destinations"], "form": r["form"],
                         "preview": r["preview"], "preview_more": r.get("preview_more", 0),
                         "remaining_s": round(remaining, 1)})
+        with self._lock:
+            self._shown = shown                        # what a decision made now is signed over: exactly this
         return {"requests": out, "pending": len(out), "invalid": invalid}
 
     def signature(self) -> tuple:
@@ -81,9 +87,15 @@ class InboxService:
             return True
 
     def decide(self, request_id: str, decision: str) -> None:
-        """Record the decision (``via: "ui"``); ``mcpwarden_gate.inbox.DecisionError`` says why not."""
+        """Record the decision (``via: "ui"``) over the request as the last listing showed it (the digest of exactly what
+        a person could see; nothing is read from the disk again). A request that was never listed is ``not_found``:
+        nobody has seen it. ``mcpwarden_gate.inbox.DecisionError`` says why not."""
+        with self._lock:
+            shown = self._shown.get(request_id)
+        if shown is None:
+            raise core.DecisionError("not_found")
         try:
-            core.write_decision(self.state_dir, request_id, decision, "ui", self._wall())
+            core.write_decision(self.state_dir, shown, decision, "ui", self._wall())
         finally:
             with self._lock:
                 self._cache = None

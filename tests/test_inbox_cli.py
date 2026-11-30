@@ -158,13 +158,23 @@ def test_a_policy_that_does_not_exist_is_exit_2(tmp_path):
     assert r.returncode == 2
 
 
-def test_default_state_dir_is_next_to_the_policy(tmp_path):
-    st = make_state(tmp_path, ".mcpwarden-gate")
-    pol = write_policy(tmp_path / "p.toml", state=None)
-    m = marker()
+def test_default_state_dir_is_not_next_to_the_policy(tmp_path):
+    """Review 5b (S1): the default is ``$XDG_STATE_HOME/mcpwarden-gate/<policy sha256[:12]>``, outside the policy
+    directory and the servers' root. The old default (``.mcpwarden-gate`` next to the policy) is not looked at."""
+    import hashlib
+    pol_dir = tmp_path / "pol"
+    pol_dir.mkdir()
+    pol = write_policy(pol_dir / "p.toml", state=None)
+    xdg = tmp_path / "xdg"
+    st = make_state(xdg / "mcpwarden-gate", hashlib.sha256(pol.read_bytes()).hexdigest()[:12])
+    old = make_state(pol_dir, ".mcpwarden-gate")
+    m, m_old = marker(), marker()
     marked(st, m)
-    r = run_cli(["--policy", pol, "--list"], cwd=tmp_path / "..")
-    assert m in (r.stdout + r.stderr).decode(), (r.stdout[-300:], r.stderr[-300:])
+    marked(old, m_old)
+    r = run_cli(["--policy", pol, "--list"], cwd=tmp_path, env={"XDG_STATE_HOME": str(xdg)})
+    out = (r.stdout + r.stderr).decode()
+    assert m in out, (r.stdout[-300:], r.stderr[-300:])
+    assert m_old not in out
 
 
 def test_no_requests_is_not_a_failure_or_a_decision(tmp_path):
@@ -479,8 +489,9 @@ def test_escaped_characters_leave_a_visible_trace(tmp_path):
 def test_a_long_foreign_text_does_not_flood_the_terminal(tmp_path):
     st, pol = setup(tmp_path)
     m = marker()
-    make_req(st, form={"message": m + " " + "A" * 40000, "facts": {}}, preview={"k": "B" * 40000},
-             reason="C" * 40000)
+    # three fields of 15000 characters: under the 64 KB a request file may have (a file over it is "unusable", rightly)
+    make_req(st, form={"message": m + " " + "A" * 15000, "facts": {}}, preview={"k": "B" * 15000},
+             reason="C" * 15000)
     r = run_cli(["--policy", pol, "--list"], cwd=tmp_path)
     assert len(r.stdout + r.stderr) < 60000
     assert m.encode() in r.stdout + r.stderr
