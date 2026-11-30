@@ -38,7 +38,8 @@ from pathlib import Path
 from .audit import Audit
 from .config import Policy, policy_warnings
 from .inbox import InboxError
-from .pinning import LockFile, LockFileError, command_fingerprint, screen_description, tool_fingerprint
+from .pinning import (LockFile, LockFileError, command_fingerprint, screen_description, tool_fingerprint,
+                      resource_fingerprint, resource_template_fingerprint, prompt_fingerprint)
 from .policy import derive, recipient_fields
 from .stdio import Upstream
 
@@ -47,7 +48,20 @@ NO_LOCK = ("no lock file: nothing was started. Check the commands, then run `mcp
            "(it starts each server once and pins what it finds)")
 
 
-def _collect(policy: Policy, skip: set[str] = frozenset()) -> dict[str, tuple[list[str], dict, list[dict]]]:
+def _list_safe(up, method: str, key: str) -> list:
+    """Call a list method, return items or [] on -32601."""
+    from .stdio import RpcError
+    try:
+        result = up.request(method)
+        items = result.get(key, [])
+        return [x for x in (items if isinstance(items, list) else []) if isinstance(x, dict)]
+    except RpcError as e:
+        if e.code == -32601:
+            return []
+        return []
+
+
+def _collect(policy: Policy, skip: set[str] = frozenset()) -> dict[str, tuple[list[str], dict, list[dict], list[dict], list[dict], list[dict]]]:
     out = {}
     for name, srv in policy.servers.items():
         if name in skip:
@@ -55,7 +69,11 @@ def _collect(policy: Policy, skip: set[str] = frozenset()) -> dict[str, tuple[li
         up = Upstream(name, srv.command, env=srv.env, cwd=str(policy.base_dir), env_passthrough=srv.env_passthrough)
         try:
             up.initialize()
-            out[name] = (srv.command, srv.env, up.list_tools())
+            tools = up.list_tools()
+            resources = _list_safe(up, "resources/list", "resources")
+            templates = _list_safe(up, "resources/templates/list", "resourceTemplates")
+            prompts = _list_safe(up, "prompts/list", "prompts")
+            out[name] = (srv.command, srv.env, tools, resources, templates, prompts)
         finally:
             up.close()
     return out
@@ -72,7 +90,7 @@ def _cmd_state(policy: Policy, lock: LockFile | None, name: str) -> str:
 
 
 def _show_warnings(policy: Policy, servers: dict) -> None:
-    for line in policy_warnings(policy, {n: [t["name"] for t in tools] for n, (_a, _e, tools) in servers.items()}):
+    for line in policy_warnings(policy, {n: [t["name"] for t in tools] for n, (_a, _e, tools, *_) in servers.items()}):
         print(f"warning: {line}")
 
 
@@ -93,7 +111,7 @@ def review(policy: Policy, start_changed: bool = False) -> int:
     else:
         held = {n for n in policy.servers if cmd_state(n) in ("NEW", "CHANGED")}
     servers = _collect(policy, skip=held)
-    all_names = {t["name"] for _, _, tools in servers.values() for t in tools}
+    all_names = {t["name"] for _, _, tools, *_ in servers.values() for t in tools}
     drift = 0
     for name, srv in policy.servers.items():
         state = cmd_state(name)
@@ -102,7 +120,7 @@ def review(policy: Policy, start_changed: bool = False) -> int:
         if name in held:
             print("           not started. Check the command, then run: " + ("lock" if not lock else "review --start-changed"))
             continue
-        for t in servers[name][2]:
+        for t in servers[name][2]:  # index 2 = tools (command, env, tools, resources, templates, prompts)
             state = lock.tool_status(name, t) if lock else "unlocked"
             drift += state != "pinned"
             hints = screen_description(t, all_names)
@@ -145,7 +163,7 @@ def probe(policy: Policy, profile: str) -> int:
     held = {n for n in policy.servers if lock and _cmd_state(policy, lock, n) != "ok"}
     collected = _collect(policy, skip=held)
     tools = {}
-    for name, (_argv, _env, listed) in collected.items():
+    for name, (_argv, _env, listed, *_rest) in collected.items():
         srv = policy.servers[name]
         for raw in listed:
             qualified = f"{name}.{raw['name']}"
@@ -784,8 +802,14 @@ def lock(policy: Policy, start_changed: bool = False) -> int:
     servers = _collect(policy, skip=held)
     data = {name: old.servers[name] for name in policy.servers if old and name in held and name in old.servers}
     data.update({name: {"command": command_fingerprint(argv, env, policy.servers[name].env_passthrough),
-                        "tools": {t["name"]: tool_fingerprint(t) for t in tools}}
-                 for name, (argv, env, tools) in servers.items()})
+                        "tools": {t["name"]: tool_fingerprint(t) for t in tools},
+                        "resources": {r["uri"]: resource_fingerprint(r) for r in resources
+                                      if isinstance(r, dict) and isinstance(r.get("uri"), str)},
+                        "resource_templates": {t2["uriTemplate"]: resource_template_fingerprint(t2) for t2 in templates
+                                               if isinstance(t2, dict) and isinstance(t2.get("uriTemplate"), str)},
+                        "prompts": {p["name"]: prompt_fingerprint(p) for p in prompts
+                                    if isinstance(p, dict) and isinstance(p.get("name"), str)}}
+                 for name, (argv, env, tools, resources, templates, prompts) in servers.items()})
     data = {n: data[n] for n in policy.servers if n in data}
     if servers or not held:
         LockFile(data).save(policy.lockfile)
