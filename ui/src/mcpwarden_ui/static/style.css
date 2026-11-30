@@ -140,6 +140,12 @@ ul.plain { margin: 0; padding-left: 16px; }
 .key-other { background: repeating-conic-gradient(var(--x-fg) 0 25%, var(--x-bg) 0 50%) 0 0 / 8px 8px; }
 .key { color: var(--fg); text-shadow: 0 0 3px var(--panel), 0 0 3px var(--panel), 0 0 3px var(--panel); }
 
+.reqcard { background: var(--panel); border: 1px solid var(--line); border-left: 6px solid var(--warn); border-radius: 6px; padding: 4px 14px 10px; margin: 12px 0; }
+.readable { white-space: pre-wrap; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 6px 10px; }
+.dlgbtns { display: flex; flex-wrap: wrap; gap: 8px 12px; }
+.btn.deny { border-width: 3px; font-weight: 700; }
+dialog.decide { max-width: min(760px, 94vw); max-height: 90vh; overflow: auto; background: var(--panel); color: var(--fg); border: 3px solid var(--fg); border-radius: 8px; }
+dialog.decide::backdrop { background: rgba(0, 0, 0, 0.55); }
 .limits { margin: 24px 0 0; border-top: 1px solid var(--line); padding-top: 8px; color: var(--muted); font-size: 0.88rem; }
 .limits summary { cursor: pointer; }
 footer { margin-top: 12px; }

@@ -8,7 +8,7 @@ import { num, own, stateText, OUTCOME_TEXT } from "./logic.js";
 export { num, own, stateText, OUTCOME_TEXT };
 
 const HTML_TAGS = new Set([
-  "a", "article", "aside", "button", "caption", "code", "dd", "details", "div", "dl", "dt", "em", "footer",
+  "a", "article", "aside", "button", "caption", "code", "dd", "details", "dialog", "div", "dl", "dt", "em", "footer",
   "form", "h1", "h2", "h3", "h4", "header", "input", "label", "li", "main", "nav", "ol", "option", "p", "section",
   "select", "small", "span", "strong", "summary", "table", "tbody", "td", "th", "thead", "tr", "ul",
 ]);

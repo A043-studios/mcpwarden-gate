@@ -65,12 +65,47 @@ export async function getJson(path) {
   }
 }
 
+// ------------------------------------------------------------------ the approvals inbox (only with --inbox)
+let csrf = "";
+const CSRF_SHAPE = /^[A-Za-z0-9_-]{8,64}$/;
+const REQUEST_ID = /^[0-9a-f]{32}$/;
+
+async function getCsrf() {
+  if (csrf) return csrf;
+  const r = await getJson("/api/v1/inbox/csrf");
+  if (!r || typeof r.csrf !== "string" || !CSRF_SHAPE.test(r.csrf)) throw new NetError(-1);
+  csrf = r.csrf;
+  return csrf;
+}
+
+// The one request of this page that is not a GET. Called only from the click handler of a button
+// (inbox.js), never by a timer, a stream hint or a load. Throws NetError(status); 403 forgets the CSRF value.
+export async function postDecision(id, decision) {
+  if (!REQUEST_ID.test(id) || (decision !== "grant" && decision !== "deny")) throw new NetError(-2);
+  const value = await getCsrf();
+  let res;
+  try {
+    res = await fetch(`/api/v1/inbox/${id}/decision`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "X-MWG-CSRF": value, Accept: "application/json" },
+      body: JSON.stringify({ decision }), cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer" });
+  } catch (e) {
+    throw new NetError(0);
+  }
+  if (res.status === 403) csrf = "";
+  if (!res.ok) throw new NetError(res.status);
+  return true;
+}
+
 const SID_KEY = /^(?:[0-9a-f]{16}|n1)$/;
 function cleanHint(raw) {
   const out = { changed: true, chain_ok: true, rewritten: false, last_seq: {} };
   if (!raw || typeof raw !== "object") return out;
   out.chain_ok = raw.chain_ok !== false;
   out.rewritten = raw.rewritten === true;
+  if (raw.inbox && typeof raw.inbox === "object" && Number.isInteger(raw.inbox.pending) && raw.inbox.pending >= 0) {
+    out.inbox = { pending: raw.inbox.pending };
+  }
   if (raw.last_seq && typeof raw.last_seq === "object") {
     for (const k of Object.keys(raw.last_seq)) {
       const v = raw.last_seq[k];

@@ -6,6 +6,7 @@
 
 import { h, clear, validAnchor, validSid } from "./dom.js";
 import { takeCredential, redeemCode, hasToken, getJson, startStream, NetError } from "./net.js";
+import { viewInbox, cleanInbox } from "./inbox.js";
 import { validateModel, validatePage, validatePolicy, pageStep } from "./logic.js";
 import { chainBanner, summaryBar, viewFeed, viewSessions, viewSession, viewBlocks, viewEgress,
   viewApprovals, viewQuarantine, viewPolicy } from "./views.js";
@@ -23,6 +24,7 @@ const st = {
   paused: false, pausedKeys: new Set(),
   filters: { group: "", outcome: "", tool: "", control: "" },
   sort: { key: "start_ts", dir: -1 },
+  inbox: { enabled: false, requests: [], invalid: 0, fetchedAt: 0, error: 0 },
   buckets: new Map(), detail: null, loadError: 0, unauthorized: false, readErrors: 0, dataVersion: 0,
   feedRows: () => feedRows(),
 };
@@ -38,11 +40,11 @@ let badShown = false;
 const TABS = [
   ["feed", "Live-Feed", "#/live"], ["sessions", "Sessions", "#/sessions"], ["session", "Session", null],
   ["blocks", "Blockierungen", "#/blocks"], ["egress", "Ziele", "#/egress"], ["approvals", "Freigaben", "#/approvals"],
-  ["quarantine", "Quarantäne", "#/quarantine"], ["policy", "Policy", "#/policy"],
+  ["quarantine", "Quarantäne", "#/quarantine"], ["policy", "Policy", "#/policy"], ["inbox", "Freigaben (offen)", "#/inbox"],
 ];
 const TITLES = {
   feed: "Live-Feed", sessions: "Sessions", session: "Session", blocks: "Blockierungen", egress: "Ziele",
-  approvals: "Freigaben", quarantine: "Quarantäne", policy: "Policy",
+  approvals: "Freigaben", quarantine: "Quarantäne", policy: "Policy", inbox: "Freigaben (offen)",
 };
 
 const els = {};
@@ -189,6 +191,48 @@ async function syncData() {
   for (const r of results) if (r.status === "rejected") throw r.reason;
 }
 
+// The approvals inbox exists only with --inbox: GET /api/v1/inbox is a 404 otherwise, and then nothing of it is shown.
+let inboxBusy = false;
+let inboxAgain = false;
+async function refreshInbox() {
+  if (st.unauthorized) return;
+  if (inboxBusy) { inboxAgain = true; return; }
+  inboxBusy = true;
+  try {
+    do {
+      inboxAgain = false;
+      try {
+        const body = await getJson("/api/v1/inbox");
+        const clean = cleanInbox(body);
+        if (clean === null) { st.inbox.error = BAD; } else {
+          st.inbox = Object.assign(st.inbox, clean, { enabled: true, error: 0, fetchedAt: performance.now() });
+          showInboxNote();
+        }
+      } catch (e) {
+        if (e instanceof NetError && e.status === 404) st.inbox.enabled = false;
+        else if (e instanceof NetError && e.status === 401) fail(e);
+        else st.inbox.error = e instanceof NetError ? e.status : -1;
+      }
+      scheduleRender();
+    } while (inboxAgain);
+  } finally {
+    inboxBusy = false;
+  }
+}
+
+// With --inbox the dashboard is not read-only: say so on every page.
+function showInboxNote() {
+  if (els.inboxNote) return;
+  els.inboxNote = h("div", { class: "banner warn", role: "note", id: "inbox-note" }, [
+    h("h2", null, "Dieses Dashboard ist nicht nur lesend (--inbox)"),
+    h("p", null, "Auf der Seite „Freigaben (offen)“ können Sie einzelne Aufrufe freigeben oder ablehnen. Eine Entscheidung gilt für genau einen Aufruf und einmal; nichts wird automatisch gesendet."),
+  ]);
+  els.banner.before(els.inboxNote);
+  const sub = document.querySelector("h1 .sub");
+  if (sub) sub.textContent = "lokales Dashboard für das Audit-Log (mit --inbox: auch Freigaben)";
+  if (els.readOnlyLi) els.readOnlyLi.textContent = "Mit --inbox schreibt dieses Dashboard genau eines: Ihre Entscheidung über einen offenen Aufruf (eine signierte Datei im Zustandsverzeichnis). Policy, Lock und Log ändert es nicht.";
+}
+
 function resetData() {
   st.buckets.clear();
   st.detail = null;
@@ -275,7 +319,8 @@ function scheduleRender() {
 
 function updateTabs() {
   const m = st.model;
-  const count = { blocks: m ? m.blocks.reduce((n, b) => n + (Number.isFinite(b.count) ? b.count : 0), 0) : 0,
+  const inboxOn = st.inbox.enabled;
+  const count = { inbox: inboxOn ? st.inbox.requests.length : undefined, blocks: m ? m.blocks.reduce((n, b) => n + (Number.isFinite(b.count) ? b.count : 0), 0) : 0,
     egress: m ? m.egress.length : 0, approvals: m ? m.approvals.length : 0, quarantine: m ? m.quarantine.length : 0 };
   TABS.forEach(([id, label]) => {
     const b = els.tabs[id];
@@ -285,6 +330,9 @@ function updateTabs() {
     if (id === "session") {
       if (route.view === "session") b.removeAttribute("hidden"); else b.setAttribute("hidden", "");
       b.textContent = route.sid ? `Session ${route.sid.slice(0, 8)}…` : label;
+    } else if (id === "inbox") {
+      if (inboxOn) b.removeAttribute("hidden"); else b.setAttribute("hidden", "");
+      b.textContent = `${label} (${st.inbox.requests.length})`;
     } else if (count[id] !== undefined && m) {
       b.textContent = `${label} (${count[id]})`;
     }
@@ -297,7 +345,7 @@ function buildTabs() {
   TABS.forEach(([id, label, hash]) => {
     const b = h("button", { type: "button", role: "tab", id: `tab-${id}`, "aria-selected": "false", "aria-controls": "main", tabindex: "-1",
       on: { click: () => { if (hash) { fromTab = true; location.hash = hash; setTimeout(() => { fromTab = false; }, 100); } } } }, label);
-    if (id === "session") b.setAttribute("hidden", "");
+    if (id === "session" || id === "inbox") b.setAttribute("hidden", "");
     els.tabs[id] = b;
     list.appendChild(b);
   });
@@ -322,7 +370,7 @@ let fromTab = false;
 function parseRoute() {
   const hash = location.hash;
   if (hash === "" || hash === "#" || hash === "#/" || hash === "#/live") return { view: "feed" };
-  let m = /^#\/(sessions|blocks|egress|approvals|quarantine|policy)$/.exec(hash);
+  let m = /^#\/(sessions|blocks|egress|approvals|quarantine|policy|inbox)$/.exec(hash);
   if (m) return { view: m[1] };
   m = /^#\/session\/([0-9a-f]{16}|n1)$/.exec(hash);
   if (m) return { view: "session", sid: m[1], anchor: null };
@@ -340,6 +388,7 @@ function makeView(r) {
     case "approvals": return viewApprovals(st);
     case "quarantine": return viewQuarantine(st);
     case "policy": return viewPolicy(st);
+    case "inbox": return viewInbox(st, { reload: refreshInbox });
     default: return viewFeed(st, { togglePause });
   }
 }
@@ -348,12 +397,14 @@ function applyRoute(moveFocus) {
   const r = parseRoute();
   if (r === null) return;
   route = r;
+  if (view && typeof view.destroy === "function") view.destroy();
   view = makeView(r);
   clear(els.main).appendChild(view.el);
   document.title = `mcpwarden-ui: ${TITLES[r.view]}`;
   updateTabs();
   view.refresh();
   if (st.model) refreshModel();                          // loads what the new view needs
+  if (r.view === "inbox") refreshInbox();
   if (moveFocus && !fromTab && !r.anchor) {
     const head = els.main.querySelector("h2");
     if (head) head.focus({ preventScroll: false });
@@ -377,7 +428,7 @@ function limitsBox() {
       li("Chain-Status „ok“ beweist nicht, dass nichts geändert, gekürzt oder gelöscht wurde: es gibt keinen externen Anker."),
       li("„laufend“ heißt nur: kein session_end im Log. Ob eine Session beendet, unterbrochen oder nur langsam ist, steht nicht im Log."),
       li("Die Anzeige ist so aktuell wie das Log (Takt: eine Sekunde, bei sehr großen Logs länger). Eine Änderung in der Mitte einer Datei wird erst beim nächsten Vollcheck (alle 60 Sekunden) bemerkt."),
-      li("Nur Lesen: keine Freigaben, keine Änderung von Policy oder Log."),
+      (els.readOnlyLi = li("Nur Lesen: keine Freigaben, keine Änderung von Policy oder Log.")),
       li("Zeichenketten sind gekürzt; Steuer-, Bidi- und unsichtbare Zeichen erscheinen als \\uXXXX."),
       li("Die Grenzen im Einzelnen stehen in docs/ui-limits.md und docs/ui-data-limits.md."),
     ]),
@@ -407,11 +458,13 @@ async function begin(cred) {
   setConn("connecting", 0);
   applyRoute(false);
   refreshModel();
+  refreshInbox();
   stream = startStream({
     state: (name, ms) => { setConn(name, ms); if (name === "unauthorized") st.unauthorized = true; },
     hint: (hint) => {
       if (Number.isInteger(hint.read_errors)) st.readErrors = Math.max(st.readErrors, hint.read_errors);
       if (hint.rewritten) resetData();
+      if (hint.inbox) { st.inbox.enabled = true; refreshInbox(); }
       refreshModel();
     },
   });
@@ -423,6 +476,7 @@ function restartAll(cred) {
   if (stream) { stream.stop(); stream = null; }
   st.model = null;
   st.policy = undefined;
+  st.inbox = { enabled: false, requests: [], invalid: 0, fetchedAt: 0, error: 0 };
   st.loadError = 0;
   st.readErrors = 0;
   badShown = false;
