@@ -139,6 +139,7 @@ def test_endpoint_computes_once_per_state_and_rejects_bad_parameters(tmp_path):
     assert body["totals"]["sessions"] == 1 and body["range"]["bucket"] == "hour"
     api.route(hub, b"{}", "/api/v1/stats", "bucket=hour&profile=assistant")
     assert hub.stats_builds == 1
+    hub.stats_max_age = 0          # review V3: otherwise an answer younger than 2 s is served again (own tests)
     with log.open("a") as fh:
         fh.write(json.dumps(row(SID1, 8, "call_allowed", T0 + 90)) + "\n")
     hub.tail.poll()

@@ -28,6 +28,7 @@ no ratio and no division in the answer.
 from __future__ import annotations
 
 import heapq
+import time
 
 from . import evidence as ev
 from . import logmodel
@@ -37,7 +38,10 @@ MAX_BUCKETS = 500            # sections of the series; a finer bucket is made co
 MAX_DAYS = 366               # longest range that a caller may ask for
 MAX_TOP = 20                 # tools and hosts that are listed
 MAX_ROWS = 500               # rows of by_control and profiles
-MAX_KEYS = 100_000           # distinct tools, hosts, controls that are tracked (the rest is counted, not listed)
+MAX_KEYS = 100_000           # distinct controls and distinct FOREIGN hosts that are tracked exactly (the rest is counted)
+SS_K = 2_000                 # table size of the heavy-hitter lists (tools, allowed hosts): Space-Saving, see _Heavy
+MIN_TS = 946684800.0         # 2000-01-01T00:00:00Z: an earlier time is implausible (a clock that was never set)
+FUTURE_SLACK = 86400.0       # a time later than now + 1 day is implausible
 TS_MAX = 253402300799.0      # 9999-12-31T23:59:59Z: a later (or earlier than 0) time is no time
 BUCKETS = {"hour": 3600, "day": 86400, "week": 604800}
 _ORDER = ("hour", "day", "week")
@@ -83,9 +87,14 @@ def validate(from_, to, bucket, profile) -> tuple:
     return lo, hi
 
 
-def _classify(records: list):
-    """``(sid per record or None, valid time per record or None, session profile (visible), profiles)``
-    in one pass: the same sorting of the rows as ``evidence._kinds``."""
+_MISSING, _INVALID, _IMPLAUSIBLE = "missing", "invalid", "implausible"
+
+
+def _classify(records: list, now: float):
+    """``(sid per record or None, time per record, session profile (visible))`` in one pass: the same sorting
+    of the rows as ``evidence._kinds``. The time is a float, or one of the strings ``missing`` (no ``ts``),
+    ``invalid`` (not a number, a truth value, NaN, infinite, negative, after the year 9999) and ``implausible``
+    (a number, but before 2000-01-01 or later than ``now`` + 1 day); those rows count as "untimed"."""
     sids: list = []
     tss: list = []
     prof_raw: dict = {}
@@ -94,6 +103,7 @@ def _classify(records: list):
     seen_v2 = False
     valid = ev._valid_sid
     sa, ta = sids.append, tss.append
+    top = now + FUTURE_SLACK
     for rec in records:
         if not isinstance(rec, dict):
             sa(None)
@@ -120,7 +130,10 @@ def _classify(records: list):
                 continue
         sa(sid)
         t = rec.get("ts")
-        ta(t if (t.__class__ in (int, float) and 0 <= t <= TS_MAX) else None)    # NaN fails both comparisons
+        if t.__class__ in (int, float) and 0 <= t <= TS_MAX:            # NaN fails both comparisons
+            ta(t if MIN_TS <= t <= top else _IMPLAUSIBLE)
+        else:
+            ta(_MISSING if t is None else _INVALID)
         if rec.get("event") == "session_start":
             if sid not in started:                 # the head of a session: its first session_start, else its first row
                 started.add(sid)
@@ -138,6 +151,56 @@ def _classify(records: list):
             v = logmodel.visible(p, logmodel.MAX_NAME)
         prof[sid] = v
     return sids, tss, prof
+
+
+class _Heavy:
+    """The Space-Saving table (Metwally et al.): at most ``k`` keys; a new key at a full table takes the place of
+    the key with the smallest first counter and starts from that count (``error`` = that count, the most the
+    counter can be too high by). Every key whose true first counter is above ``N / k`` is in the table; a counter
+    is never too low by more than 0 and never too high by more than ``error``. An entry is
+    ``[first counter, other counters ..., error]``. Below ``k`` keys everything is exact (``error`` 0)."""
+
+    def __init__(self, k: int, width: int):
+        self.k, self.width = k, width
+        self.tab: dict[str, list[int]] = {}
+        self.heap: list = []
+        self.dropped = 0                              # events that evicted a key or could not enter a full table
+
+    def hit(self, key: str):
+        e = self.tab.get(key)
+        if e is not None:
+            e[0] += 1
+            return e
+        if len(self.tab) < self.k:
+            e = self.tab[key] = [1] + [0] * self.width
+            heapq.heappush(self.heap, (1, key))
+            return e
+        heap, tab = self.heap, self.tab
+        while True:                                   # lazy heap: stale counters are refreshed on the way
+            c, victim = heapq.heappop(heap)
+            cur = tab.get(victim)
+            if cur is None:
+                continue
+            if cur[0] != c:
+                heapq.heappush(heap, (cur[0], victim))
+                continue
+            break
+        del tab[victim]
+        e = tab[key] = [c + 1] + [0] * (self.width - 1) + [c]
+        heapq.heappush(heap, (c + 1, key))
+        self.dropped += 1
+        return e
+
+    def touch(self, key: str):
+        """An event that does not move the first counter (an approval request): only known keys, or a free slot."""
+        e = self.tab.get(key)
+        if e is None:
+            if len(self.tab) >= self.k:
+                self.dropped += 1
+                return None
+            e = self.tab[key] = [0] * (self.width + 1)
+            heapq.heappush(self.heap, (0, key))
+        return e
 
 
 def _choose_bucket(requested: str | None, lo, hi, trunc: dict) -> tuple[str, int, int, int]:
@@ -166,7 +229,7 @@ def _choose_bucket(requested: str | None, lo, hi, trunc: dict) -> tuple[str, int
 
 
 def build_stats(records, *, from_=None, to=None, bucket: str | None = None, profile: str | None = None,
-                allow=None) -> dict:
+                allow=None, now: float | None = None) -> dict:
     """The statistics (``stats_version`` 1) of ``records`` as plain JSON data.
 
     ``from_`` and ``to`` are seconds since the epoch (closed range); a missing one is taken from the data
@@ -176,14 +239,17 @@ def build_stats(records, *, from_=None, to=None, bucket: str | None = None, prof
     next coarser ones (``truncated.bucket_coarsened``). ``profile`` keeps only the sessions of that profile
     (as ``profiles`` lists it). ``allow`` is the egress allowlist (a list of hosts, or anything with
     ``egress_allow``), or None. Raises ``ValueError`` for a parameter that is not valid (including
-    ``from_ > to`` and a range over ``MAX_DAYS`` days)."""
+    ``from_ > to`` and a range over ``MAX_DAYS`` days). ``now`` is the clock (default ``time.time()``): a row time
+    before 2000-01-01 or later than ``now`` + 1 day is "implausible" and counts as untimed (``untimed_reasons``)."""
     lo, hi = validate(from_, to, bucket, profile)
     if not isinstance(records, list):
         records = list(records)
     allow_l = logmodel._allow_list(allow)
     trunc: dict[str, int] = {}
 
-    sids, tss, prof = _classify(records)
+    if now is None:
+        now = time.time()
+    sids, tss, prof = _classify(records, float(now))
     filt = profile if profile else None
     if filt is not None:
         wanted = {sid for sid, p in prof.items() if p == filt}
@@ -194,9 +260,9 @@ def build_stats(records, *, from_=None, to=None, bucket: str | None = None, prof
     derived = lo is None or hi is None
     if derived:
         if wanted is None:
-            seen = [t for t in tss if t is not None]
+            seen = [t for t in tss if t.__class__ is not str and t is not None]
         else:
-            seen = [t for s, t in zip(sids, tss) if t is not None and s in wanted]
+            seen = [t for s, t in zip(sids, tss) if t.__class__ is not str and t is not None and s in wanted]
         first, last = (min(seen), max(seen)) if seen else (None, None)
         seen = None
         span = MAX_DAYS * 86400
@@ -217,14 +283,17 @@ def build_stats(records, *, from_=None, to=None, bucket: str | None = None, prof
     # ----- one pass over the rows that count
     cnt = [[0] * 9 for _ in range(3)]               # per window: current, previous, untimed
     sess = (set(), set(), set())
-    hosts0: dict[str, int] = {}
-    hosts_other = (set(), set())                     # previous, untimed
-    tools: dict[str, list[int]] = {}
+    reasons = {_MISSING: 0, _INVALID: 0, _IMPLAUSIBLE: 0}
+    tool_t = _Heavy(SS_K, 3)                         # calls, blocked, asked (+ error)
+    host_t = _Heavy(SS_K, 1)                         # hosts that count as allowed (all hosts without a policy)
+    foreign0: dict[str, int] = {}                    # foreign hosts: exact up to MAX_KEYS, with priority
+    foreign_other = (set(), set())                   # previous, untimed
+    hmemo: dict[str, bool] = {}
     ctrl: dict[str, int] = {}
     ser = [dict() for _ in range(5)]
     act_get = _ACT.get
     s_of = logmodel._s
-    untracked = {"tools": 0, "hosts": 0, "controls": 0}
+    untracked = {"controls": 0, "foreign": 0}
     cur_lo = lo if lo is not None else float("inf")
     cur_hi = hi if hi is not None else float("-inf")
     prev_lo = plo if plo is not None else float("inf")
@@ -233,8 +302,9 @@ def build_stats(records, *, from_=None, to=None, bucket: str | None = None, prof
             continue
         if wanted is not None and sid not in wanted:
             continue
-        if t is None:
+        if t.__class__ is str:
             w = 2
+            reasons[t] += 1
         elif cur_lo <= t <= cur_hi:
             w = 0
         elif prev_lo <= t < cur_lo:
@@ -258,18 +328,13 @@ def build_stats(records, *, from_=None, to=None, bucket: str | None = None, prof
                     tool = rec.get("tool")
                     if tool.__class__ is not str:
                         tool = s_of(tool)
-                    e = tools.get(tool)
-                    if e is None:
-                        if len(tools) < MAX_KEYS:
-                            e = tools[tool] = [0, 0, 0]
-                        else:
-                            untracked["tools"] += 1
-                    if e is not None:
-                        if a < 5:
-                            e[0] += 1
-                            if a == 1 or a == 2:
-                                e[1] += 1
-                        else:
+                    if a < 5:
+                        e = tool_t.hit(tool)
+                        if a == 1 or a == 2:
+                            e[1] += 1
+                    else:
+                        e = tool_t.touch(tool)
+                        if e is not None:
                             e[2] += 1
                 if a == 1 or a == 2:
                     c = rec.get("control")
@@ -284,20 +349,35 @@ def build_stats(records, *, from_=None, to=None, bucket: str | None = None, prof
             if dest.__class__ is str:
                 dest = [dest]
             if isinstance(dest, list):
-                hs = {h if h.__class__ is str else s_of(h) for h in dest}
-                if w == 0:
-                    for h in hs:
-                        if h in hosts0 or len(hosts0) < MAX_KEYS:
-                            hosts0[h] = hosts0.get(h, 0) + 1
+                for h in {h if h.__class__ is str else s_of(h) for h in dest}:
+                    if allow_l is None:
+                        if w == 0:
+                            host_t.hit(h)
+                        continue
+                    f = hmemo.get(h)
+                    if f is None:
+                        f = logmodel.host_allowed(h, allow_l) is False
+                        if len(hmemo) < 200_000:
+                            hmemo[h] = f
+                    if not f:
+                        if w == 0:
+                            host_t.hit(h)
+                    elif w == 0:                     # a foreign host: tracked with priority, exactly up to MAX_KEYS
+                        if h in foreign0 or len(foreign0) < MAX_KEYS:
+                            foreign0[h] = foreign0.get(h, 0) + 1
                         else:
-                            untracked["hosts"] += 1
-                else:
-                    hosts_other[w - 1].update(hs)
+                            untracked["foreign"] += 1
+                    else:
+                        fo = foreign_other[w - 1]
+                        if h in fo or len(fo) < MAX_KEYS:
+                            fo.add(h)
+                        else:
+                            untracked["foreign"] += 1
+    untracked["tools"] = tool_t.dropped
+    untracked["hosts"] = host_t.dropped
 
-    def foreign(hosts) -> int:
-        if allow_l is None:
-            return 0
-        return sum(1 for h in hosts if logmodel.host_allowed(h, allow_l) is False)
+    def foreign(hosts) -> int:                       # the foreign hosts were sorted out while counting
+        return len(hosts)
 
     def totals(w: int, hosts) -> dict:
         c = cnt[w]
@@ -318,18 +398,23 @@ def build_stats(records, *, from_=None, to=None, bucket: str | None = None, prof
     # ----- the tables
     vis = logmodel.visible
     merged: dict[str, list[int]] = {}
-    for tool, e in tools.items():
+    for tool, e in tool_t.tab.items():
         v = vis(tool)
         m = merged.get(v)
         if m is None:
             merged[v] = list(e)
         else:
-            for i in range(3):
+            for i in range(4):
                 m[i] += e[i]
     top_tools = heapq.nsmallest(MAX_TOP, merged.items(), key=lambda kv: (-kv[1][0], -kv[1][2], kv[0]))
     if len(merged) > MAX_TOP:
         trunc["tools"] = len(merged) - MAX_TOP
-    tool_rows = [{"tool": t, "calls": e[0], "blocked": e[1], "asked": e[2]} for t, e in top_tools]
+    tool_rows = []
+    for t, e in top_tools:
+        r = {"tool": t, "calls": e[0], "blocked": e[1], "asked": e[2]}
+        if e[3]:
+            r["error"] = e[3]                        # calls may be too high by this much (absent: exact)
+        tool_rows.append(r)
 
     cmerged: dict[str, int] = {}
     for c, n in ctrl.items():
@@ -341,19 +426,30 @@ def build_stats(records, *, from_=None, to=None, bucket: str | None = None, prof
     control_rows = [{"control": c, "count": n} for c, n in c_sorted[:MAX_ROWS]]
 
     hmerged: dict[str, list] = {}
-    for h, n in hosts0.items():
+
+    def add_host(h: str, n: int, err: int, allowed) -> None:
         v = vis(h)
         m = hmerged.get(v)
-        allowed = None if allow_l is None else logmodel.host_allowed(h, allow_l)
         if m is None:
-            hmerged[v] = [n, allowed]
+            hmerged[v] = [n, allowed, err]
         else:                                        # the same visible text: counted together; "allowed" only if all agree
             m[0] += n
+            m[2] += err
             m[1] = m[1] if m[1] == allowed else (False if (m[1] is False or allowed is False) else None)
+
+    for h, e in host_t.tab.items():
+        add_host(h, e[0], e[1], None if allow_l is None else logmodel.host_allowed(h, allow_l))
+    for h, n in foreign0.items():
+        add_host(h, n, 0, False)
     top_hosts = heapq.nsmallest(MAX_TOP, hmerged.items(), key=lambda kv: (-kv[1][0], kv[0]))
     if len(hmerged) > MAX_TOP:
         trunc["hosts"] = len(hmerged) - MAX_TOP
-    host_rows = [{"host": h, "count": v[0], "allowed": v[1]} for h, v in top_hosts]
+    host_rows = []
+    for h, v in top_hosts:
+        r = {"host": h, "count": v[0], "allowed": v[1]}
+        if v[2]:
+            r["error"] = v[2]
+        host_rows.append(r)
 
     profiles = sorted({p for p in prof.values() if p})
     if len(profiles) > MAX_ROWS:
@@ -363,13 +459,14 @@ def build_stats(records, *, from_=None, to=None, bucket: str | None = None, prof
         if n:
             trunc[f"{key}_untracked"] = n
 
-    current = totals(0, hosts0)
-    previous = totals(1, hosts_other[0]) if sess[1] else None      # null when there is no data in that period
+    current = totals(0, foreign0)
+    previous = totals(1, foreign_other[0]) if sess[1] else None      # null when there is no data in that period
     return {
         "stats_version": STATS_VERSION,
         "range": {"from": lo, "to": hi, "bucket": bname, "buckets": n_b},
         "totals": current,
-        "totals_untimed": totals(2, hosts_other[1]),
+        "totals_untimed": totals(2, foreign_other[1]),
+        "untimed_reasons": dict(reasons),
         "previous": previous,
         "series": series,
         "by_control": control_rows,

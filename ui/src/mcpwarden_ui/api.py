@@ -26,6 +26,7 @@ _SID = re.compile(r"[0-9a-f]{16}\Z")
 _DIGITS = re.compile(r"-?[0-9]{1,12}\Z")
 _CURSOR = re.compile(r"[0-9]{1,12}\Z")
 _EPOCH = re.compile(r"[0-9]{1,12}(\.[0-9]{1,6})?\Z")      # seconds since the epoch: no sign, no exponent, no NaN
+STATS_MAX_AGE = 2.0       # seconds: a result for the same parameters younger than this is served again (stats_age_s)
 MAX_STATS_CACHE = 32      # answers of /stats that are kept (one per state of the log and set of parameters)
 
 
@@ -61,6 +62,8 @@ class Hub:
         self._built = 0.0
         self._stats_lock = threading.Lock()
         self._stats_cache: dict = {}
+        self.stats_max_age = STATS_MAX_AGE            # seconds an answer of /stats may be served again while the log grows
+        self.clock = time.monotonic
         self.stats_builds = 0                       # how many times the statistics were computed (not served from the cache)
         self._stale_pending = False
         self._thread: threading.Thread | None = None
@@ -152,30 +155,46 @@ class Hub:
     def stats(self, from_, to, bucket: str | None, profile: str | None) -> bytes:
         """The body of ``/api/v1/stats`` for these parameters (``ValueError`` for a parameter that is not valid).
 
-        Counted over every row the tail holds (``LogTail.records``), not over the model's timeline. The answer is
-        cached per ``(state of the held rows, parameters)``: while the log does not change a repeated request is
-        a dictionary lookup, and concurrent requests for one state compute it once (the computations are
-        serialised; at most ``MAX_STATS_CACHE`` answers are kept). The read is as old as the last poll (at most
-        one interval)."""
+        Counted over every row the tail holds (``LogTail.records``), not over the model's timeline. For one set of
+        parameters the newest answer is kept (at most ``MAX_STATS_CACHE`` sets). While the log does not change a
+        repeated request is a dictionary lookup (``stats_age_s`` 0). While it grows, an answer that is younger than
+        ``stats_max_age`` seconds (2) is served again, with ``stats_age_s`` = its age: under a steady stream of rows
+        the page cannot make the server compute the statistics more than once in that time. Concurrent requests
+        are served one after the other (a lock), the second finds the result of the first. The read is as old as
+        the last poll (at most one interval)."""
         logstats.validate(from_, to, bucket, profile)               # a bad parameter costs nothing
         params = (from_, to, bucket, profile or None)
-        stamp = self.tail.records_stamp()
         with self._stats_lock:
-            hit = self._stats_cache.get((stamp, params))
+            hit = self._stats_hit(params, self.tail.records_stamp())
             if hit is not None:
                 return hit
             stamp, rows = self.tail.records()
-            hit = self._stats_cache.get((stamp, params))
+            hit = self._stats_hit(params, stamp)
             if hit is not None:
                 return hit
-            body = dumps(logstats.build_stats(rows, from_=from_, to=to, bucket=bucket, profile=profile or None,
-                                              allow=self.allow))
+            data = logstats.build_stats(rows, from_=from_, to=to, bucket=bucket, profile=profile or None,
+                                        allow=self.allow)
             rows = None
+            data["stats_age_s"] = 0
+            body = dumps(data)
             self.stats_builds += 1
-            self._stats_cache[(stamp, params)] = body
+            self._stats_cache.pop(params, None)
+            self._stats_cache[params] = (stamp, self.clock(), body, data)
             while len(self._stats_cache) > MAX_STATS_CACHE:
                 self._stats_cache.pop(next(iter(self._stats_cache)))          # the oldest
             return body
+
+    def _stats_hit(self, params, stamp) -> bytes | None:
+        entry = self._stats_cache.get(params)
+        if entry is None:
+            return None
+        c_stamp, built, body, data = entry
+        if c_stamp == stamp:
+            return body
+        age = self.clock() - built
+        if age < self.stats_max_age:
+            return dumps(dict(data, stats_age_s=round(max(age, 0.1), 1)))
+        return None
 
     # ------------------------------------------------------------------ what clients read
     def wait(self, version: int, timeout: float) -> int:
