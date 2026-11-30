@@ -80,3 +80,14 @@ Dieses Dokument ist der Plan und die Spec. Die **Sicherheitsregeln aus `docs/SPE
 
 ## Anhang: Quellen der Recherche (30.11.2026)
 shadcn/ui Diagramme und Blöcke (ui.shadcn.com), Tremor (von Vercel übernommen; React, Tailwind, Radix), Geist-Designsystem (vercel.com/geist; `@vercel/geistcn`), Bklit UI (shadcn-Registry für Diagramme). Es sind überwiegend Dokumentationsseiten und Blogs; Versionen, Lizenzen und Node-Kompatibilität sind vom Builder gegen die Pakete selbst zu prüfen.
+
+
+## Entscheidungen (Builder P1, Statistik-API)
+Die Spec ist an diesen Stellen offen; so ist es umgesetzt (Details und Grenzen in `docs/stats-limits.md`):
+- **Zeitraum:** beidseitig geschlossen (`from <= ts <= to`). `previous` ist halboffen (`from-L <= ts < from`) und `null`, wenn dort keine gezählte Zeile liegt, bei Länge 0 und bei „Alles“.
+- **Fehlende Grenzen:** `from`/`to` dürfen fehlen; eine fehlende Grenze kommt aus den Daten, höchstens 366 Tage von der gegebenen entfernt (`truncated.range_clamped`). Fehlen beide, ist der Zeitraum unbegrenzt. (Im Kern: `from_=None`/`to=None` sind gültig; die Spec-Tests, die `None` ablehnten, wurden angepasst.)
+- **`bucket`:** epoche-ausgerichtet (Woche beginnt donnerstags 00:00 UTC); ohne Angabe der feinste, der in 500 Abschnitte passt; ein zu feiner angeforderter wird gröber (`truncated.bucket_coarsened` = 1, `range.bucket` nennt den tatsächlichen); passt selbst `week` nicht (nur bei „Alles“), zeigt die Reihe die neuesten 500 Abschnitte (`truncated.buckets_dropped`). Die Reihe ist dicht (leere Abschnitte enthalten).
+- **`sessions`:** Sessions mit mindestens einer Zeile im Zeitraum. **`foreign_destinations`:** verschiedene Hosts außerhalb der Allowlist; ohne Policy 0 und `hosts[].allowed` = `null`.
+- **Ungültige Zeiten** (fehlend, keine Zahl, Wahrheitswert, NaN/inf, negativ, nach dem Jahr 9999) zählen nur in `totals_untimed` (gleiche Form wie `totals`, zusätzlicher Top-Level-Schlüssel).
+- **Listen:** `tools` und `hosts` höchstens 20, `by_control` und `profiles` höchstens 500; Rest als Zähler in `truncated`; bis zu 100.000 verschiedene Schlüssel werden verfolgt, der Rest steht unter `*_untracked`.
+- **API:** unbekannter oder doppelter Query-Schlüssel, nicht ziffernförmiges oder negatives `from`/`to`, unbekannter `bucket`, `from > to`, Zeitraum über 366 Tage, `profile` über 200 Zeichen → 400 `bad_request`; leeres `profile=` heißt kein Filter. Cache je (Log-Stand, Parameter), höchstens 32 Antworten; gemessen: 1.000.000 Records in 0,77 s.

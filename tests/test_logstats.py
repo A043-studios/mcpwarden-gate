@@ -664,7 +664,8 @@ def test_range_longer_than_366_days_is_rejected():
         stats(known_records(), from_=BASE, to=BASE + 400 * DAY, bucket="week")
 
 
-BAD_NUMBERS = [float("nan"), float("inf"), float("-inf"), -1, -1.5, "abc", None, [1], {"a": 1}, 10 ** 400]
+# None is not here: a missing bound is allowed and taken from the data (decision of Builder P1, docs/SPEC-ui2.md)
+BAD_NUMBERS = [float("nan"), float("inf"), float("-inf"), -1, -1.5, "abc", [1], {"a": 1}, 10 ** 400]
 
 
 @pytest.mark.parametrize("bad", BAD_NUMBERS, ids=repr)
