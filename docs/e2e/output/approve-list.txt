@@ -1,0 +1,11 @@
+
+=== request 61d1f8ca  expires in 2 min 05 s  session a0461666
+An agent wants to call fs.move_file — this changes state.
+Why you are asked: session holds untrusted input; this call changes state.
+Other hosts in the arguments: none
+Arguments (shortened, secrets masked): {"source": "<e2e>/files/out.txt", "destination": "<e2e>/files/old.txt"}
+Approve this one call?
+labels before the call: D U
+arguments (shortened, secrets masked):
+  destination: <e2e>/files/old.txt
+  source: <e2e>/files/out.txt

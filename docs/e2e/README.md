@@ -59,3 +59,38 @@ fehlt: ohne externen Anker (Paket D2) ist die Kette neu berechenbar.
    sollte beide Kontrollen als Auslöser des Flow-Schutzes markieren.
 3. **Beobachtung:** Ergebnisse eines `third_party`-Servers tragen auch ohne Policy das Label U (schlimmster Fall). Das
    ist gewollt, erklärt aber, warum nach einem Schreib-Aufruf U in der Session steht (Session 2, seq 7).
+
+---
+
+# Teil 2: Lauf mit der lokalen Approvals-Inbox (`approval = "inbox"`)
+
+Derselbe Fremdserver, dieselbe Policy (`gateway-inbox.template.toml`: `approval = "inbox"`, `state_dir` **außerhalb** von Policy-Verzeichnis und
+Arbeitsverzeichnis der Server, Rechte 0700, Schlüssel 0600). Das Gateway wartet bei jedem Aufruf, der eine Freigabe braucht, auf einen Menschen.
+
+Ablauf (`scenario.py` mit `POLICY=gateway-inbox.toml`; der Client wartet, bis entschieden ist):
+1. `mcpwarden-gate approve --init` legt Zustandsverzeichnis und Schlüssel an (ein Verzeichnis mit Rechten 0755 wird abgelehnt: `must be 0700`).
+2. Schritt 6 (`fs.write_file` nach U+D): die Anfrage erscheint; **Ablehnen im Terminal** (`approve`, `pty_approve.py` simuliert die Eingabe `d`).
+   Audit: `approval_requested` (mode inbox) → `approval_denied` (via cli, declined) → `call_blocked`.
+3. Schritt 7 (`fs.move_file`): die Anfrage erscheint im Dashboard (`mcpwarden-ui --inbox`); **Freigeben im Dashboard** mit Bestätigungsdialog
+   (Fokus auf „Ablehnen“, Restzeit sichtbar). Audit: `approval_granted` (via ui) → `call_allowed`. Danach `approvals/` leer.
+   (Der Aufruf scheitert am Server mit ENOENT, weil `out.txt` wegen der Ablehnung in Schritt 6 nie geschrieben wurde: genau so verhält sich der echte Server.)
+4. Die übrigen Schritte laufen wie in Teil 1.
+
+| Datei | Inhalt |
+|---|---|
+| `output/inbox-audit-events.txt` | die Freigabe-Ereignisse aus dem Audit-Log dieses Laufs |
+| `output/approve-list.txt` | `approve --list`: lesbare Form einer offenen Anfrage |
+| `output/scenario-inbox.txt` | Antworten an den Client |
+| `screenshots/13-inbox-pending-request.png` | Ansicht „Freigaben (offen)“ mit der wartenden Anfrage |
+| `screenshots/14-inbox-confirm-dialog.png` | Bestätigungsdialog (Standardfokus Ablehnen, lesbare Form, Vorschau, Restzeit) |
+| `screenshots/15-inbox-after-grant.png` | nach der Freigabe |
+| `screenshots/16-live-feed-with-inbox-decisions.png` | Live-Feed mit `approval_denied (cli)` und `approval_granted (ui)` |
+
+Das Terminal-Protokoll der Ablehnung (die Eingabe über das Pseudoterminal) wurde nicht gespeichert; `output/approve-list.txt` zeigt dieselbe Anzeige ohne Prompt.
+
+**Grenze (steht auch in `docs/inbox-limits.md`):** Die Inbox schützt gegen das Modell über den MCP-Kanal und gegen fremde Webseiten, nicht gegen Prozesse
+desselben Benutzers (Agent mit Shell, Upstream-Server). Dafür anderen Benutzer oder Sandbox.
+
+## Befunde dieses Laufs
+1. Der Start verweigerte ein `state_dir` mit Rechten 0755 (fail-closed, wie gewollt).
+2. `pty_approve.py` (nur das Testwerkzeug) blieb nach `--once` hängen: ein Fehler des Werkzeugs, nicht von `approve`.
