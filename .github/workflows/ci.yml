@@ -1,22 +1,115 @@
-name: tests
+name: ci
+
+# Tests for the gateway (src/) and the dashboard (ui/), a packaging check, and a policy-diff gate for pull requests.
+# Actions are pinned by commit SHA (the tag is in the comment); dependabot proposes updates (.github/dependabot.yml).
 
 on:
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    name: tests (${{ matrix.os }}, python ${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     strategy:
+      fail-fast: false
       matrix:
+        os: [ubuntu-latest]
         python-version: ["3.11", "3.12", "3.13"]
+        include:
+          - os: macos-latest
+            python-version: "3.12"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
-      - run: pip install pytest "mcp>=2"
-      - run: pytest -v
-      - run: python demo/run_demo.py
-      - run: python demo/ablation.py
-      - run: PYTHONPATH=src python -m mcpwarden_gate review --policy gateway.toml
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"            # the dashboard's JS logic tests and syntax checks run under node
+      - name: install test tools
+        run: python -m pip install pytest "mcp>=2"
+      - name: tests (gateway + dashboard; pytest.ini pythonpath covers src and ui/src)
+        run: python -m pytest -q -p no:cacheprovider -ra --durations=15
+      - name: demo and ablation
+        run: |
+          python demo/run_demo.py
+          python demo/ablation.py
+      - name: the shipped policy is reviewable
+        run: PYTHONPATH=src python -m mcpwarden_gate review --policy gateway.toml
+
+  packaging:
+    name: install both packages and run the commands
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: build a clean environment and install from the checkout
+        run: |
+          python -m venv /tmp/pkgenv
+          /tmp/pkgenv/bin/pip install --quiet .
+          /tmp/pkgenv/bin/pip install --quiet ./ui
+      - name: commands and static files
+        run: |
+          cd "$RUNNER_TEMP"
+          /tmp/pkgenv/bin/mcpwarden-gate --help > /dev/null
+          /tmp/pkgenv/bin/mcpwarden-ui --help > /dev/null
+          /tmp/pkgenv/bin/mcpwarden-gate scan --help > /dev/null
+          /tmp/pkgenv/bin/python - <<'PY'
+          import importlib.resources as r
+          files = {p.name for p in r.files("mcpwarden_ui").joinpath("static").iterdir()}
+          need = {"index.html", "app.js", "style.css", "favicon.svg"}
+          missing = need - files
+          assert not missing, f"static files missing from the installed package: {sorted(missing)}"
+          print("static files present:", sorted(files))
+          PY
+
+  policy-diff:
+    name: policy diff against the base branch
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: diff gateway.toml (base → this branch); fails if it widens what the policy allows
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if git cat-file -e "origin/${BASE_REF}:gateway.toml" 2>/dev/null; then
+            git show "origin/${BASE_REF}:gateway.toml" > "$RUNNER_TEMP/base.toml"
+            set +e
+            PYTHONPATH=src python -m mcpwarden_gate diff "$RUNNER_TEMP/base.toml" gateway.toml --fail-on widening > "$RUNNER_TEMP/diff.txt" 2>&1
+            rc=$?
+            set -e
+            { echo '### Policy diff (gateway.toml)'; echo '```'; cat "$RUNNER_TEMP/diff.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            cat "$RUNNER_TEMP/diff.txt"
+            exit $rc
+          else
+            echo "gateway.toml does not exist on the base branch: nothing to compare"
+          fi
