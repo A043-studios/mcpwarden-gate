@@ -581,10 +581,13 @@ class PtyProc:
         self.pump(0.1)
 
     def send(self, text: str):
-        os.write(self.master, text.encode())
+        try:
+            os.write(self.master, text.encode())
+        except OSError:
+            pass                                    # the program has ended already
 
     def eof(self):
-        os.write(self.master, b"\x04")
+        self.send("\x04")
 
     def wait_exit(self, timeout=10.0):
         end = time.time() + timeout
