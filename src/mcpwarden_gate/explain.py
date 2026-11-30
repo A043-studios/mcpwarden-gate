@@ -16,6 +16,7 @@ text (names, hosts, reasons) goes through ``scan.protect_free`` and ``logmodel.v
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import re
@@ -38,6 +39,21 @@ MAX_FILE_BYTES = MAX_MESSAGE_CHARS * 4          # an arguments or schema file (U
 MAX_TOOL_NAME = 160
 MAX_NAMES = 100                                  # argument names listed in the output
 
+# what the log's event kinds are called in the output (English, like the rest; the dashboard's labels are German)
+KIND_EN = {
+    "session_start": "session started", "session_end": "session ended", "call_allowed": "call allowed and forwarded",
+    "call_blocked": "call blocked", "call_denied": "call blocked (older schema)",
+    "call_unknown": "call to an unknown tool", "call_failed": "call failed", "approval_requested": "approval requested",
+    "approval_granted": "approval granted", "approval_stamped": "approval stamped: let through without review",
+    "approval_denied": "approval denied", "result_cleaned": "result cleaned",
+    "result_filtered": "foreign links removed from the result", "result_not_delivered": "result not delivered",
+    "outbound_filtered": "foreign links removed from the arguments",
+    "server_failed": "server did not start or its tool list could not be read", "server_quarantined": "server quarantined",
+    "tool_quarantined": "tool quarantined", "circuit_breaker": "session locked after too many rejected calls",
+    "input_limits": "input limit violated", "input_required": "approval required (question to the client)",
+    "owner_reply": "reply to the registered owner",
+}
+
 # the texts ``policy.decide`` writes (the explanation reads the cause from them, the decision never does)
 P_DEST = "destination outside allowlist: "
 P_SCHEMA = "argument outside the reviewed schema: "
@@ -59,6 +75,8 @@ def read_small_file(path: str, what: str) -> bytes:
     try:
         fd = os.open(path, flags)
     except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise ExplainError(f"cannot read {what} {_v(path)}: symlink not followed (name the file itself)") from None
         raise ExplainError(f"cannot read {what} {_v(path)}: {_v(exc.strerror or type(exc).__name__)}") from None
     try:
         st = os.fstat(fd)
@@ -145,6 +163,24 @@ def tool_status(policy: Policy, lock: LockFile | None, server: str, tool: str) -
     return "new", "the tool is not in the lock file"
 
 
+def server_hint(policy: Policy, lock: LockFile | None, server: str) -> str | None:
+    """The one thing ``decide()`` cannot say: with pinning on, the gateway does not start a server whose start
+    command is new or differs from the lock file (or when there is no lock file), so its tools do not exist
+    for a client and a call gets the answer ``unknown tool``. An extra line next to the reason: ``decide()`` and
+    its reason are not touched."""
+    if not policy.controls.pinning:
+        return None
+    answer = "(the gateway would answer: unknown tool)"
+    if lock is None:
+        return f"server not started: no lock file {answer}"
+    if server not in lock.servers:
+        return f"server not started: the server is not in the lock file {answer}"
+    srv = policy.servers[server]
+    if not lock.command_ok(server, command_fingerprint(srv.command, srv.env, srv.env_passthrough)):
+        return f"server not started: start command differs from the lock file {answer}"
+    return None
+
+
 def resolve_approval(d: Decision, mode: str) -> tuple[str, str, str]:
     """(decision, control, reason) after the approval mode, as ``Gateway._resolve_approval`` does it
     (a client that can show a dialog is assumed): ``approve`` becomes ``ask`` (elicit), ``allow``
@@ -186,8 +222,31 @@ class Ctx:
     approval: str = ""
 
 
-def _gateway_snippet(key: str, value: str) -> str:
-    return f"[gateway]\n{key} = {value}"
+_PATH_START = ("/", "./", "../", "~/")
+
+
+def looks_like_local_path(value) -> bool:
+    """Whether a value reads as a local file path, judged here and never shown: it begins with ``/`` (not ``//``),
+    ``./``, ``../``, ``~/`` or a drive such as ``C:\\``, holds no ``://`` and no line break, is at most two
+    words and shorter than 1024 characters. Free text that happens to contain an address does not."""
+    if not isinstance(value, str) or not 0 < len(value) < 1024:
+        return False
+    if "://" in value or "\n" in value or "\r" in value or len(value.split()) > 2:
+        return False
+    if value.startswith(("//", "\\\\")):
+        return False                                  # a network location, not a local path
+    return value.startswith(_PATH_START) or re.match(r"[A-Za-z]:[\\/]", value) is not None
+
+
+def _snippet(header: str, exists: bool, line: str) -> str:
+    """A TOML snippet for a table: with its header for a table that does not exist yet, else the line alone
+    under a comment that names the table (a second header of the same table is invalid TOML)."""
+    return f"# addition in {header}\n{line}" if exists else f"{header}\n{line}"
+
+
+def _gateway_snippet(ctx, key: str, value: str) -> str:
+    exists = ctx.policy is not None and bool(ctx.policy.egress_allow)      # the key lives in [gateway]
+    return _snippet("[gateway]", exists, f"{key} = {value}")
 
 
 def _flow_options(ctx: Ctx, rule_of_two: bool) -> list[dict]:
@@ -220,10 +279,10 @@ def _egress_options(ctx: Ctx) -> list[dict]:
         tool = f" of {_v(ctx.qualified, 80)}" if ctx.qualified else ""
         out.append(_opt("schema_field",
                         f"Argument(s) not in the reviewed input schema{tool}: {shown}. Check the spelling; if the tool "
-                        "takes the argument, the server's schema must list it (run `mcpwarden-gate review`, then `lock`). "
+                        "takes the argument, the server's own input schema must list it. "
                         "recipient_args and path_args classify fields that exist in the schema; they do not make an "
                         "unknown field known.",
-                        "locking pins the server's current definition: review it first"))
+                        "the schema is the server's: a changed one has to be checked before it is pinned again"))
         return out
     if reason.startswith(P_UNCLEAR):
         out.append(_opt("readable_recipient",
@@ -237,7 +296,7 @@ def _egress_options(ctx: Ctx) -> list[dict]:
     attributed = _attribute(ctx, hosts)
     allow = list(ctx.policy.egress_allow) if ctx.policy is not None else None
     for h in hosts:
-        snippet = _gateway_snippet("egress_allow", _arr(sorted(set(allow or ()) | {h.lower()}))) if allow is not None else None
+        snippet = _gateway_snippet(ctx, "egress_allow", _arr(sorted(set(allow or ()) | {h.lower()}))) if allow is not None else None
         out.append(_opt("allow_host", f"Add the host {h} to egress_allow.",
                         "every session that uses this policy may then send data to that host, not only this call",
                         snippet,
@@ -247,23 +306,42 @@ def _egress_options(ctx: Ctx) -> list[dict]:
             if category == "path":
                 out.append(_opt("path_value", f"The value of path field {fname} reads as a network location "
                                               "(a scheme, //host or \\\\host\\share). Pass a plain file path.", "none"))
-            elif category == "other":
-                tool_tbl = _tool_table(ctx)
+            elif category in ("other", "path_like"):
                 cur_p = list(ctx.info.path_args) if ctx.info else []
                 cur_r = list(ctx.info.recipient_args) if ctx.info else []
-                out.append(_opt("path_args", f"If {fname} is a file path, declare it in path_args of the tool.",
-                                "a path field is not checked as a recipient (a value that reads as a network location "
-                                "still is)",
-                                f"{tool_tbl}\npath_args = {_arr(sorted(set(cur_p) | {field_name}))}" if tool_tbl else None))
+                if category == "path_like":              # only a value that reads as a local path: never for free text
+                    out.append(_opt("path_args", f"If {fname} is a file path, declare it in path_args of the tool.",
+                                    "a path field is not checked as a recipient (a value that reads as a network location "
+                                    "still is)",
+                                    _tool_snippet(ctx, f"path_args = {_arr(sorted(set(cur_p) | {field_name}))}"),
+                                    "addresses embedded in a path_args field are no longer detected: an address inside "
+                                    "the value would pass"))
+                else:
+                    out.append(_opt("free_text", f"The value of {fname} does not read as a file path: path_args is not "
+                                                 "suggested for it. An address in free text is a destination the gateway "
+                                                 "checks.", "none"))
                 out.append(_opt("recipient_args", f"If {fname} says where data goes, list it in recipient_args of the tool.",
                                 "its values are then checked exactly and must be readable addresses; the host must still be "
                                 "on the allowlist",
-                                f"{tool_tbl}\nrecipient_args = {_arr(sorted(set(cur_r) | {field_name}))}" if tool_tbl else None))
+                                _tool_snippet(ctx, f"recipient_args = {_arr(sorted(set(cur_r) | {field_name}))}")))
     if ctx.args is None:
-        out.append(_opt("classify_field", "If the destination came from a field that is a file path, declare the field in "
-                                           "path_args of the tool; if from a field that says where data goes, in recipient_args.",
+        out.append(_opt("classify_field", "If the destination came from a field that holds a local file path (not free text), "
+                                           "declare the field in path_args of the tool; if from a field that says where data "
+                                           "goes, in recipient_args.",
                         "path_args fields are not checked as recipients; recipient_args fields are checked exactly"))
     return out
+
+
+def _tool_snippet(ctx: Ctx, line: str) -> str | None:
+    """``line`` for the tool's table: with a header for a new table, as an addition to an existing one."""
+    header = _tool_table(ctx)
+    if not header:
+        return None
+    exists = False
+    if ctx.policy is not None and "." in ctx.qualified:
+        s, _, t = ctx.qualified.partition(".")
+        exists = s in ctx.policy.servers and t in ctx.policy.servers[s].tools
+    return _snippet(header, exists, line)
 
 
 def _tool_table(ctx: Ctx) -> str:
@@ -293,9 +371,10 @@ def _attribute(ctx: Ctx, hosts: list[str]) -> dict[str, list[tuple[str, str]]]:
             found, cat = destinations({name: value}), "other"
         else:
             continue
+        path_like = cat == "other" and looks_like_local_path(value)
         for h in set(found):
             if h in hosts:
-                out.setdefault(h, []).append((name, cat))
+                out.setdefault(h, []).append((name, "path_like" if path_like else cat))
     return out
 
 
@@ -308,7 +387,8 @@ def options(ctx: Ctx) -> list[dict]:
         snippet = None
         if ctx.policy is not None and ctx.profile and ctx.qualified:
             allowed = sorted(set(ctx.policy.profiles.get(ctx.profile, set())) | {ctx.qualified})
-            snippet = f"[profiles.{_bare_or_quoted(ctx.profile)}]\nallow = {_arr(allowed)}"
+            snippet = _snippet(f"[profiles.{_bare_or_quoted(ctx.profile)}]", ctx.profile in ctx.policy.profiles,
+                               f"allow = {_arr(allowed)}")
         out.append(_opt("add_to_profile", f"Add the tool to profile {prof}.",
                         "widens the profile: every session that uses it may call this tool; it extends the profile",
                         snippet))
@@ -389,6 +469,7 @@ def dry_run(policy: Policy, policy_path: str, profile: str, tool: str, args: dic
     verdict = decide(info, args, session, policy, profile)          # the one decision function
     decision, control, reason = resolve_approval(verdict, policy.controls.approval)
     notes = [f"status {info.status}: {status_note}"]
+    hint = server_hint(policy, lock, sname)
     if srv.trust == "internal" and (srv.tools.get(tname) is None or srv.tools[tname].effect is None
                                     or srv.tools[tname].labels is None):
         notes.append("server annotations are unknown (the server is not started): for effect and labels the policy "
@@ -422,7 +503,7 @@ def dry_run(policy: Policy, policy_path: str, profile: str, tool: str, args: dic
                       "schema_fields": sorted(_v(a, 80) for a in (info.arg_names or ()))[:MAX_NAMES]},
         "arguments": {"count": len(names), "names": [_v(n, 80) for n in names[:MAX_NAMES]],
                       "values_shown": False},
-        "notes": notes, "options": opts}
+        "hints": [hint] if hint else [], "notes": notes, "options": opts}
     return DryRun(doc, decision)
 
 
@@ -470,7 +551,8 @@ def from_log(model: dict, anchor: str, policy: Policy | None, policy_path: str =
     return {
         "explain_version": EXPLAIN_VERSION, "mode": "log",
         "event": {"sid": sess["sid"], "anchor": found["anchor"], "seq": found["seq"], "kind": found["kind"],
-                  "label": found["label"], "tool": tool, "outcome": found["outcome"], "control": control,
+                  "label": KIND_EN.get(found["kind"], "other event") if isinstance(found["kind"], str) else "other event",
+                  "tool": tool, "outcome": found["outcome"], "control": control,
                   "reason": found["reason"], "labels_before": found["labels_before"], "labels": found["labels"],
                   "mode": found["mode"], "profile": profile},
         "arguments": {"available": False},
@@ -511,6 +593,7 @@ def render_text(doc: dict) -> str:
                 f"decision: {doc['decision']}",
                 f"control: {doc['control'] or '-'}",
                 f"reason: {doc['reason'] or '-'}",
+                *[f"hint: {h}" for h in doc.get("hints", [])],
                 "",
                 f"session labels before the call: {_labels(doc['session']['labels_before'])}; calls so far: "
                 f"{doc['session']['calls']}",

@@ -501,8 +501,8 @@ def test_r7_free_text_never_gets_a_path_args_suggestion(tmp_path, value):
 
 
 @pytest.mark.parametrize("value", [
-    "/srv/data/report@attacker.example", "./out/x@attacker.example", "../up/x@attacker.example",
-    "~/docs/x@attacker.example", "C:\\data\\x@attacker.example",
+    "/srv/data x@attacker.example", "./out x@attacker.example", "../up x@attacker.example",
+    "~/docs x@attacker.example", "C:\\data x@attacker.example",
 ])
 def test_r7_a_local_path_gets_path_args_with_a_warning(tmp_path, value):
     doc = explain_json(tmp_path, {"body": value})
@@ -512,7 +512,7 @@ def test_r7_a_local_path_gets_path_args_with_a_warning(tmp_path, value):
 
 
 def test_r7_the_value_is_never_shown(tmp_path):
-    doc = explain_json(tmp_path, {"body": "/srv/data/report-SECRETPART@attacker.example"})
+    doc = explain_json(tmp_path, {"body": "/srv/data SECRETPART@attacker.example"})
     assert "SECRETPART" not in json.dumps(doc)
 
 
@@ -774,7 +774,7 @@ def test_r12_a_symlinked_input_file_is_refused_with_a_clear_message(tmp_path, fl
 
 
 def test_r12_snippet_for_an_existing_table_has_no_duplicate_header(tmp_path):
-    doc = explain_json(tmp_path, {"body": "/srv/x@attacker.example"})
+    doc = explain_json(tmp_path, {"body": "/srv x@attacker.example"})
     snippets = [o["snippet"] for o in doc["options"] if o["kind"] in ("path_args", "recipient_args")]
     assert snippets, doc["options"]
     for s in snippets:
@@ -785,6 +785,6 @@ def test_r12_snippet_for_an_existing_table_has_no_duplicate_header(tmp_path):
 
 def test_r12_snippet_for_a_new_table_keeps_the_header(tmp_path):
     text = EXPL.replace('[servers.mail.tools.send]\neffect = "communication"\n', "")
-    doc = explain_json(tmp_path, {"body": "/srv/x@attacker.example"}, text=text)
+    doc = explain_json(tmp_path, {"body": "/srv x@attacker.example"}, text=text)
     snippets = [o["snippet"] for o in doc["options"] if o["kind"] == "path_args"]
     assert snippets and any(line.strip() == "[servers.mail.tools.send]" for line in snippets[0].splitlines()), snippets

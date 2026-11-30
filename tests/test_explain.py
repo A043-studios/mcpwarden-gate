@@ -38,7 +38,7 @@ import pytest
 
 from mcpwarden_gate.__main__ import main
 from mcpwarden_gate.config import Policy
-from mcpwarden_gate.pinning import LockFile
+from mcpwarden_gate.pinning import LockFile, command_fingerprint
 from mcpwarden_gate.policy import Session, decide, derive
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -177,7 +177,12 @@ def write_policy(tmp_path, gw=None, ctl=None, name="gateway.toml", readonly=True
 
 
 def write_lock(tmp_path, tools: dict[str, list[str]], name="mcp.lock.json") -> Path:
-    servers = {s: {"command": "sha256:" + "0" * 64, "tools": {t: "sha256:" + "1" * 64 for t in ts}}
+    # the start command is the real fingerprint of the policy's server (Review 5a, R10): a lock file with a
+    # made-up fingerprint says the start command differs, and then the gateway does not start the server
+    def fingerprint(s):
+        cmd = policy_dict()["servers"].get(s, {}).get("command")
+        return command_fingerprint(cmd, {}, ()) if cmd else "sha256:" + "0" * 64
+    servers = {s: {"command": fingerprint(s), "tools": {t: "sha256:" + "1" * 64 for t in ts}}
                for s, ts in tools.items()}
     p = tmp_path / name
     LockFile(servers).save(p)
@@ -568,7 +573,7 @@ def test_least_privilege_suggests_the_profile_line_and_says_it_widens(capsys, tm
     s = sugg(r.out)
     assert '"files.read_file"' in s and "inbox_summary" in s, s
     assert re.search(r"(?i)erweiter|widen|broaden|expand", s), s
-    for other in (r"egress_allow", r"path_args", r"recipient_args", r"\breview\b", r"\block\b", r"max_calls"):
+    for other in (r"egress_allow", r"path_args", r"recipient_args", r"mcpwarden-gate review", r"mcpwarden-gate lock", r"max_calls"):
         assert not re.search(other, s), (other, s)
 
 
@@ -585,7 +590,7 @@ def test_egress_suggests_the_blocked_host_with_a_warning(capsys, tmp_path):
     s = sugg(r.out)
     assert "egress_allow" in s and "attacker.example" in s, s
     assert re.search(r"(?i)empfangen|receive", s), s
-    for other in (r"\breview\b", r"\block\b", r"max_calls", r'"mail\.send_email"'):
+    for other in (r"mcpwarden-gate review", r"mcpwarden-gate lock", r"max_calls", r'"mail\.send_email"'):
         assert not re.search(other, s), (other, s)
 
 
@@ -608,7 +613,7 @@ def test_unknown_argument_names_the_field_and_the_places_to_declare_it(capsys, t
     s = sugg(r.out)
     assert "mystery_field" in s, s
     assert re.search(r"(?i)schema|recipient_args|path_args", s), s
-    for other in (r"egress_allow", r"\breview\b", r"\block\b", r"max_calls"):
+    for other in (r"egress_allow", r"mcpwarden-gate review", r"mcpwarden-gate lock", r"max_calls"):
         assert not re.search(other, s), (other, s)
 
 
@@ -621,7 +626,7 @@ def test_flow_controls_explain_and_never_suggest_switching_the_control_off(i, co
     assert re.search(r"(?i)freigabe|approv|approval", s), s                # approve the call
     assert re.search(r"(?i)session|profil", s), s                          # a session/profile without the untrusted source
     assert not re.search(r"(?i)\b(flow|integrity|rule_of_two)\b[\"'`]?\s*=\s*false", r.out), r.out
-    for other in (r"egress_allow", r"path_args", r"recipient_args", r"\breview\b", r"\block\b", r"max_calls"):
+    for other in (r"egress_allow", r"path_args", r"recipient_args", r"mcpwarden-gate review", r"mcpwarden-gate lock", r"max_calls"):
         assert not re.search(other, s), (other, s)
 
 
@@ -655,7 +660,7 @@ def test_an_allowed_call_gets_no_suggestion_of_any_type(i, capsys, tmp_path):
     r = text_run(capsys, tmp_path, by_id(i))
     assert r.rc == 0
     s = sugg(r.out)
-    for marker in (r"egress_allow", r"path_args", r"recipient_args", r"\breview\b", r"\block\b", r"max_calls",
+    for marker in (r"egress_allow", r"path_args", r"recipient_args", r"mcpwarden-gate review", r"mcpwarden-gate lock", r"max_calls",
                    r'"[a-z]+\.[a-z_]+"'):
         assert not re.search(marker, s), (marker, s)
 
@@ -664,7 +669,7 @@ def test_suggestion_types_appear_only_for_their_cause(capsys, tmp_path):
     """One marker per suggestion type; across the whole table a type occurs only where its cause is
     (the cause is read off decide() itself). Presence at the cause is tested by the dedicated tests."""
     marker = {"lp": r"(?<![A-Za-z_])allow\s*=\s*\[|\[profiles", "egress": r"egress_allow",
-              "pin": r"\breview\b.*\block\b|\block\b.*\breview\b", "limit": r"max_calls"}
+              "pin": r"mcpwarden-gate review.*mcpwarden-gate lock|mcpwarden-gate lock.*mcpwarden-gate review", "limit": r"max_calls"}
     for scn in SCENARIOS:
         sub = tmp_path / scn["id"]
         sub.mkdir()
@@ -1024,9 +1029,12 @@ def test_missing_or_broken_policy_is_exit_2_naming_the_file(capsys, tmp_path):
     ["explain", "--event", "s-0123456789abcdef-1"],
     ["explain", "--policy", "P", "--profile", "editor", "--tool", "mail.read_inbox", "--format", "xml"],
 ])
-def test_wrong_usage_is_exit_2(argv, capsys, tmp_path):
+def test_wrong_usage_is_exit_2(argv, capsys, tmp_path, monkeypatch):
     pol = write_policy(tmp_path)
     argv = [str(pol) if a == "P" else a for a in argv]
+    cwd = tmp_path / "empty-cwd"                     # without --policy explain falls back to ./gateway.toml: none here
+    cwd.mkdir()
+    monkeypatch.chdir(cwd)
     r = run(capsys, argv)
     assert r.rc == 2 and "Traceback" not in r.both
 
@@ -1243,7 +1251,7 @@ def test_flow_events_never_suggest_switching_the_control_off(key, with_policy, l
     s = sugg(out)
     assert not re.search(r"(?i)\b(flow|integrity|rule_of_two)\b[\"'`]?\s*=\s*false", out), out
     assert re.search(r"effect", s) and re.search(r"(?i)freigabe|approv", s), s
-    for other in (r"egress_allow", r"path_args", r"\breview\b", r"\block\b"):
+    for other in (r"egress_allow", r"path_args", r"mcpwarden-gate review", r"mcpwarden-gate lock"):
         assert not re.search(other, s), (other, s)
 
 
