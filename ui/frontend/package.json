@@ -18,7 +18,7 @@
     "test": "vitest run",
     "licenses": "node scripts/check-licenses.mjs",
     "third-party": "node scripts/third-party.mjs",
-    "ci": "npm run lint && npm run typecheck && npm run test && npm run build && npm run licenses"
+    "ci": "npm run lint && npm run typecheck && npm run test && npm run build && npm run licenses && node scripts/third-party.mjs --check"
   },
   "dependencies": {
     "@fontsource-variable/jost": "5.3.0",
