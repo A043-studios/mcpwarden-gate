@@ -1,0 +1,214 @@
+@import "tailwindcss";
+
+/* Fonts of the corporate identity of A+43 (docs/SPEC-ui2.md D7): Jost (variable) for text and headings, Barlow
+   Condensed 500/700 for labels. SIL Open Font License; served from this server (font-src 'self'); Latin and
+   Latin Extended only. The files are the ones www.a043.xyz delivers. */
+@font-face {
+  font-family: "Jost Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("../node_modules/@fontsource-variable/jost/files/jost-latin-ext-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Jost Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("../node_modules/@fontsource-variable/jost/files/jost-latin-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Barlow Condensed";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 500;
+  src: url("../node_modules/@fontsource/barlow-condensed/files/barlow-condensed-latin-ext-500-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Barlow Condensed";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 500;
+  src: url("../node_modules/@fontsource/barlow-condensed/files/barlow-condensed-latin-500-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Barlow Condensed";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 700;
+  src: url("../node_modules/@fontsource/barlow-condensed/files/barlow-condensed-latin-ext-700-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Barlow Condensed";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 700;
+  src: url("../node_modules/@fontsource/barlow-condensed/files/barlow-condensed-latin-700-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/* Colour tokens. Base: white #ffffff, black #0b0b0b, beige #d8cbb6 (accent, hover and selected surfaces), grey #8a8580
+   (lines, graphics). Hex only (src/lib/contrast.test.ts parses these two blocks and checks WCAG AA).
+   The grey #8a8580 is below 4.5:1 on white, so TEXT uses the darker --muted-foreground; #8a8580 is for lines and graphics.
+   Status colours (blocked, asked, ok) are muted and never the only carrier (symbol and text always come with them);
+   beige is not a status colour. */
+:root {
+  color-scheme: light;
+  --background: #ffffff;
+  --foreground: #0b0b0b;
+  --card: #ffffff;
+  --card-foreground: #0b0b0b;
+  --muted: #f6f3ed;
+  --muted-foreground: #5c5752;
+  --accent: #d8cbb6;
+  --accent-foreground: #0b0b0b;
+  --primary: #0b0b0b;
+  --primary-foreground: #ffffff;
+  --border: #dedad3;
+  --input: #8a8580;
+  --ring: #0b0b0b;
+  --grey: #8a8580;
+  --ok: #2f6b3f;
+  --ok-bg: #e7efe6;
+  --warn: #7a5200;
+  --warn-bg: #f5ead0;
+  --bad: #9c2f26;
+  --bad-bg: #f5e0dc;
+  --series-allowed: #3a3633;
+  --series-blocked: #a8382d;
+  --series-asked: #a8741a;
+  --series-other: #8a8580;
+  --chart-1: #0b0b0b;
+  --chart-2: #5c5752;
+  --chart-3: #8a8580;
+  --chart-4: #a8382d;
+  --chart-5: #a8741a;
+  --radius: 0.25rem;
+}
+[data-theme="dark"] {
+  color-scheme: dark;
+  --background: #0b0b0b;
+  --foreground: #ffffff;
+  --card: #131211;
+  --card-foreground: #ffffff;
+  --muted: #1b1a18;
+  --muted-foreground: #aaa49b;
+  --accent: #d8cbb6;
+  --accent-foreground: #0b0b0b;
+  --primary: #ffffff;
+  --primary-foreground: #0b0b0b;
+  --border: #2e2c29;
+  --input: #8a8580;
+  --ring: #d8cbb6;
+  --grey: #8a8580;
+  --ok: #86c795;
+  --ok-bg: #14281a;
+  --warn: #dbae52;
+  --warn-bg: #2e2410;
+  --bad: #e58b80;
+  --bad-bg: #33160f;
+  --series-allowed: #d6d1c8;
+  --series-blocked: #e58b80;
+  --series-asked: #dbae52;
+  --series-other: #8a8580;
+  --chart-1: #ffffff;
+  --chart-2: #bdb7ad;
+  --chart-3: #8a8580;
+  --chart-4: #e58b80;
+  --chart-5: #dbae52;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-grey: var(--grey);
+  --color-ok: var(--ok);
+  --color-ok-bg: var(--ok-bg);
+  --color-warn: var(--warn);
+  --color-warn-bg: var(--warn-bg);
+  --color-bad: var(--bad);
+  --color-bad-bg: var(--bad-bg);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  /* small rounding, as on www.a043.xyz (2 to 6 px) */
+  --radius-sm: 2px;
+  --radius-md: 3px;
+  --radius-lg: 4px;
+  --radius-xl: 6px;
+  --font-sans: "Jost Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-label: "Barlow Condensed", "Arial Narrow", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+/* Labels, navigation, KPI titles, range switch: Barlow Condensed, upper case, letter-spaced (like "MENU" on the website) */
+@utility label-caps {
+  font-family: var(--font-label);
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+}
+
+@layer base {
+  * { border-color: var(--border); }
+  html { background: var(--background); -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  h1, h2, h3 { font-weight: 700; text-wrap: balance; }
+  :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+  code { font-family: var(--font-mono); font-size: 0.88em; overflow-wrap: anywhere; }
+}
+
+/* The logo file (a43-logo-sm.webp) is a WHITE mark on transparent. As on www.a043.xyz (.hdr-logo img): on a light
+   ground the page applies filter: invert(1) (black mark), on a dark ground filter: none (white mark). Compared with
+   the website in the browser, 30.11.2026. */
+.brand-logo { height: 26px; width: auto; filter: invert(1); }
+[data-theme="dark"] .brand-logo { filter: none; }
+
+/* SVG pattern fills of the label strip: shapes and letters, not just colour */
+.pat-bg-none { fill: var(--muted); }
+.pat-bg-U { fill: var(--warn-bg); }
+.pat-fg-U { stroke: var(--warn); fill: none; }
+.pat-bg-D { fill: var(--muted); }
+.pat-fgf-D { fill: var(--foreground); }
+.pat-bg-UD { fill: var(--bad-bg); }
+.pat-fg-UD { stroke: var(--bad); fill: none; }
+.pat-bg-other { fill: var(--accent); }
+.pat-fgf-other { fill: var(--muted-foreground); }
+
+.recharts-wrapper, .recharts-surface { outline: none; }
+.recharts-wrapper:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 4px; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
+@media print {
+  aside, header button { display: none; }
+}
