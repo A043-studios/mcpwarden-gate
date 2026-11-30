@@ -6,7 +6,7 @@ export const de = {
   nav: {
     label: "Hauptnavigation",
     overview: "Übersicht", live: "Live", sessions: "Sessions", blocks: "Blockierungen", egress: "Ziele",
-    approvals: "Freigaben", inbox: "Inbox", quarantine: "Quarantäne", policy: "Policy",
+    approvals: "Freigaben", inbox: "Inbox", quarantine: "Quarantäne", policy: "Policy", about: "Über das Projekt",
     inboxOpen: "offene Anfragen:",
     open: "Menü öffnen", close: "Menü schließen", collapse: "Seitenleiste einklappen",
   },
@@ -34,7 +34,7 @@ export const de = {
   },
   pages: {
     overview: "Übersicht", live: "Live", sessions: "Sessions", blocks: "Blockierungen", egress: "Ziele",
-    approvals: "Freigaben", inbox: "Inbox", quarantine: "Quarantäne", policy: "Policy", session: "Session",
+    approvals: "Freigaben", inbox: "Inbox", quarantine: "Quarantäne", policy: "Policy", about: "Über das Projekt", session: "Session",
   },
   chain: {
     heading: { ok: "Chain-Status: ok", warn: "Chain-Status: ok, mit Hinweisen", broken: "Chain-Status: GEBROCHEN", unknown: "Chain-Status: unbekannt" },
@@ -59,6 +59,24 @@ export const de = {
     readErrors: (n: number) => `Lesefehler: Die Anzeige kann veraltet sein (${n} seit dem Start des Servers; er liest weiter).`,
     more: (n: number) => `… und ${n} weitere`,
     details: "Details",
+  },
+  aboutPage: {
+    whatTitle: "Was mcpwarden ist",
+    what: "mcpwarden ist ein Policy-Gateway für das Model Context Protocol: Es sitzt zwischen einem KI-Client und seinen MCP-Servern, prüft jeden Tool-Aufruf gegen eine Policy und schreibt ein manipulationssichtbares Audit-Log (Hash-Kette). Dieses Dashboard liest das Log lokal und zeigt es an; es ist ein Werkzeug zum Nachvollziehen, kein Beweis.",
+    versionTitle: "Version",
+    versionLabel: "mcpwarden-ui",
+    versionUnknown: "nicht ermittelt (die Schnittstelle /api/v1/health antwortet nicht)",
+    byTitle: "Entwickelt von A+43",
+    by: "Entwickelt von A+43.",
+    byLink: "www.a043.xyz",
+    brandTitle: "Marke",
+    brand: "Die Rechte an Logo und Marke A+43 liegen bei A+43. Die MIT-Lizenz des Codes deckt die Marke nicht.",
+    licenseTitle: "Lizenzen",
+    // the numbers are checked against ui/THIRD_PARTY.md by a test (shipped direct packages, transitive packages of the bundle)
+    shippedDirect: 12,
+    shippedTransitive: 55,
+    license: (direct: number, transitive: number) => `Die ausgelieferte Oberfläche enthält ${direct} direkte Pakete und bis zu ${transitive} weitere, die im Bundle landen können (React, Recharts, Radix, Lucide und andere), alle unter freien Lizenzen (MIT, ISC, Apache-2.0, BSD, 0BSD). Die Schriften Jost und Barlow Condensed stehen unter der SIL Open Font License 1.1 und werden unverändert ausgeliefert. Die vollständige Liste steht in ui/THIRD_PARTY.md.`,
+    limitsTitle: "Was dieses Dashboard nicht belegt",
   },
   limits: {
     title: "Was dieses Dashboard nicht belegt",

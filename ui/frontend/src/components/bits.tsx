@@ -1,4 +1,5 @@
 // Small pieces the pages share. Everything from the log arrives as a prop and is rendered as a React text node.
+import { Fragment } from "react";
 import { AlertTriangle, CheckCircle2, CircleDot, CircleOff, Clock3, ShieldX, HelpCircle } from "lucide-react";
 import { de } from "@/i18n/de";
 import { own } from "@/lib/own";
@@ -13,6 +14,21 @@ export function outcomeText(outcome: string): string | undefined { return own(de
 export function groupLabel(group: string): string { return own(de.texts.groups, group) ?? group; }
 export function stateText(state: string): string { return own(de.sessions.state, state) ?? de.sessions.state.unknown ?? "?"; }
 export function stateHint(state: string): string | undefined { return own(de.sessions.stateHint, state); }
+
+/** Splits a tool name after ".", "_", "-", "/", ":" so that a break can be offered there (display only; every part stays text). */
+export function toolParts(name: string): string[] {
+  return name.split(/(?<=[._\-/:])/);
+}
+
+/** A tool name as text with a possible line break after each separator (a <wbr/> element between text nodes, never from data as HTML). */
+export function ToolName({ name }: { name: string }) {
+  const parts = toolParts(name);
+  return (
+    <code>
+      {parts.map((p, i) => <Fragment key={i}>{i > 0 ? <wbr /> : null}{p}</Fragment>)}
+    </code>
+  );
+}
 
 export function StateBadge({ state }: { state: string }) {
   const known = state === "ended" || state === "open" || state === "stale";
