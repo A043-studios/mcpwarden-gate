@@ -20,6 +20,7 @@ describe("link targets from data", () => {
   it("routes are fixed hashes", () => {
     expect(routeHref("overview")).toBe("#/");
     expect(routeHref("sessions")).toBe("#/sessions");
+    expect(routeHref("about")).toBe("#/about");
   });
 });
 
@@ -29,6 +30,7 @@ describe("parseRoute", () => {
     expect(parseRoute("#/")).toEqual({ id: "overview" });
     expect(parseRoute("#/live")).toEqual({ id: "live" });
     expect(parseRoute("#/policy")).toEqual({ id: "policy" });
+    expect(parseRoute("#/about")).toEqual({ id: "about" });
     expect(parseRoute("#/session/0123456789abcdef")).toEqual({ id: "session", sid: "0123456789abcdef" });
     expect(parseRoute("#s-0123456789abcdef-4")).toEqual({ id: "session", sid: "0123456789abcdef", anchor: "s-0123456789abcdef-4" });
   });
@@ -37,6 +39,8 @@ describe("parseRoute", () => {
     expect(parseRoute("#/session/../../x")).toBeNull();
     expect(parseRoute("#/constructor")).toBeNull();
     expect(parseRoute("#/__proto__")).toBeNull();
+    expect(parseRoute("#/about/")).toBeNull();
+    expect(parseRoute("#/About")).toBeNull();
   });
 });
 

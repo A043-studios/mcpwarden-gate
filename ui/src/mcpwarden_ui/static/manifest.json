@@ -33,10 +33,10 @@
       "sha256": "fec876d8904abf0f5c15f8f7184039aab246003c799b7187ef73bb4bb44c1ade"
     },
     {
-      "path": "assets/index-DouZxML9.js",
+      "path": "assets/index-O4OF_mw8.js",
       "content_type": "text/javascript; charset=utf-8",
-      "size": 200207,
-      "sha256": "68f1a7f90776d5f940b7967a42d777267de02ea0d77d043c89beb609a9becd0c"
+      "size": 203448,
+      "sha256": "d4cf0cb144ba77f33ace7cacdbb1dbfaf911228806d1e598eac62f5f2f58dc0e"
     },
     {
       "path": "assets/jost-latin-ext-wght-normal-BDUtSsKd.woff2",
@@ -90,7 +90,7 @@
       "path": "index.html",
       "content_type": "text/html; charset=utf-8",
       "size": 1014,
-      "sha256": "f8cdbdb6dd09f0842c62e3a385f4626af9521a2931aefee87c73bdd89b42fd87"
+      "sha256": "30c9a407849d68340827d8049dec003c5d4e4ae9bbf9fc9d1ddb4becf0a531cb"
     },
     {
       "path": "theme-init.js",

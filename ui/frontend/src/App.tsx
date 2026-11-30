@@ -14,6 +14,7 @@ import type { Transport } from "@/lib/api";
 import { shortSid } from "@/lib/format";
 import { pageTitle } from "@/lib/title";
 import type { Route } from "@/lib/safe-href";
+import { AboutPage } from "@/pages/about";
 import { InboxPage } from "@/pages/inbox";
 import { LivePage } from "@/pages/live";
 import { ApprovalsPage, BlocksPage, EgressPage, QuarantinePage } from "@/pages/lists";
@@ -34,6 +35,7 @@ function Page({ d, route }: { d: Dashboard; route: Route }) {
     case "quarantine": return <QuarantinePage d={d} />;
     case "policy": return <PolicyPage d={d} />;
     case "inbox": return <InboxPage d={d} />;
+    case "about": return <AboutPage d={d} />;
   }
 }
 
