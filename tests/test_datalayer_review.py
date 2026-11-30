@@ -161,9 +161,12 @@ def test_verify_log_and_build_model_do_not_raise_for_hostile_depth():
     rec = {"v": 2, "session_id": SID1, "seq": 0, "ts": 1.0, "event": "session_start", "x": node,
            "prev_hash": GENESIS, "hash": "0" * 64}
     res = ev.verify_log([rec])
-    assert res["ok"] is False and any(p.startswith("unhashable_record") for p in res["problems"])
+    # Python 3.11 cannot hash a list nested 1500 deep (RecursionError, reported as unhashable_record); from 3.12 on
+    # the C encoder copes, and the record is then simply a hash mismatch. Either way: no exception, chain not ok.
+    flagged = ("unhashable_record", "hash_mismatch")
+    assert res["ok"] is False and any(p.startswith(flagged) for p in res["problems"])
     m = logmodel.build_model([rec])
-    assert m["chain"]["ok"] is False and "unhashable_record" in codes(m)
+    assert m["chain"]["ok"] is False and any(c in codes(m) for c in flagged)
     json.dumps(m)
 
 

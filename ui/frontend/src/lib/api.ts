@@ -1,0 +1,168 @@
+// The one place that talks to the server. The token lives in this module's memory only (never in storage,
+// a cookie or the address bar: takeCredential removes it from the fragment at once).
+// A Transport is the seam for the development fixtures (src/mock, loaded only by the Vite dev server).
+import { parseCredential, TOKEN_SHAPE, type Credential } from "./credential";
+import { cleanInbox, validRequestId } from "./inbox";
+import { validSid } from "./safe-href";
+import type { EventPage, Health, InboxRequest, Model, PolicyView, Stats, StatsParams } from "./types";
+import { validateHealth, validateModel, validatePage, validatePolicy, validateStats } from "./validate";
+
+let token = "";
+
+export function hasToken(): boolean {
+  return token !== "";
+}
+
+/** Takes "#t=" or "#c=" from the address and removes the whole fragment from the address bar. */
+export function takeCredential(): Credential | null {
+  const cred = parseCredential(window.location.hash);
+  if (cred === null) return null;
+  window.history.replaceState(null, "", window.location.pathname + window.location.search);
+  if (cred.kind === "t") token = cred.value;
+  return cred;
+}
+
+export class NetError extends Error {
+  status: number;
+  constructor(status: number) {
+    super("net");
+    this.status = status;
+  }
+}
+/** NetError status of an answer that is JSON but not what the page reads. */
+export const BAD = -2;
+
+function headers(): Record<string, string> {
+  return { Authorization: `Bearer ${token}`, Accept: "application/json" };
+}
+
+/** Request init for the event stream (the built-in event-source class cannot send a header). */
+export function streamInit(signal: AbortSignal): RequestInit {
+  return { headers: { Authorization: `Bearer ${token}`, Accept: "text/event-stream" }, cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer", signal };
+}
+
+const FETCH_BASE = { cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer" } as const;
+
+export async function getJson(path: string, signal?: AbortSignal): Promise<unknown> {
+  let res: Response;
+  try {
+    res = await fetch(path, { ...FETCH_BASE, headers: headers(), signal: signal ?? null });
+  } catch {
+    throw new NetError(0);
+  }
+  if (!res.ok) throw new NetError(res.status);
+  try {
+    return await res.json();
+  } catch {
+    throw new NetError(-1); // not JSON: broken, not retried in a loop
+  }
+}
+
+/** Trades the one-time code for the token (the one endpoint that needs no bearer token). */
+export async function redeemCode(code: string): Promise<boolean> {
+  try {
+    const res = await fetch("/api/v1/handoff", { ...FETCH_BASE, headers: { "X-Handoff": code, Accept: "application/json" } });
+    if (!res.ok) return false;
+    const body: unknown = await res.json();
+    const t = body && typeof body === "object" ? (body as { token?: unknown }).token : undefined;
+    if (typeof t !== "string" || !TOKEN_SHAPE.test(t)) return false;
+    token = t;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function statsQuery(p: StatsParams): string {
+  const q = new URLSearchParams();
+  q.set("from", String(Math.floor(p.from)));
+  q.set("to", String(Math.floor(p.to)));
+  q.set("bucket", p.bucket);
+  if (p.profile) q.set("profile", p.profile);
+  return q.toString();
+}
+
+export type Decision = "grant" | "deny";
+
+export interface Transport {
+  model(): Promise<Model>;
+  /** `signal` cancels the request (a newer one replaces it, or the page that needs it was left). */
+  stats(p: StatsParams, signal?: AbortSignal): Promise<Stats>;
+  health(): Promise<Health | null>;
+  /** One page of the events of a session, by cursor (the index of the next row). */
+  sessionPage(sid: string, cursor: number, limit: number): Promise<EventPage>;
+  policy(): Promise<PolicyView>;
+  /** The open requests of the inbox; a NetError(404) when the server runs without --inbox. */
+  inbox(): Promise<{ requests: InboxRequest[]; invalid: number }>;
+  /** The one request of this page that is not a GET. Called only from the click handler of a button. */
+  decide(id: string, decision: Decision): Promise<void>;
+}
+
+// ---- the approvals inbox (only with --inbox): the CSRF value of this server process, kept in memory
+const CSRF_SHAPE = /^[A-Za-z0-9_-]{8,64}$/;
+let csrf = "";
+
+async function getCsrf(): Promise<string> {
+  if (csrf) return csrf;
+  const r = await getJson("/api/v1/inbox/csrf");
+  const v = r !== null && typeof r === "object" ? (r as { csrf?: unknown }).csrf : undefined;
+  if (typeof v !== "string" || !CSRF_SHAPE.test(v)) throw new NetError(-1);
+  csrf = v;
+  return csrf;
+}
+
+async function postDecision(id: string, decision: Decision): Promise<void> {
+  if (!validRequestId(id) || (decision !== "grant" && decision !== "deny")) throw new NetError(BAD);
+  const value = await getCsrf();
+  let res: Response;
+  try {
+    res = await fetch(`/api/v1/inbox/${id}/decision`, {
+      ...FETCH_BASE, method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "X-MWG-CSRF": value, Accept: "application/json" },
+      body: JSON.stringify({ decision }),
+    });
+  } catch {
+    throw new NetError(0);
+  }
+  if (res.status === 403) csrf = ""; // the value may be stale (a restarted server): fetch it again next time
+  if (!res.ok) throw new NetError(res.status);
+}
+
+export const realTransport: Transport = {
+  async model() {
+    const m = await getJson("/api/v1/model");
+    if (validateModel(m) !== null) throw new NetError(BAD);
+    return m as Model;
+  },
+  async stats(p, signal) {
+    const s = await getJson(`/api/v1/stats?${statsQuery(p)}`, signal);
+    if (validateStats(s) !== null) throw new NetError(BAD);
+    return s as Stats;
+  },
+  async health() {
+    try {
+      const h = await getJson("/api/v1/health");
+      return validateHealth(h) ? h : null;
+    } catch {
+      return null;
+    }
+  },
+  async sessionPage(sid, cursor, limit) {
+    if (!validSid(sid) || !Number.isInteger(cursor) || cursor < 0) throw new NetError(BAD);
+    const p = await getJson(`/api/v1/sessions/${sid}?cursor=${cursor}&limit=${Math.min(500, Math.max(1, Math.floor(limit)))}`);
+    if (validatePage(p) !== null) throw new NetError(BAD);
+    return p as EventPage;
+  },
+  async policy() {
+    const p = await getJson("/api/v1/policy");
+    if (validatePolicy(p) !== null) throw new NetError(BAD);
+    return p as PolicyView;
+  },
+  async inbox() {
+    const body = await getJson("/api/v1/inbox");
+    const clean = cleanInbox(body, performance.now());
+    if (clean === null) throw new NetError(BAD);
+    return clean;
+  },
+  decide: postDecision,
+};

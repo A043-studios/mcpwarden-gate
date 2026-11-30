@@ -219,7 +219,8 @@ class LogTail:
         self._last_check: float | None = None
         self._rot = 0                             # where the sampling full check goes on
         self._version = 0
-        self._text: str | None = None             # the model, as JSON
+        self._epoch = 0                           # restarts from zero (a stamp of the held rows changes with it)
+        self._text: str | None = None            # the model, as JSON
         self._text_version = -1
         self._text_key = None
         self._built_at = 0.0
@@ -285,6 +286,29 @@ class LogTail:
             m = json.loads(self._text)
             m["chain"]["stale_model"] = self._stale_model
             return m
+
+    def records_stamp(self) -> tuple:
+        """What the held rows are, as a small value that changes exactly when they do (``records()`` of two
+        equal stamps are the same rows): the number of restarts from zero and, per file in reading order, its
+        name and the number of rows held. Cheap (no copy of the rows): a cache of anything computed from
+        ``records()`` is valid for one stamp."""
+        with self._lock:
+            return self._stamp()
+
+    def records(self) -> tuple[tuple, list]:
+        """``(stamp, rows)``: all held rows in the order of the model (files in reading order). The rows are
+        the slim copies the model is built from (``_KEEP`` fields only: no argument value, no raw line), shared
+        with the tail and **not to be changed** by the caller; the list is the caller's own. This is the way to
+        count over every row, not over the model's timeline cut to the last 2000 events per session; the
+        total stays bounded by ``MAX_RECORDS`` and ``MAX_TOTAL_BYTES``, the list only holds references."""
+        with self._lock:
+            rows: list[dict] = []
+            for fs in self._ordered_files():
+                rows.extend(fs.records)
+            return self._stamp(), rows
+
+    def _stamp(self) -> tuple:
+        return (self._epoch, tuple((fs.name, len(fs.records)) for fs in self._ordered_files()))
 
     # ------------------------------------------------------------------ scanning
     def _scan(self, now: float, new: list) -> bool:
@@ -616,6 +640,7 @@ class LogTail:
             if fs.removed:
                 self._gone.add(name)
         self._files = {}
+        self._epoch += 1
         self._index_sig, self._index_starts = None, {}
         self._stale, self._flags = frozenset(), frozenset()
         self._sid_owner, self._overlap, self._overlap_res, self._overlap_version = {}, False, None, -1

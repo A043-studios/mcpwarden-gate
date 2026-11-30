@@ -1,22 +1,165 @@
-name: tests
+name: ci
+
+# Tests for the gateway (src/) and the dashboard (ui/), a packaging check, and a policy-diff gate for pull requests.
+# Actions are pinned by commit SHA (the tag is in the comment); dependabot proposes updates (.github/dependabot.yml).
 
 on:
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    name: tests (${{ matrix.os }}, python ${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     strategy:
+      fail-fast: false
       matrix:
+        os: [ubuntu-latest]
         python-version: ["3.11", "3.12", "3.13"]
+        include:
+          - os: macos-latest
+            python-version: "3.12"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
-      - run: pip install pytest "mcp>=2"
-      - run: pytest -v
-      - run: python demo/run_demo.py
-      - run: python demo/ablation.py
-      - run: PYTHONPATH=src python -m mcpwarden_gate review --policy gateway.toml
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"            # the dashboard's JS logic tests and syntax checks run under node
+      - name: install test tools
+        run: python -m pip install pytest "mcp>=2"
+      - name: Chrome for the browser test under the CSP (ubuntu, python 3.12 only)
+        if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
+        run: google-chrome --version
+      - name: tests (gateway + dashboard; pytest.ini pythonpath covers src and ui/src)
+        env:
+          # ui/tests/test_browser_csp.py drives a real Chrome. In the one lane that has it (ubuntu, python 3.12) a missing
+          # Chrome is an error, not a skip; the other lanes skip the file so that they do not run longer.
+          REQUIRE_BROWSER: ${{ matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12' && '1' || 'no' }}
+          NO_BROWSER: ${{ matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12' && 'no' || '1' }}
+        run: python -m pytest -q -p no:cacheprovider -ra --durations=15
+      - name: demo and ablation
+        run: |
+          python demo/run_demo.py
+          python demo/ablation.py
+      - name: the shipped policy is reviewable
+        run: PYTHONPATH=src python -m mcpwarden_gate review --policy gateway.toml
+
+  frontend:
+    name: frontend (lint, types, tests, build, licenses)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: ui/frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "20"             # the version the lockfile was made and tested with (engines: >=20.14)
+      - name: install exactly the lockfile, no package scripts
+        run: npm ci --ignore-scripts
+      - name: lint (rules of docs/SPEC-ui2.md D5)
+        run: npm run lint
+      - name: types
+        run: npm run typecheck
+      - name: unit tests (pure logic, lint rules, colour contrast)
+        run: npm test
+      - name: build (checks the output for the strict CSP; writes dist/manifest.json)
+        run: npm run build
+      - name: licenses and supply chain (allowlist, integrity, exact versions)
+        run: npm run licenses
+      - name: ui/THIRD_PARTY.md is up to date
+        run: node scripts/third-party.mjs --check
+      - name: the checked-in build is reproducible (a rebuild must not change ui/src/mcpwarden_ui/static)
+        run: |
+          npm run build:install
+          git diff --exit-code -- ../src/mcpwarden_ui/static
+          test -z "$(git status --porcelain -- ../src/mcpwarden_ui/static)"
+
+  packaging:
+    name: install both packages and run the commands
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: build a clean environment and install from the checkout
+        run: |
+          python -m venv /tmp/pkgenv
+          /tmp/pkgenv/bin/pip install --quiet .
+          /tmp/pkgenv/bin/pip install --quiet ./ui
+      - name: commands and static files
+        run: |
+          cd "$RUNNER_TEMP"
+          /tmp/pkgenv/bin/mcpwarden-gate --help > /dev/null
+          /tmp/pkgenv/bin/mcpwarden-ui --help > /dev/null
+          /tmp/pkgenv/bin/mcpwarden-gate scan --help > /dev/null
+          /tmp/pkgenv/bin/python - <<'PY'
+          # every file that manifest.json lists is in the installed package, byte for byte (assets/ and brand/ too)
+          import hashlib, json
+          import importlib.resources as r
+          root = r.files("mcpwarden_ui").joinpath("static")
+          manifest = json.loads(root.joinpath("manifest.json").read_text(encoding="utf-8"))
+          assert manifest["files"], "empty manifest"
+          for f in manifest["files"]:
+              data = root.joinpath(f["path"]).read_bytes()
+              assert hashlib.sha256(data).hexdigest() == f["sha256"], f["path"]
+          print("static files present and intact:", len(manifest["files"]))
+          PY
+          # and the server accepts the installed build (it checks the manifest at the start)
+          printf '' > "$RUNNER_TEMP/empty.jsonl"
+          /tmp/pkgenv/bin/mcpwarden-ui --log "$RUNNER_TEMP/empty.jsonl" --port 0 --no-open > "$RUNNER_TEMP/ui.out" &
+          sleep 3; grep -q listening "$RUNNER_TEMP/ui.out"; kill %1
+
+  policy-diff:
+    name: policy diff against the base branch
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: diff gateway.toml (base → this branch); fails if it widens what the policy allows
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if git cat-file -e "origin/${BASE_REF}:gateway.toml" 2>/dev/null; then
+            git show "origin/${BASE_REF}:gateway.toml" > "$RUNNER_TEMP/base.toml"
+            set +e
+            PYTHONPATH=src python -m mcpwarden_gate diff "$RUNNER_TEMP/base.toml" gateway.toml --fail-on widening > "$RUNNER_TEMP/diff.txt" 2>&1
+            rc=$?
+            set -e
+            { echo '### Policy diff (gateway.toml)'; echo '```'; cat "$RUNNER_TEMP/diff.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            cat "$RUNNER_TEMP/diff.txt"
+            exit $rc
+          else
+            echo "gateway.toml does not exist on the base branch: nothing to compare"
+          fi

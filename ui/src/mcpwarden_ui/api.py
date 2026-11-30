@@ -10,9 +10,10 @@ import json
 import re
 import threading
 import time
+from pathlib import Path
 from urllib.parse import parse_qsl
 
-from mcpwarden_gate import logmodel
+from mcpwarden_gate import logmodel, logstats
 from mcpwarden_gate.logtail import LogTail
 
 from . import __version__
@@ -24,6 +25,9 @@ REFRESH_EVERY = 5.0       # seconds: rebuild the cached model even without news 
 _SID = re.compile(r"[0-9a-f]{16}\Z")
 _DIGITS = re.compile(r"-?[0-9]{1,12}\Z")
 _CURSOR = re.compile(r"[0-9]{1,12}\Z")
+_EPOCH = re.compile(r"[0-9]{1,12}(\.[0-9]{1,6})?\Z")      # seconds since the epoch: no sign, no exponent, no NaN
+STATS_MAX_AGE = 2.0       # seconds: a result for the same parameters younger than this is served again (stats_age_s)
+MAX_STATS_CACHE = 32      # answers of /stats that are kept (one per state of the log and set of parameters)
 
 
 def dumps(obj) -> bytes:
@@ -36,8 +40,13 @@ class Hub:
     ``version`` rises whenever the cached model changed; ``rewrites`` counts rewrites seen. Waiters
     (``wait``) are woken at every change and at ``close``."""
 
-    def __init__(self, path, *, stale_after: float = 300.0, interval: float = 1.0, allow: list[str] | None = None):
+    def __init__(self, path, *, stale_after: float = 300.0, interval: float = 1.0, allow: list[str] | None = None,
+                 policy_path=None):
         self.tail = LogTail(path, stale_after=stale_after)
+        # names (never paths) of the log and of the policy file, made visible and cut like every string of the model; they
+        # tell the page which source it shows (``source`` of the model). ``policy_name`` is None without --policy.
+        self.source = {"log_name": logmodel.visible(Path(str(path)).name, logmodel.MAX_NAME),
+                       "policy_name": None if policy_path is None else logmodel.visible(Path(str(policy_path)).name, logmodel.MAX_NAME)}
         self.allow = None if allow is None else sorted(str(a).lower() for a in allow)   # egress allowlist of the policy
         self.interval = interval
         self._cond = threading.Condition()
@@ -51,6 +60,11 @@ class Hub:
         self._sessions: dict[str, dict] = {}
         self._hint: dict = {"changed": True, "last_seq": {}, "chain_ok": True, "read_errors": 0}
         self._built = 0.0
+        self._stats_lock = threading.Lock()
+        self._stats_cache: dict = {}
+        self.stats_max_age = STATS_MAX_AGE            # seconds an answer of /stats may be served again while the log grows
+        self.clock = time.monotonic
+        self.stats_builds = 0                       # how many times the statistics were computed (not served from the cache)
         self._stale_pending = False
         self._thread: threading.Thread | None = None
 
@@ -119,6 +133,7 @@ class Hub:
         self._built = time.monotonic()
         self._stale_pending = bool(model.get("chain", {}).get("stale_model"))
         events = model.pop("events", {})
+        model["source"] = dict(self.source)
         if self.allow is not None:                         # LogTail knows no policy: the comparison is made here
             for row in model.get("egress", []):
                 row["allowed"] = logmodel.host_allowed(row["host"], self.allow)
@@ -136,6 +151,50 @@ class Hub:
                 self._hint = {"changed": True, "last_seq": last_seq, "chain_ok": bool(model["chain"]["ok"]),
                               "version": self.version, "read_errors": self.errors}
                 self._cond.notify_all()
+
+    def stats(self, from_, to, bucket: str | None, profile: str | None) -> bytes:
+        """The body of ``/api/v1/stats`` for these parameters (``ValueError`` for a parameter that is not valid).
+
+        Counted over every row the tail holds (``LogTail.records``), not over the model's timeline. For one set of
+        parameters the newest answer is kept (at most ``MAX_STATS_CACHE`` sets). While the log does not change a
+        repeated request is a dictionary lookup (``stats_age_s`` 0). While it grows, an answer that is younger than
+        ``stats_max_age`` seconds (2) is served again, with ``stats_age_s`` = its age: under a steady stream of rows
+        the page cannot make the server compute the statistics more than once in that time. Concurrent requests
+        are served one after the other (a lock), the second finds the result of the first. The read is as old as
+        the last poll (at most one interval)."""
+        logstats.validate(from_, to, bucket, profile)               # a bad parameter costs nothing
+        params = (from_, to, bucket, profile or None)
+        with self._stats_lock:
+            hit = self._stats_hit(params, self.tail.records_stamp())
+            if hit is not None:
+                return hit
+            stamp, rows = self.tail.records()
+            hit = self._stats_hit(params, stamp)
+            if hit is not None:
+                return hit
+            data = logstats.build_stats(rows, from_=from_, to=to, bucket=bucket, profile=profile or None,
+                                        allow=self.allow)
+            rows = None
+            data["stats_age_s"] = 0
+            body = dumps(data)
+            self.stats_builds += 1
+            self._stats_cache.pop(params, None)
+            self._stats_cache[params] = (stamp, self.clock(), body, data)
+            while len(self._stats_cache) > MAX_STATS_CACHE:
+                self._stats_cache.pop(next(iter(self._stats_cache)))          # the oldest
+            return body
+
+    def _stats_hit(self, params, stamp) -> bytes | None:
+        entry = self._stats_cache.get(params)
+        if entry is None:
+            return None
+        c_stamp, built, body, data = entry
+        if c_stamp == stamp:
+            return body
+        age = self.clock() - built
+        if age < self.stats_max_age:
+            return dumps(dict(data, stats_age_s=round(max(age, 0.1), 1)))
+        return None
 
     # ------------------------------------------------------------------ what clients read
     def wait(self, version: int, timeout: float) -> int:
@@ -222,6 +281,27 @@ def route(hub: Hub, policy_json: bytes, path: str, query: str, inbox=None) -> by
         return hub.overview()
     if path == "/api/v1/policy":
         return policy_json
+    if path == "/api/v1/stats":
+        q = _query(query)
+        if set(q) - {"from", "to", "bucket", "profile"}:
+            raise ApiError(400, "bad_request")
+        times = {}
+        for key in ("from", "to"):
+            if key in q:
+                if not _EPOCH.match(q[key]):
+                    raise ApiError(400, "bad_request")
+                num = float(q[key])
+                times[key] = int(num) if num.is_integer() else num
+        bucket = q.get("bucket")
+        if bucket is not None and bucket not in logstats.BUCKETS:
+            raise ApiError(400, "bad_request")
+        profile = q.get("profile") or None
+        if profile is not None and len(profile) > 200:
+            raise ApiError(400, "bad_request")
+        try:
+            return hub.stats(times.get("from"), times.get("to"), bucket, profile)
+        except ValueError:                                # from > to, a range over 366 days, a time out of range
+            raise ApiError(400, "bad_request") from None
     if path.startswith("/api/v1/sessions/"):
         sid = path[len("/api/v1/sessions/"):]
         if not (_SID.match(sid) or sid == "n1"):

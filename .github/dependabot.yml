@@ -1,0 +1,19 @@
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+  # The new interface (ui/frontend): exact versions are pinned in package.json and the lockfile; dependabot proposes
+  # bumps, grouped so that one review covers a week. After a bump: npm run third-party (ui/THIRD_PARTY.md) and npm run licenses.
+  - package-ecosystem: "npm"
+    directory: "/ui/frontend"
+    schedule:
+      interval: "weekly"
+    versioning-strategy: "increase"
+    open-pull-requests-limit: 5
+    groups:
+      frontend-runtime:
+        dependency-type: "production"
+      frontend-tooling:
+        dependency-type: "development"

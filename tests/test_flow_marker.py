@@ -508,8 +508,12 @@ def test_api_answers_do_not_contain_argument_values_or_raw_controls(server):
 
 
 # =========================================================================== static check of the delivered frontend
+FRONTEND_SRC = UISRC.parent / "frontend" / "src"        # the interface is React (docs/SPEC-ui2.md): its own source text
+
+
 def js_files():
-    return sorted(p for p in STATIC.iterdir() if p.suffix in (".js", ".html"))
+    return sorted(p for p in FRONTEND_SRC.rglob("*") if p.suffix in (".ts", ".tsx") and ".test." not in p.name
+                  and "mock" not in p.parts)
 
 
 def all_frontend_text() -> str:
@@ -521,8 +525,9 @@ def test_the_frontend_names_the_card_flow_schutz():
 
 
 def test_the_flow_schutz_card_lives_in_the_session_view():
-    text = (STATIC / "views.js").read_text(encoding="utf-8")
-    assert "Flow-Schutz" in text
+    # the card is a component of the session page (pages/session.tsx), its words are in i18n/de.ts
+    assert "FlowCard" in (FRONTEND_SRC / "pages" / "session.tsx").read_text(encoding="utf-8")
+    assert "Flow-Schutz" in (FRONTEND_SRC / "i18n" / "de.ts").read_text(encoding="utf-8")
 
 
 def test_the_frontend_reads_the_model_fields_it_shows():
@@ -551,38 +556,32 @@ def test_the_control_name_comes_from_the_model_next_to_the_trigger_text():
     assert re.search(r"ausgelöst bei seq.{0,400}flow_trigger_control|flow_trigger_control.{0,400}ausgelöst bei seq", text, re.S)
 
 
-@unclear("where exactly the strip legend lives (strip.js or views.js) is not specified")
+@unclear("where exactly the strip legend lives is not specified")
 def test_the_label_strip_marks_the_first_trigger_and_the_legend_says_so():
-    strip = (STATIC / "strip.js").read_text(encoding="utf-8")
-    views = (STATIC / "views.js").read_text(encoding="utf-8")
+    strip = (FRONTEND_SRC / "components" / "session-strip.tsx").read_text(encoding="utf-8")
+    views = (FRONTEND_SRC / "pages" / "session.tsx").read_text(encoding="utf-8")
     assert "flow_trigger" in strip or "flow_trigger" in views
     assert re.search(r"(?i)flow", strip), "the strip's mark/legend should speak of the flow protection"
 
 
 def test_the_frontend_never_uses_storage_or_innerhtml_for_the_new_texts():
     text = all_frontend_text()
-    assert "localStorage" not in text and "sessionStorage" not in text
-    views = (STATIC / "views.js").read_text(encoding="utf-8")
-    assert "innerHTML" not in views
+    assert "sessionStorage" not in text and "innerHTML" not in text and "dangerouslySetInnerHTML" not in text
+    assert "localStorage" not in (FRONTEND_SRC / "pages" / "session.tsx").read_text(encoding="utf-8")   # only the theme uses it
 
 
 def test_the_delivered_frontend_is_the_checked_one(server):
-    """The static files really are served (no token), and what is served carries the card name."""
+    """The build really is served (no token) and is the checked-in one; the bundle carries the card's field names."""
+    import hashlib
+    import json
     status, body = server.get("/", auth=False)
     assert status == 200
-    modules, seen, todo = {}, set(), ["/app.js"]
-    while todo:
-        path = todo.pop()
-        if path in seen:
-            continue
-        seen.add(path)
-        st, data = server.get(path, auth=False)
-        assert st == 200, path
-        text = data.decode("utf-8")
-        modules[path] = text
-        for m in re.finditer(r"""from\s+["']\./([A-Za-z0-9_.\-]+\.js)["']""", text):
-            todo.append("/" + m.group(1))
-    joined = "\n".join(modules.values())
+    manifest = json.loads((STATIC / "manifest.json").read_text(encoding="utf-8"))
+    served = {}
+    for f in manifest["files"]:
+        st, data = server.get("/" + f["path"], auth=False)
+        assert st == 200, f["path"]
+        assert hashlib.sha256(data).hexdigest() == f["sha256"], f["path"]
+        served[f["path"]] = data
+    joined = "\n".join(d.decode("utf-8") for k, d in served.items() if k.endswith(".js"))
     assert "Flow-Schutz" in joined and "flow_trigger_seq" in joined
-    for name, text in modules.items():
-        assert text == (STATIC / name.lstrip("/")).read_text(encoding="utf-8"), name
