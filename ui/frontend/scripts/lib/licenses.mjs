@@ -57,13 +57,19 @@ export function collect() {
   for (const [n, v] of Object.entries(pkg.dependencies ?? {})) direct.set(n, { range: v, kind: "dependency" });
   for (const [n, v] of Object.entries(pkg.devDependencies ?? {})) direct.set(n, { range: v, kind: "devDependency" });
 
+  // Platform binaries (listed as optionalDependencies of another package) are installed only on the machine they
+  // fit. Their license is therefore NEVER read from the installed package.json: it is inherited from the parent
+  // below, so the result is the same on every machine (macOS and the Linux runner of the CI).
+  const platformNames = new Set();
+  for (const v of Object.values(lock.packages ?? {})) for (const c of Object.keys(v.optionalDependencies ?? {})) platformNames.add(c);
+
   const rows = [];
   const byName = new Map();
   for (const [path, v] of Object.entries(lock.packages ?? {})) {
     if (path === "") continue;
     const name = v.name ?? nameOf(path);
     let license = typeof v.license === "string" ? v.license : undefined;
-    if (!license) {
+    if (!license && !platformNames.has(name)) {
       const file = join(ROOT, path, "package.json");
       if (existsSync(file)) license = licenseOfManifest(JSON.parse(readFileSync(file, "utf8")));
     }

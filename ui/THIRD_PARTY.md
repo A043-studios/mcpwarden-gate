@@ -321,7 +321,7 @@ Jost and Barlow Condensed fonts, class-variance-authority, clsx, tailwind-merge)
 | @esbuild/android-arm | 0.25.12 | MIT (as its parent package) |
 | @esbuild/android-arm64 | 0.25.12 | MIT (as its parent package) |
 | @esbuild/android-x64 | 0.25.12 | MIT (as its parent package) |
-| @esbuild/darwin-arm64 | 0.25.12 | MIT |
+| @esbuild/darwin-arm64 | 0.25.12 | MIT (as its parent package) |
 | @esbuild/darwin-x64 | 0.25.12 | MIT (as its parent package) |
 | @esbuild/freebsd-arm64 | 0.25.12 | MIT (as its parent package) |
 | @esbuild/freebsd-x64 | 0.25.12 | MIT (as its parent package) |
@@ -346,7 +346,7 @@ Jost and Barlow Condensed fonts, class-variance-authority, clsx, tailwind-merge)
 | @rollup/rollup-android-arm-eabi | 4.69.1 | MIT (as its parent package) |
 | @rollup/rollup-android-arm64 | 4.69.1 | MIT (as its parent package) |
 | @rollup/rollup-android-x64 | 4.69.1 | MIT (as its parent package) |
-| @rollup/rollup-darwin-arm64 | 4.69.1 | MIT |
+| @rollup/rollup-darwin-arm64 | 4.69.1 | MIT (as its parent package) |
 | @rollup/rollup-darwin-x64 | 4.69.1 | MIT (as its parent package) |
 | @rollup/rollup-freebsd-arm64 | 4.69.1 | MIT (as its parent package) |
 | @rollup/rollup-freebsd-x64 | 4.69.1 | MIT (as its parent package) |
@@ -370,7 +370,7 @@ Jost and Barlow Condensed fonts, class-variance-authority, clsx, tailwind-merge)
 | @rollup/rollup-win32-x64-gnu | 4.69.1 | MIT (as its parent package) |
 | @rollup/rollup-win32-x64-msvc | 4.69.1 | MIT (as its parent package) |
 | @tailwindcss/oxide-android-arm64 | 4.3.5 | MIT (as its parent package) |
-| @tailwindcss/oxide-darwin-arm64 | 4.3.5 | MIT |
+| @tailwindcss/oxide-darwin-arm64 | 4.3.5 | MIT (as its parent package) |
 | @tailwindcss/oxide-darwin-x64 | 4.3.5 | MIT (as its parent package) |
 | @tailwindcss/oxide-freebsd-x64 | 4.3.5 | MIT (as its parent package) |
 | @tailwindcss/oxide-linux-arm-gnueabihf | 4.3.5 | MIT (as its parent package) |
@@ -381,9 +381,9 @@ Jost and Barlow Condensed fonts, class-variance-authority, clsx, tailwind-merge)
 | @tailwindcss/oxide-wasm32-wasi | 4.3.5 | MIT (as its parent package) |
 | @tailwindcss/oxide-win32-arm64-msvc | 4.3.5 | MIT (as its parent package) |
 | @tailwindcss/oxide-win32-x64-msvc | 4.3.5 | MIT (as its parent package) |
-| fsevents | 2.3.3 | MIT |
+| fsevents | 2.3.3 | MIT (as its parent package) |
 | lightningcss-android-arm64 | 1.33.0 | MPL-2.0 (as its parent package) (development-only exception) |
-| lightningcss-darwin-arm64 | 1.33.0 | MPL-2.0 (development-only exception) |
+| lightningcss-darwin-arm64 | 1.33.0 | MPL-2.0 (as its parent package) (development-only exception) |
 | lightningcss-darwin-x64 | 1.33.0 | MPL-2.0 (as its parent package) (development-only exception) |
 | lightningcss-freebsd-x64 | 1.33.0 | MPL-2.0 (as its parent package) (development-only exception) |
 | lightningcss-linux-arm-gnueabihf | 1.33.0 | MPL-2.0 (as its parent package) (development-only exception) |
