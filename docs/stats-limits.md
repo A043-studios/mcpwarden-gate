@@ -1,0 +1,26 @@
+# Statistik (`logstats`, `GET /api/v1/stats`): Was das nicht kann
+
+Gilt zusätzlich zu `docs/ui-data-limits.md`. Spec: `docs/SPEC-ui2.md`, Teil 3.
+
+## Was gezählt wird
+- **Alle gelesenen Records**, nicht die auf 2.000 Ereignisse je Session gekürzte Zeitleiste des Modells. Quelle im Dashboard: `LogTail.records()` (die schlanken Kopien, die das Modell ohnehin hält; der Speicher wächst nicht, es sind nur Verweise). Es gelten die Grenzen von `LogTail` (1.000.000 Zeilen, 256 MB, neueste 5.000 Dateien); was dort nicht gelesen wird, fehlt auch hier, und das Modell nennt es als Befund.
+- **Zählregeln wie das Modell.** Session = gültige 16-Hex-`session_id` einer v2-Zeile, dazu die Pseudo-Session der v1-Zeilen vor der ersten v2-Zeile; v1-Zeilen danach, v2-Zeilen ohne gültige ID und Nicht-Objekte zählen nirgends. Aufrufe = `call_allowed`, `call_blocked`, `call_denied` (älterer Name, zählt als blockiert), `call_unknown`, `call_failed`. `asked`, `granted`, `stamped`, `denied` sind die `approval_*`-Ereignisse. Ziele = `destinations` jeder Zeile (je Zeile und Host einmal); `allowed` über `logmodel.host_allowed`. Für „Alles“ (ohne `from`/`to`) und Logs mit durchweg gültiger Zeit sind die Summen gleich denen von `build_model` (Test).
+- **`sessions`** zählt die Sessions, die im Zeitraum mindestens eine Zeile haben (mit Profil-Filter nur die des Profils), nicht die, die im Zeitraum begonnen haben.
+- **`foreign_destinations`** = Zahl der verschiedenen Hosts im Zeitraum, die nicht auf der Allowlist stehen. **Ohne `--policy` ist sie 0** (nicht „unbekannt“; die Spalte `hosts[].allowed` ist dann `null`).
+
+## Zeit
+- UTC, ganze Vielfache der Bucketgröße ab der Epoche (`hour` 3.600 s, `day` 86.400 s, `week` 604.800 s; eine Woche beginnt deshalb **donnerstags 00:00 UTC**, nicht montags).
+- Der Zeitraum ist beidseitig geschlossen (`from <= ts <= to`). `previous` ist der gleich lange Zeitraum davor, halboffen (`from - Länge <= ts < from`), und `null`, wenn dort keine gezählte Zeile liegt, bei Länge 0 und bei „Alles“. Es gibt in der Antwort keine Quote und keine Division, nur Zahlen; der Vergleich (und das „–“) ist Sache der Anzeige.
+- Die Reihe ist **dicht** (jeder Abschnitt des Zeitraums, auch leere). Höchstens 500 Abschnitte: ist der verlangte `bucket` zu fein, wird er gröber (hour, day, week) und `truncated.bucket_coarsened` ist 1; `range.bucket` nennt den tatsächlichen. Ohne `bucket` wählt die Statistik den feinsten, der passt (nicht als „gröber gemacht“ gemeldet). Passt selbst `week` nicht (nur bei „Alles“ über mehr als 9 Jahre), zeigt die Reihe die neuesten 500 Abschnitte (`truncated.buckets_dropped`); die Summen zählen trotzdem alles.
+- Ein angefragter Zeitraum ist höchstens 366 Tage lang (sonst 400). Fehlt eine Grenze, wird sie aus den Daten genommen (erste/letzte gültige Zeit der gezählten Zeilen) und höchstens 366 Tage von der gegebenen entfernt (`truncated.range_clamped`); fehlen beide („Alles“), gibt es diese Grenze nicht.
+- **Eine Zeit ist ungültig**, wenn sie fehlt, keine Zahl ist (auch kein Wahrheitswert), nicht endlich, negativ oder nach dem Jahr 9999 ist. Solche Zeilen zählen **nur** in `totals_untimed` (gleiche Form wie `totals`), nie in Reihe, Zeitraum oder `previous`.
+
+## Parameter und Fehler
+- `from`, `to`: Sekunden seit der Epoche, nur Ziffern mit höchstens sechs Nachkommastellen (kein Vorzeichen, kein Exponent, kein `NaN`). `bucket`: `hour`, `day`, `week`. `profile`: Name wie in `profiles` (leer = kein Filter, höchstens 200 Zeichen). Unbekannte oder doppelte Schlüssel, ungültige Werte, `from > to` und ein Zeitraum über 366 Tage sind 400 `bad_request`; der Wert eines Parameters steht nie in der Antwort.
+- **Listen sind begrenzt** und jede Kürzung gezählt (`truncated`): `tools` und `hosts` höchstens 20 (Rest: `truncated.tools`, `truncated.hosts`), `by_control` und `profiles` höchstens 500. Es werden höchstens 100.000 verschiedene Tools, Hosts und Kontrollen verfolgt; weitere zählen nur in `truncated.tools_untracked` usw. Zeichenketten sind mit `logmodel.visible` sichtbar gemacht und gekürzt; zwei Werte, die danach gleich aussehen, werden zusammengezählt. Es gibt keine Argumentwerte.
+- `tools[].asked` zählt `approval_requested` mit diesem Tool; `calls` alle fünf Aufrufarten; `blocked` die blockierten.
+
+## Cache und Aufwand
+- Das Ergebnis wird je **(Stand der gehaltenen Zeilen, Parameter)** gehalten (höchstens 32 Antworten): `LogTail.records_stamp()` ändert sich genau dann, wenn sich die Zeilen ändern (neue Zeilen, Neustart nach Umschreiben, Dateien kommen oder gehen). Zeitabhängiges im Modell (eine Session wird `stale`) ändert den Stand nicht. Gleiche Anfragen zum selben Stand rechnen nicht neu; gleichzeitige Anfragen werden nacheinander bedient (ein Lock), die zweite findet das Ergebnis der ersten.
+- Die Daten sind so alt wie der letzte `poll()` (höchstens ein Intervall). Wächst das Log laufend, rechnet jede neue Anfrage mit neuem Stand neu: ein Aufruf je Sekunde auf ein Log mit 1.000.000 Zeilen heißt jede Sekunde eine Rechnung von etwa 0,8 s (gemessen auf einem Laptop, Python 3.11; zwei Durchläufe über die Zeilen, keine Zusage). Die Oberfläche sollte nicht öfter als nötig anfragen.
+- Speicher der Rechnung: zwei Listen mit je einem Eintrag je Zeile (Verweise), also rund 16 MB je 1.000.000 Zeilen.
