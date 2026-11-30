@@ -23,6 +23,7 @@ The request is parsed here (not by ``BaseHTTPRequestHandler``) so that the limit
 from __future__ import annotations
 
 import errno
+import hashlib
 import hmac
 import json
 import re
@@ -51,22 +52,28 @@ HEARTBEAT = 15.0                 # seconds between heartbeats on the stream
 WRITE_TIMEOUT = 10.0             # seconds a client may block a write (a stalled stream is dropped)
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
-# the only files that are ever served: path -> (file name, content type)
-STATIC_FILES = {
-    "/": ("index.html", "text/html; charset=utf-8"),
-    "/index.html": ("index.html", "text/html; charset=utf-8"),
-    "/app.js": ("app.js", "text/javascript; charset=utf-8"),
-    "/dom.js": ("dom.js", "text/javascript; charset=utf-8"),
-    "/net.js": ("net.js", "text/javascript; charset=utf-8"),
-    "/views.js": ("views.js", "text/javascript; charset=utf-8"),
-    "/logic.js": ("logic.js", "text/javascript; charset=utf-8"),
-    "/strip.js": ("strip.js", "text/javascript; charset=utf-8"),
-    "/inbox.js": ("inbox.js", "text/javascript; charset=utf-8"),
-    "/style.css": ("style.css", "text/css; charset=utf-8"),
-    "/favicon.svg": ("favicon.svg", "image/svg+xml"),
+# The files that are served come from the checked-in build of the interface (``static/``, the content of
+# ``ui/frontend/dist``): its ``manifest.json`` lists every file with size and sha256, and the allowlist of static
+# paths is generated from it (``load_static``). The content type is fixed by the extension, never taken from a file.
+CONTENT_TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".ico": "image/x-icon",
+    ".png": "image/png",
+    ".webp": "image/webp",
+    ".woff2": "font/woff2",
+    ".json": "application/json",
 }
-CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
-       "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+MANIFEST_NAME = "manifest.json"
+MAX_MANIFEST_BYTES = 1_000_000
+MAX_STATIC_FILES = 300
+MAX_STATIC_BYTES = 16 * 1024 * 1024
+_STATIC_PATH = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.\-]*(?:/[A-Za-z0-9_][A-Za-z0-9_.\-]*)*\Z")
+_SHA256 = re.compile(r"[0-9a-f]{64}\Z")
+CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; "
+       "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 SECURITY_HEADERS = (
     ("Cache-Control", "no-store"),
     ("X-Content-Type-Options", "nosniff"),
@@ -93,7 +100,7 @@ def build_response(status: int, body: bytes = b"", *, content_type: str = "appli
     lines = [f"HTTP/1.1 {status} {phrase}", f"Content-Type: {content_type}", f"Content-Length: {len(body)}",
              "Connection: close"]
     lines += [f"{k}: {v}" for k, v in SECURITY_HEADERS]
-    if content_type.startswith("text/html"):
+    if content_type.startswith(("text/html", "image/svg+xml")):      # an svg opened on its own must not run a script either
         lines.append(f"Content-Security-Policy: {CSP}")
     lines += [f"{k}: {v}" for k, v in extra]
     head = ("\r\n".join(lines) + "\r\n\r\n").encode("latin-1")
@@ -102,6 +109,78 @@ def build_response(status: int, body: bytes = b"", *, content_type: str = "appli
 
 def error_response(status: int, code: str, *, extra: tuple = (), head_only: bool = False) -> bytes:
     return build_response(status, json.dumps({"error": code}).encode("ascii"), extra=extra, head_only=head_only)
+
+
+class StaticError(Exception):
+    """The build of the interface is missing or does not match its manifest: the server does not start."""
+
+
+def load_static(static_dir: Path | None = None) -> dict[str, tuple[bytes, str]]:
+    """The static files of the interface: ``path -> (bytes, content type)``, from ``manifest.json``.
+
+    Only the files that the manifest lists are served (plus ``/`` and ``/index.html`` for its entry page and
+    ``/manifest.json``). Every file is read once, here, and must have the size and the sha256 that the manifest
+    says; a missing manifest, a path that is not a plain relative one, a type without a fixed content type, a file
+    that is missing, a link, or a checksum that does not match is a ``StaticError`` (exit 2, nothing is served).
+    Files in the directory that the manifest does not list are never served."""
+    root = Path(static_dir) if static_dir is not None else STATIC_DIR
+    mpath = root / MANIFEST_NAME
+    try:
+        raw = mpath.read_bytes()
+    except OSError:
+        raise StaticError(f"the interface build is missing: no {MANIFEST_NAME} in the static directory") from None
+    if len(raw) > MAX_MANIFEST_BYTES:
+        raise StaticError(f"{MANIFEST_NAME} is too large")
+    try:
+        manifest = json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeError):
+        raise StaticError(f"{MANIFEST_NAME} is not valid JSON") from None
+    if not isinstance(manifest, dict) or manifest.get("manifest_version") != 1 or not isinstance(manifest.get("files"), list):
+        raise StaticError(f"{MANIFEST_NAME} has an unknown form")
+    entries = manifest["files"]
+    if not entries or len(entries) > MAX_STATIC_FILES:
+        raise StaticError(f"{MANIFEST_NAME} lists no files or too many")
+    out: dict[str, tuple[bytes, str]] = {}
+    total = 0
+    for item in entries:
+        if not isinstance(item, dict):
+            raise StaticError(f"{MANIFEST_NAME}: an entry is not an object")
+        rel, size, digest = item.get("path"), item.get("size"), item.get("sha256")
+        if not isinstance(rel, str) or not _STATIC_PATH.match(rel) or ".." in rel.split("/") or rel == MANIFEST_NAME:
+            raise StaticError(f"{MANIFEST_NAME}: not an allowed path: {rel!r}"[:200])
+        ctype = CONTENT_TYPES.get(Path(rel).suffix.lower())
+        if ctype is None or Path(rel).suffix != Path(rel).suffix.lower() or ctype == CONTENT_TYPES[".json"]:
+            raise StaticError(f"{MANIFEST_NAME}: no fixed content type for {rel!r}"[:200])
+        if item.get("content_type") != ctype:
+            raise StaticError(f"{MANIFEST_NAME}: content type of {rel} does not match its extension")
+        if f"/{rel}" in out:
+            raise StaticError(f"{MANIFEST_NAME}: {rel} is listed twice")
+        if not isinstance(size, int) or isinstance(size, bool) or size < 0 or not isinstance(digest, str) or not _SHA256.match(digest):
+            raise StaticError(f"{MANIFEST_NAME}: size or sha256 of {rel} is not valid")
+        target = root / rel
+        try:
+            node = target
+            while node != root:                       # the file and every directory below the static directory
+                if node.is_symlink():
+                    raise StaticError(f"{rel} is a link")
+                node = node.parent
+            data = target.read_bytes()
+        except OSError:
+            raise StaticError(f"the interface build is incomplete: {rel} is missing") from None
+        if len(data) != size or hashlib.sha256(data).hexdigest() != digest:
+            raise StaticError(f"the interface build does not match {MANIFEST_NAME}: {rel} has another size or sha256")
+        total += len(data)
+        if total > MAX_STATIC_BYTES:
+            raise StaticError("the interface build is too large")
+        out[f"/{rel}"] = (data, ctype)
+    entry = manifest.get("entry", "index.html")
+    if not isinstance(entry, str) or f"/{entry}" not in out or not entry.endswith(".html"):
+        raise StaticError(f"{MANIFEST_NAME}: the entry page is not a listed html file")
+    page = out[f"/{entry}"]
+    out["/"] = page
+    out["/index.html"] = page
+    out["/" + MANIFEST_NAME] = (raw, CONTENT_TYPES[".json"])
+    return out
 
 
 class Handoff:
@@ -179,7 +258,7 @@ class UIServer(ThreadingHTTPServer):
     request_queue_size = 64
 
     def __init__(self, port: int, hub: api.Hub, token: str, policy_json: bytes, handoff: Handoff | None = None,
-                 inbox: InboxService | None = None):
+                 inbox: InboxService | None = None, static: dict[str, tuple[bytes, str]] | None = None):
         if port and port_taken(port):
             raise OSError(errno.EADDRINUSE, "Address already in use")
         self.hub = hub
@@ -187,7 +266,7 @@ class UIServer(ThreadingHTTPServer):
         self.handoff = handoff
         self.token = token.encode("ascii")
         self.policy_json = policy_json
-        self.static = self._load_static()
+        self.static = static if static is not None else load_static()   # StaticError: nothing is served
         self._slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
         self._stream_lock = threading.Lock()
         self.streams = 0
@@ -201,16 +280,6 @@ class UIServer(ThreadingHTTPServer):
         """Like ``HTTPServer.server_bind`` without ``getfqdn`` (a reverse DNS lookup that can take seconds)."""
         socketserver.TCPServer.server_bind(self)
         self.server_name, self.server_port = "127.0.0.1", self.server_address[1]
-
-    @staticmethod
-    def _load_static() -> dict[str, tuple[bytes, str]]:
-        files: dict[str, tuple[bytes, str]] = {}
-        for url, (name, ctype) in STATIC_FILES.items():
-            try:
-                files[url] = ((STATIC_DIR / name).read_bytes(), ctype)
-            except OSError:
-                pass                                             # a missing optional module is a 404, not a crash
-        return files
 
     def acquire_stream(self) -> bool:
         with self._stream_lock:

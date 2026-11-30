@@ -32,11 +32,14 @@ const BAD: [string, string][] = [
   ["sessionStorage", "export const t = () => sessionStorage.getItem('token');"],
   ["cookie", "export const t = () => document.cookie;"],
   ["attribute spread", "export const A = (p: Record<string, string>) => <a {...p}>x</a>;"],
+  ["title built from several parts", "export const A = ({ a }: { a: string }) => <span title={`x ${a}`}>x</span>;"],
+  ["title concatenated", "export const A = ({ a }: { a: string }) => <span title={'x' + a}>x</span>;"],
   ["DOMParser", "export const t = (s: string) => new DOMParser().parseFromString(s, 'text/html');"],
 ];
 const GOOD: [string, string][] = [
   ["checked helper", "import { sessionHref } from '@/lib/safe-href'; export const A = ({ s }: { s: string }) => <a href={sessionHref(s)}>x</a>;"],
   ["literal href", "export const A = () => <a href='#/live'>x</a>;"],
+  ["title with a string of the API as it is", "export const A = ({ a }: { a: string }) => <span title={a}>x</span>;"],
   ["text node", "export const A = ({ t }: { t: string }) => <span>{t}</span>;"],
 ];
 
@@ -55,6 +58,29 @@ describe("ESLint rules of D5", () => {
 function walk(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)]));
 }
+
+describe("the inbox page sends only from a click", () => {
+  const text = readFileSync(join(ROOT, "src/pages/inbox.tsx"), "utf8");
+  const code = text.replace(/\/\/[^\n]*/g, "");
+  it("calls send/onSend only inside an onClick handler", () => {
+    const calls = [...code.matchAll(/\b(?:send|onSend)\(req, "(?:grant|deny)"\)/g)];
+    expect(calls.length).toBeGreaterThanOrEqual(3);
+    for (const m of calls) {
+      const before = code.slice(Math.max(0, (m.index ?? 0) - 24), m.index);
+      expect(before, m[0]).toMatch(/onClick=\{\(\) => $/);
+    }
+  });
+  it("decides through the transport in one place only, and no effect or timer decides", () => {
+    expect(code.match(/\.decide\(/g)?.length).toBe(1);
+    for (const m of code.matchAll(/use(?:Effect|LayoutEffect)\(\(\) => \{[\s\S]*?\}, \[/g)) expect(m[0]).not.toMatch(/decide|send\(|onSend\(/);
+    expect(code).not.toMatch(/keydown|keyup|keypress|onKeyDown|onKeyUp|accessKey/); // no shortcut for grant
+  });
+  it("uses the native dialog, focuses Ablehnen first, and sends nothing on its own", () => {
+    expect(code).toMatch(/showModal\(\)/);
+    expect(code.indexOf("deny.current ?? back.current")).toBeGreaterThan(code.indexOf("showModal()"));
+    expect(code).not.toMatch(/react-remove-scroll|@radix-ui\/react-dialog/);
+  });
+});
 
 describe("own source, text scan", () => {
   const files = walk(join(ROOT, "src")).filter((f) => /\.(ts|tsx)$/.test(f) && !f.endsWith(".test.ts"));

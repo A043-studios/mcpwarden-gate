@@ -1,0 +1,172 @@
+// Session detail: header cards, the label strip, the flow-protection card and the timeline (with "Warum" and the labels
+// before and after each event). The timeline is read by cursor; a rebuilt page keeps focus and scroll because rows are
+// keyed by their anchor and the page only changes state when the data changed. An anchor (#s-<sid>-<seq>) opens this
+// page and puts the focus on the row.
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Flag } from "lucide-react";
+import { de } from "@/i18n/de";
+import type { Dashboard } from "@/hooks/use-dashboard";
+import { useSessionEvents } from "@/hooks/use-events";
+import { formatDateTime, formatInt, formatRel } from "@/lib/format";
+import { anchorHref } from "@/lib/safe-href";
+import type { EventRow, SessionRow } from "@/lib/types";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { CardSkeleton } from "@/components/states";
+import { Dash, KindCell, Kv, LabelChips, LabelsCell, Note, OutcomeCell, StateBadge, WhyCell, stateHint } from "@/components/bits";
+import { SessionStrip, flowControlName } from "@/components/session-strip";
+import { validAnchor } from "@/lib/safe-href";
+
+const PAGE = 200;
+
+function StatCard({ title, value, sub }: { title: string; value: React.ReactNode; sub?: string }) {
+  return (
+    <Card className="gap-2 py-4">
+      <CardContent className="flex flex-col gap-1">
+        <h2 className="label-caps text-[14px] font-medium text-muted-foreground">{title}</h2>
+        <div className="text-3xl font-bold leading-tight tabular-nums">{value}</div>
+        {sub ? <p className="text-xs text-muted-foreground tabular-nums">{sub}</p> : null}
+      </CardContent>
+    </Card>
+  );
+}
+
+function FlowCard({ sess }: { sess: SessionRow }) {
+  const seq = sess.flow_trigger_seq;
+  const control = flowControlName(sess.flow_trigger_control);
+  let body: React.ReactNode;
+  if (seq === undefined) body = <span className="text-muted-foreground">{de.session.flow.noInfo}</span>;
+  else if (seq === null) body = de.session.flow.notTriggered;
+  else if (sess.flow_trigger_in_view) {
+    body = <a href={anchorHref(`s-${sess.sid}-${seq}`)} className="rounded-sm font-semibold text-bad underline underline-offset-2 hover:bg-accent">{de.session.flow.triggered(seq, control)}</a>;
+  } else body = de.session.flow.older(seq, control);
+  return (
+    <Card aria-labelledby="flow-h">
+      <CardHeader><CardTitle id="flow-h" className="flex items-center gap-2"><Flag aria-hidden className="size-4" />{de.session.flow.title}</CardTitle></CardHeader>
+      <CardContent className="flex flex-col gap-2">
+        <p className="text-base">{body}</p>
+        <p className="text-xs text-muted-foreground">{de.session.flow.explain}</p>
+      </CardContent>
+    </Card>
+  );
+}
+
+function Header({ sess }: { sess: SessionRow }) {
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5 [&>*]:min-w-0">
+        <StatCard title={de.session.cards.state} value={<StateBadge state={sess.state} />} sub={stateHint(sess.state)} />
+        <StatCard title={de.session.cards.calls} value={formatInt(sess.calls)} sub={de.session.callsSub(formatInt(sess.events))} />
+        <StatCard title={de.session.cards.blocked} value={formatInt(sess.blocked)} />
+        <StatCard title={de.session.cards.asked} value={formatInt(sess.asked)} sub={de.session.askedSplit(formatInt(sess.granted), formatInt(sess.stamped))} />
+        <StatCard title={de.session.cards.labelsEnd} value={<LabelChips labels={sess.labels_end} />} />
+      </div>
+      <Card aria-labelledby="det-h">
+        <CardHeader><CardTitle id="det-h">{de.session.details}</CardTitle></CardHeader>
+        <CardContent>
+          <dl className="flex flex-col gap-2 text-sm">
+            <Kv k={de.session.kv.file}>{sess.file || "–"}</Kv>
+            <Kv k={de.session.kv.profile}>{sess.profile || "–"}</Kv>
+            <Kv k={de.session.kv.start}>{formatDateTime(sess.start_ts)}</Kv>
+            <Kv k={de.session.kv.end}>{sess.end_ts === null ? "–" : formatDateTime(sess.end_ts)}</Kv>
+            <Kv k={de.session.kv.version}>{sess.gateway_version || "–"}</Kv>
+            <Kv k={de.session.kv.policy}>{sess.policy_sha256 ? <code>{sess.policy_sha256}</code> : "–"}</Kv>
+            <Kv k={de.session.kv.lock}>{sess.lock_sha256 ? <code>{sess.lock_sha256}</code> : "–"}</Kv>
+          </dl>
+        </CardContent>
+      </Card>
+    </>
+  );
+}
+
+export function SessionPage({ d, sid, anchor }: { d: Dashboard; sid: string; anchor?: string }) {
+  const { sess, bucket, sig } = useSessionEvents(d, sid);
+  const [shown, setShown] = useState(PAGE);
+  const [newestFirst, setNewestFirst] = useState(false);
+  const focusedFor = useRef("");
+  const events = bucket?.events;
+
+  const ordered: EventRow[] = useMemo(() => {
+    const list = events ?? [];
+    return newestFirst ? list.slice().reverse() : list;
+    // `sig` says the rows of the bucket (a ref) changed
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [events, newestFirst, sig]);
+
+  // a new session: back to the first page
+  useEffect(() => { setShown(PAGE); setNewestFirst(false); focusedFor.current = ""; }, [sid]);
+
+  // an anchor: show enough rows, then go to the row once (after it exists) and put the focus on it
+  const anchorIndex = useMemo(() => (anchor ? ordered.findIndex((e) => e.anchor === anchor) : -1), [ordered, anchor]);
+  useEffect(() => { if (anchorIndex >= shown) setShown(anchorIndex + 1); }, [anchorIndex, shown]);
+  useEffect(() => {
+    if (!anchor || anchorIndex < 0 || anchorIndex >= shown || focusedFor.current === anchor) return;
+    const row = validAnchor(anchor) ? document.getElementById(anchor) : null;
+    if (!row) return;
+    focusedFor.current = anchor;
+    row.scrollIntoView({ block: "center" });
+    row.focus({ preventScroll: true });
+  }, [anchor, anchorIndex, shown, sig]);
+
+  if (!d.model) return <CardSkeleton lines={6} />;
+  if (!sess) return <Note>{de.session.notInModel}</Note>;
+  const loaded = !!bucket?.loaded;
+  const rows = ordered.slice(0, shown);
+
+  return (
+    <div className="flex flex-col gap-4">
+      <p><a href="#/sessions" className="label-caps rounded-sm text-[14px] underline underline-offset-4 hover:bg-accent">← {de.session.back}</a></p>
+      <Header sess={sess} />
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3 [&>*]:min-w-0">
+        <div className="lg:col-span-2"><SessionStrip session={sess} /></div>
+        <FlowCard sess={sess} />
+      </div>
+
+      <Card aria-labelledby="tl-h">
+        <CardHeader className="flex-row flex-wrap items-center justify-between gap-3">
+          <CardTitle id="tl-h">{de.session.timeline.title}</CardTitle>
+          {loaded ? <Button variant="outline" size="sm" onClick={() => setNewestFirst((v) => !v)}>{newestFirst ? de.session.timeline.oldestFirst : de.session.timeline.newestFirst}</Button> : null}
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3">
+          {!loaded ? <p className="text-sm text-muted-foreground">{de.session.timeline.loading}</p> : null}
+          {sess.events_truncated ? <Note>{de.session.timeline.older(formatInt(sess.events_truncated))}</Note> : null}
+          {bucket?.error ? <Note>{de.session.timeline.loadError}</Note> : null}
+          {loaded && ordered.length === 0 ? <p className="text-sm text-muted-foreground">{de.session.timeline.empty}</p> : null}
+          {loaded && ordered.length > 0 ? (
+            <Table label={de.session.timeline.tableLabel}>
+              <TableHeader>
+                <TableRow>{Object.values(de.session.timeline.cols).map((c) => <TableHead key={c}>{c}</TableHead>)}</TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((e, i) => (
+                  <TableRow
+                    key={e.anchor || `i${i}`}
+                    id={e.anchor || undefined}
+                    tabIndex={e.anchor ? -1 : undefined}
+                    className={e.anchor !== "" && e.anchor === anchor ? "bg-accent/60 outline-2 outline-ring" : undefined}
+                  >
+                    <TableCell>{e.seq === null ? "–" : formatInt(e.seq)}</TableCell>
+                    <TableCell className="whitespace-nowrap">{formatRel(e.rel_ms)}</TableCell>
+                    <TableCell><KindCell e={e} /></TableCell>
+                    <TableCell>{e.tool ? <code>{e.tool}</code> : <Dash />}</TableCell>
+                    <TableCell><OutcomeCell outcome={e.outcome} /></TableCell>
+                    <TableCell><WhyCell e={e} /></TableCell>
+                    <TableCell><LabelsCell e={e} /></TableCell>
+                    <TableCell>{e.mode || <Dash />}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          ) : null}
+          {ordered.length > shown ? (
+            <p className="flex flex-wrap items-center gap-3 text-sm">
+              {de.session.timeline.moreHidden(ordered.length - shown)}
+              <Button variant="outline" size="sm" onClick={() => setShown((n) => n + PAGE)}>{de.session.timeline.showMore(Math.min(PAGE, ordered.length - shown))}</Button>
+            </p>
+          ) : null}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

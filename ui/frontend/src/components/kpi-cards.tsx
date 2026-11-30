@@ -1,4 +1,5 @@
-import { AlertTriangle, ArrowDown, ArrowUp, CheckCircle2, HelpCircle, Minus, ShieldX } from "lucide-react";
+import { useId, useState } from "react";
+import { AlertTriangle, ArrowDown, ArrowUp, CheckCircle2, HelpCircle, Info, Minus, ShieldX } from "lucide-react";
 import { de } from "@/i18n/de";
 import { chainState, type ChainState } from "@/lib/chain";
 import { compare, formatDelta, formatInt, formatQuota, type Delta } from "@/lib/format";
@@ -20,17 +21,33 @@ function DeltaBadge({ delta }: { delta: Delta }) {
 }
 
 function Kpi({ title, value, sub, source, delta, extra }: { title: string; value: string; sub?: string; source: string; delta?: Delta; extra?: React.ReactNode }) {
+  // the source of the number: behind a small info button (tooltip and a detail that opens), text only
+  const [open, setOpen] = useState(false);
+  const id = useId();
   return (
     <Card className="gap-2 py-4">
       <CardContent className="flex flex-col gap-1">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="label-caps text-[14px] font-medium text-muted-foreground">{title}</h2>
+          <h2 className="label-caps flex items-center gap-1 text-[14px] font-medium text-muted-foreground">
+            {title}
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-controls={id}
+              aria-label={`${title}: ${open ? de.info.hide : de.info.show}`}
+              title={source}
+              onClick={() => setOpen((v) => !v)}
+              className="inline-flex size-5 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+            >
+              <Info aria-hidden className="size-3.5" />
+            </button>
+          </h2>
           {delta ? <DeltaBadge delta={delta} /> : null}
         </div>
         <p className="text-4xl font-bold leading-tight tracking-tight tabular-nums">{value}</p>
         {sub ? <p className="text-xs text-muted-foreground tabular-nums">{sub}</p> : null}
         {extra}
-        <p className="mt-1 text-[11px] leading-snug text-muted-foreground">{source}</p>
+        <p id={id} hidden={!open} className="mt-1 text-[11px] leading-snug text-muted-foreground">{source}</p>
       </CardContent>
     </Card>
   );

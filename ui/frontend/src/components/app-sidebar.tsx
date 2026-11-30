@@ -3,6 +3,7 @@ import { BadgeCheck, ExternalLink, FileText, Globe, Inbox, LayoutDashboard, Radi
 import { de } from "@/i18n/de";
 import { A043_NAME, A043_URL } from "@/lib/brand";
 import { chainState } from "@/lib/chain";
+import { own } from "@/lib/own";
 import { routeHref, type Route, type RouteId } from "@/lib/safe-href";
 import type { ConnState, Model } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -25,7 +26,7 @@ interface Props {
   model: Model | null;
   conn: ConnState;
   retryAt: number;
-  inboxPending: number | null;
+  inboxCount: number | null; // null: no inbox (the server runs without the inbox option)
   open: boolean;
   onClose(): void;
 }
@@ -40,10 +41,12 @@ function useCountdown(retryAt: number, active: boolean): number {
   return Math.max(0, Math.ceil((retryAt - now) / 1000));
 }
 
-export function AppSidebar({ route, model, conn, retryAt, inboxPending, open, onClose }: Props) {
+export function AppSidebar({ route, model, conn, retryAt, inboxCount, open, onClose }: Props) {
   const secs = useCountdown(retryAt, conn === "disconnected");
   const state = chainState(model);
-  const logName = model?.sessions.find((s) => typeof s.file === "string" && s.file !== "")?.file;
+  // the names come from the model's `source`: file names only, already made visible and cut by the server
+  const logName = model?.source?.log_name || undefined;
+  const policyName = model?.source ? model.source.policy_name : undefined;
   const kind = model?.origin?.kind;
   const connText = conn === "connected" ? de.source.connected : conn === "connecting" ? de.source.connecting : conn === "disconnected" ? de.source.disconnected(secs) : de.source.unauthorized;
   const dot = conn === "connected" ? "bg-ok" : conn === "connecting" ? "bg-muted-foreground" : "bg-bad";
@@ -70,8 +73,11 @@ export function AppSidebar({ route, model, conn, retryAt, inboxPending, open, on
 
         <section aria-labelledby="source-h" className="rounded-lg border bg-background p-3">
           <h2 id="source-h" className="label-caps text-[13px] font-medium text-muted-foreground">{de.source.title}</h2>
-          <p className="mt-1 truncate text-sm font-bold" title={logName ?? undefined}>{logName ?? (kind ? (de.source.kinds[kind] ?? de.source.log) : de.source.logUnknown)}</p>
-          <p className="text-xs text-muted-foreground">{de.source.log}{kind ? `, ${de.source.kinds[kind] ?? kind}` : ""}</p>
+          <p className="mt-1 truncate text-sm font-bold" title={logName}>{logName ?? (kind ? (own(de.source.kinds, kind) ?? de.source.log) : de.source.logUnknown)}</p>
+          <p className="text-xs text-muted-foreground">{de.source.log}{kind ? `, ${own(de.source.kinds, kind) ?? kind}` : ""}</p>
+          {policyName !== undefined ? (
+            <p className="truncate text-xs text-muted-foreground" title={policyName ?? undefined}>{de.source.policy}: {policyName ?? de.source.noPolicy}</p>
+          ) : null}
           <p className="mt-2 flex items-center gap-2 text-xs">
             <span aria-hidden className={cn("size-2 shrink-0 rounded-full", dot)} />
             <span role="status">{connText}</span>
@@ -81,7 +87,7 @@ export function AppSidebar({ route, model, conn, retryAt, inboxPending, open, on
 
         <nav aria-label={de.nav.label} className="flex-1 overflow-y-auto">
           <ul className="flex flex-col gap-0.5">
-            {ITEMS.filter((it) => it.id !== "inbox" || inboxPending !== null).map(({ id, icon: Icon }) => {
+            {ITEMS.filter((it) => it.id !== "inbox" || inboxCount !== null).map(({ id, icon: Icon }) => {
               const current = route.id === id || (id === "sessions" && route.id === "session");
               return (
                 <li key={id}>
@@ -93,7 +99,7 @@ export function AppSidebar({ route, model, conn, retryAt, inboxPending, open, on
                   >
                     <Icon aria-hidden className="size-4" />
                     <span className="flex-1">{de.nav[id]}</span>
-                    {id === "inbox" && inboxPending !== null ? <span className="rounded-md bg-primary px-1.5 text-xs text-primary-foreground tabular-nums">{inboxPending}</span> : null}
+                    {id === "inbox" && inboxCount !== null ? <span className="rounded-md bg-primary px-1.5 text-xs text-primary-foreground tabular-nums"><span className="sr-only">{de.nav.inboxOpen} </span>{inboxCount}</span> : null}
                   </a>
                 </li>
               );

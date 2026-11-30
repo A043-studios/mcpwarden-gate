@@ -2,8 +2,10 @@
 // a cookie or the address bar: takeCredential removes it from the fragment at once).
 // A Transport is the seam for the development fixtures (src/mock, loaded only by the Vite dev server).
 import { parseCredential, TOKEN_SHAPE, type Credential } from "./credential";
-import type { Health, Model, Stats, StatsParams } from "./types";
-import { validateHealth, validateModel, validateStats } from "./validate";
+import { cleanInbox, validRequestId } from "./inbox";
+import { validSid } from "./safe-href";
+import type { EventPage, Health, InboxRequest, Model, PolicyView, Stats, StatsParams } from "./types";
+import { validateHealth, validateModel, validatePage, validatePolicy, validateStats } from "./validate";
 
 let token = "";
 
@@ -80,10 +82,49 @@ export function statsQuery(p: StatsParams): string {
   return q.toString();
 }
 
+export type Decision = "grant" | "deny";
+
 export interface Transport {
   model(): Promise<Model>;
   stats(p: StatsParams): Promise<Stats>;
   health(): Promise<Health | null>;
+  /** One page of the events of a session, by cursor (the index of the next row). */
+  sessionPage(sid: string, cursor: number, limit: number): Promise<EventPage>;
+  policy(): Promise<PolicyView>;
+  /** The open requests of the inbox; a NetError(404) when the server runs without --inbox. */
+  inbox(): Promise<{ requests: InboxRequest[]; invalid: number }>;
+  /** The one request of this page that is not a GET. Called only from the click handler of a button. */
+  decide(id: string, decision: Decision): Promise<void>;
+}
+
+// ---- the approvals inbox (only with --inbox): the CSRF value of this server process, kept in memory
+const CSRF_SHAPE = /^[A-Za-z0-9_-]{8,64}$/;
+let csrf = "";
+
+async function getCsrf(): Promise<string> {
+  if (csrf) return csrf;
+  const r = await getJson("/api/v1/inbox/csrf");
+  const v = r !== null && typeof r === "object" ? (r as { csrf?: unknown }).csrf : undefined;
+  if (typeof v !== "string" || !CSRF_SHAPE.test(v)) throw new NetError(-1);
+  csrf = v;
+  return csrf;
+}
+
+async function postDecision(id: string, decision: Decision): Promise<void> {
+  if (!validRequestId(id) || (decision !== "grant" && decision !== "deny")) throw new NetError(BAD);
+  const value = await getCsrf();
+  let res: Response;
+  try {
+    res = await fetch(`/api/v1/inbox/${id}/decision`, {
+      ...FETCH_BASE, method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "X-MWG-CSRF": value, Accept: "application/json" },
+      body: JSON.stringify({ decision }),
+    });
+  } catch {
+    throw new NetError(0);
+  }
+  if (res.status === 403) csrf = ""; // the value may be stale (a restarted server): fetch it again next time
+  if (!res.ok) throw new NetError(res.status);
 }
 
 export const realTransport: Transport = {
@@ -105,4 +146,22 @@ export const realTransport: Transport = {
       return null;
     }
   },
+  async sessionPage(sid, cursor, limit) {
+    if (!validSid(sid) || !Number.isInteger(cursor) || cursor < 0) throw new NetError(BAD);
+    const p = await getJson(`/api/v1/sessions/${sid}?cursor=${cursor}&limit=${Math.min(500, Math.max(1, Math.floor(limit)))}`);
+    if (validatePage(p) !== null) throw new NetError(BAD);
+    return p as EventPage;
+  },
+  async policy() {
+    const p = await getJson("/api/v1/policy");
+    if (validatePolicy(p) !== null) throw new NetError(BAD);
+    return p as PolicyView;
+  },
+  async inbox() {
+    const body = await getJson("/api/v1/inbox");
+    const clean = cleanInbox(body, performance.now());
+    if (clean === null) throw new NetError(BAD);
+    return clean;
+  },
+  decide: postDecision,
 };
