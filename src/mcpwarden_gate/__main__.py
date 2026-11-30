@@ -405,13 +405,22 @@ def _refuse_out(out: str, path: Path) -> str | None:
 def _write_atomic(out: str, data: bytes) -> None:
     """Write ``data`` to ``out`` so that a failure leaves nothing half written and an existing
     file untouched: a temporary file (mode 0600) in the target directory, then ``os.replace``."""
-    fd, tmp = tempfile.mkstemp(prefix=".mcpwarden-gate-report-", suffix=".tmp", dir=os.path.dirname(os.path.abspath(out)))
+    abs_out = os.path.abspath(out)
+    fd, tmp = tempfile.mkstemp(prefix=".mcpwarden-gate-report-", suffix=".tmp", dir=os.path.dirname(abs_out))
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(data)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp, out)
+        # K2 fix: reject symlink at destination (TOCTOU window is narrow but explicit)
+        try:
+            st = os.lstat(abs_out)
+            import stat as _stat
+            if _stat.S_ISLNK(st.st_mode):
+                raise OSError(f"refusing to overwrite symlink: {abs_out}")
+        except FileNotFoundError:
+            pass  # destination does not exist yet — safe to create
+        os.replace(tmp, abs_out)
     except BaseException:
         try:
             os.unlink(tmp)
@@ -866,22 +875,51 @@ def _show_tools_table(name: str, tools: list[dict], cmd_fp: str) -> None:
             print(f"             {desc}")
 
 
-def _client_snippets(policy_path: str, name: str) -> str:
-    """Copy-pasteable MCP client config snippets for mcpwarden-gate run."""
+def _client_snippets(policy_path: str, name: str, srv=None) -> str:
+    """Copy-pasteable MCP client config snippets — three separate sections."""
     import json as _json
     abs_policy = os.path.abspath(policy_path)
-    # json.dumps handles injection-safe serialisation of name and abs_policy;
-    # the decorative lines use _safe() to guard against hostile chars in name.
     safe_name = _safe(name)
-    fragment = _json.dumps({
-        name: {"command": "mcpwarden-gate", "args": ["run", "--policy", abs_policy]}
-    }, indent=2)
-    lines = [
-        "\n── Client config snippets (paste into mcpServers / servers) ──",
-        f"\nClaude Desktop / Claude Code (.mcp.json) / Cursor ({safe_name}):\n{fragment}",
-        "──────────────────────────────────────────────────────────────",
+
+    base_entry = {"command": "mcpwarden-gate", "args": ["run", "--policy", abs_policy]}
+
+    # env_passthrough hint (shown only when server declares env_passthrough)
+    env_hint = ""
+    if srv is not None:
+        ep = getattr(srv, "env_passthrough", None) or []
+        if ep:
+            env_hint = (
+                f"\n  # Ensure these env vars are set before launching the client:\n"
+                + "".join(f"  #   export {v}=<value>\n" for v in ep)
+            )
+
+    def _block(client_label: str, file_hint: str) -> str:
+        entry = _json.dumps({name: base_entry}, indent=2)
+        sep = "─" * 62
+        return (
+            f"\n{sep}\n"
+            f"{client_label}  ({file_hint})\n"
+            f"{sep}\n"
+            f"{entry}"
+            + (f"\n{env_hint}" if env_hint else "")
+        )
+
+    sections = [
+        _block(
+            "Claude Desktop",
+            "~/Library/Application Support/Claude/claude_desktop_config.json  (macOS)\n"
+            "  or  %APPDATA%\\Claude\\claude_desktop_config.json  (Windows)",
+        ),
+        _block(
+            "Claude Code  (.mcp.json in project root or ~/.mcp.json globally)",
+            "see: https://docs.anthropic.com/claude-code/mcp",
+        ),
+        _block(
+            f"Cursor  ({safe_name})",
+            "~/.cursor/mcp.json",
+        ),
     ]
-    return "\n".join(lines)
+    return "\n── Client config snippets (paste into mcpServers / servers) ──" + "".join(sections) + "\n"
 
 
 def _lock_one(policy: Policy, name: str, tools: list[dict], cmd_fp: str) -> int:
@@ -1004,7 +1042,7 @@ def add_cmd(a, policy: Policy) -> int:
     rc = _lock_one(policy, name, tools, cmd_fp)
     if rc != 0:
         return rc
-    print(_client_snippets(a.policy, name))
+    print(_client_snippets(a.policy, name, srv=policy.servers.get(name)))
     print(f"mcpwarden-gate add: '{_safe(name)}' pinned.")
     print(f"Next:  mcpwarden-gate run --policy {_safe(a.policy)}")
     return 0
