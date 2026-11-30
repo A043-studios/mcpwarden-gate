@@ -1,6 +1,6 @@
 # Übergabe (Handover)
 
-Stand: 30.11.2026, ~23:00 (Europe/Berlin). Wer hier weiterarbeitet (ein anderer Agent oder ein Mensch): zuerst dieses Blatt, dann `AGENTS.md`, `PLAN.md` und die Spec der Stufe, an der gearbeitet wird. Das Blatt sagt, wo wir stehen, was als Nächstes kommt und was man nicht still ändern darf.
+Stand: 01.12.2026, ~00:30 (Europe/Berlin). Wer hier weiterarbeitet (ein anderer Agent oder ein Mensch): zuerst dieses Blatt, dann `AGENTS.md`, `PLAN.md` und die Spec der Stufe, an der gearbeitet wird. Das Blatt sagt, wo wir stehen, was als Nächstes kommt und was man nicht still ändern darf.
 
 ## 1. Was das ist
 `mcpwarden-gate`: ein Policy-Gateway für das Model Context Protocol (stdio), Fork von `A043-studios/mcp-policy-gateway` (Basis: Tag `paper-2026-05`, siehe `BASE.md`) mit Audit v2 (Hash-Kette), `report`, `scan`, `diff`, `explain`, lokaler Approvals-Inbox und einem lokalen, nur lesenden Dashboard (`mcpwarden-ui`, Paket in `ui/`). Python 3.11+, im Kern ohne Abhängigkeiten. Repo (privat): https://github.com/A043-studios/mcpwarden-gate. Der Auftraggeber (Tim, A+43 Studios) arbeitet auf Deutsch; Doku und Spec sind deutsch, Programmausgaben englisch.
@@ -15,7 +15,8 @@ Stand: 30.11.2026, ~23:00 (Europe/Berlin). Wer hier weiterarbeitet (ein anderer 
 | Dashboard 2 | neue Oberfläche (shadcn/ui, Recharts, Corporate Identity A+43), Statistik-API | **in Arbeit** – P4 fertig auf Branch `wip/p4-frontend-pages` (anderer Agent), P5 Review offen |
 | G: Docker + Community | `Dockerfile.ui`, `docker-compose.demo.yml`, `--bind-in-container`, `ops/backup-audit.sh`, `SECURITY.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md` | **Code fertig, committed** – Branch `docker-community` |
 | B9: Onboarding | Spec, Builder, Spec-Tester (53 Tests), Adversarial Review + Fixer alle abgeschlossen; `pytest` 4315 passed, 1 xfailed, 156 xpassed, 0 failures | **vollständig fertig** – Branch `docker-community`; Merge in `ui2` noch offen |
-| Fahrplan 2 | die fünf bekannten Grenzen aufheben (HTTP, Resources/Prompts, Sampling, Onboarding, Sandbox/Hooks) | geplant (`PLAN.md`); nach B9/G |
+| B4 | Resources, Prompts, Templates, Completion, Logging durch Gateway | **Spec fertig** – `docs/SPEC-b4.md`, Branch `docker-community` |
+| Fahrplan 2 Rest | B1 HTTP-Upstream, B2/B3 HTTP+OAuth, B5 Sandbox, B8 Sampling, B10 Client-Hooks | geplant laut `PLAN.md` |
 
 ## 3. Womit es gerade weitergeht (in dieser Reihenfolge)
 1. **Dashboard 2, Phase P4** – noch ausstehend von einem anderen Agenten (`wip/p4-frontend-pages`). Spec: `docs/SPEC-ui2.md`, `docs/ui2-frontend.md`. Wenn der Agent fertig ist: Testlauf grün, CI-Job reproduzierbarer Build, dann PR von `wip/p4-frontend-pages` nach `ui2` (und danach `ui2` nach `main`). **Nicht anfassen.**
@@ -25,7 +26,8 @@ Stand: 30.11.2026, ~23:00 (Europe/Berlin). Wer hier weiterarbeitet (ein anderer 
    - `Dockerfile.ui` lokal bauen und testen: `docker build -f Dockerfile.ui -t mcpwarden-ui .` und `docker compose -f docker-compose.demo.yml up`.
    - `ops/backup-audit.sh` mit einer Testdatei testen.
    - Digest-Pins in `ops/base-images.env` setzen (siehe Kommentar in `Dockerfile.ui`).
-4. Danach **Fahrplan 2** aus `PLAN.md` (B4 Resources/Prompts als Nächstes laut Reihenfolge).
+4. **B4 Builder** – `docs/SPEC-b4.md` ist fertig. Builder ändert `src/mcpwarden_gate/gateway.py`: `resources/list`, `resources/read`, `prompts/list`, `prompts/get` verdrahten; Egress-Prüfung für URIs; `_filter_result` für Resource/Prompt-Ergebnisse; Lockfile-Erweiterung in `pinning.py`; neue Audit-Ereignistypen. Spec-Tester parallel. Danach Review → Fixer → Merge.
+5. Danach **B1 HTTP-Upstream** (nächster Fahrplan-2-Schritt laut `PLAN.md`).
 
 ## Bekannte offene Punkte aus dem B9-Review (dokumentiert, kein Blocking für den Merge)
 - **H2/M1/M2** – `LockFile.save()` ist nicht atomar und ohne Datei-Lock; parallele `add`-Aufrufe können sich überschreiben. Steht in `docs/onboarding-limits.md`. Fix: in `pinning.py` LockFile.save() auf `_write_atomic` umstellen + Datei-Lock.
