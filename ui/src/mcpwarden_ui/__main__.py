@@ -113,21 +113,24 @@ def main(argv: list[str] | None = None) -> int:
         why = "port in use" if exc.errno == errno.EADDRINUSE else _safe(exc.strerror or type(exc).__name__)
         print(f"mcpwarden-ui: cannot listen on 127.0.0.1:{args.port}: {why}", file=sys.stderr)
         return 2
+
+    def stop(*_a) -> None:
+        threading.Thread(target=server.shutdown_all, daemon=True).start()
+
+    # The handlers go in BEFORE anything is printed: whoever reads the address may send SIGINT at once, and an
+    # interrupt that arrives while the start line is written must end the server quietly, not with a traceback.
+    # (A shutdown requested before serve_forever starts makes serve_forever return at once.)
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        try:
+            signal.signal(sig, stop)
+        except (ValueError, OSError):
+            pass
     hub.start()                                                   # reads the log once before the first answer
     url = f"http://127.0.0.1:{server.port}/#t={token}"
     print(f"mcpwarden-ui listening on {url}", flush=True)
     if service is not None:
         print("mcpwarden-ui: --inbox is on: this dashboard is NOT read-only; it can record decisions on approvals "
               f"({_safe(service.state_dir)})", file=sys.stderr, flush=True)
-
-    def stop(*_a) -> None:
-        threading.Thread(target=server.shutdown_all, daemon=True).start()
-
-    for sig in (signal.SIGINT, signal.SIGTERM):
-        try:
-            signal.signal(sig, stop)
-        except (ValueError, OSError):
-            pass
     if not args.no_open:                                          # the browser gets a one-time code, not the token
         code_url = f"http://127.0.0.1:{server.port}/#c={handoff.issue()}"
         threading.Thread(target=_open, args=(code_url,), daemon=True).start()
