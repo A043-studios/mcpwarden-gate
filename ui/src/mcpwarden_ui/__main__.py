@@ -1,12 +1,16 @@
 """``mcpwarden-ui`` / ``python -m mcpwarden_ui``: start the local, read-only dashboard (docs/SPEC-ui.md, B1).
 
     mcpwarden-ui [--policy gateway.toml] [--log PATH] [--port 8421] [--no-open] [--stale-after 300]
+                 [--inbox [--state-dir DIR]]
 
 Binds to 127.0.0.1 only (there is no option for another host). Prints one line with the URL; the token
 is in the fragment (``#t=``), so it never reaches a server log, a Referer header or a proxy. The browser
 that is started is NOT given the token (it would stand in the argument list of the starter and in the
 browser history) but a one-time code (``#c=``, valid 30 seconds, used once) that the page trades for the
 token (``Handoff`` in ``server.py``).
+With ``--inbox`` the dashboard is NOT read-only any more: it shows the open requests of the approvals inbox
+(docs/SPEC-inbox.md) and one POST endpoint lets a person grant or deny one request (a signed decision file in the
+state directory). Without ``--inbox`` nothing changes: only GET and HEAD, no key is read, no state directory is opened.
 Exit codes: 0 normal end (Ctrl-C, SIGTERM), 2 for a missing log, a policy that cannot be loaded, a
 port that is taken or an unusable argument.
 """
@@ -30,12 +34,17 @@ def _safe(text) -> str:
 
 
 def _parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="mcpwarden-ui", description="Local, read-only dashboard for the mcpwarden-gate audit log.")
+    p = argparse.ArgumentParser(prog="mcpwarden-ui", description="Local dashboard for the mcpwarden-gate audit log "
+                                "(read-only; with --inbox it also records decisions of the approvals inbox).")
     p.add_argument("--policy", help="policy file (allowlist comparison and the policy view; default log path)")
     p.add_argument("--log", help="audit log: a file or a directory (default: audit_log of the policy)")
     p.add_argument("--port", type=int, default=8421, help="port on 127.0.0.1 (default 8421; 0 picks a free one)")
     p.add_argument("--no-open", action="store_true", help="do not open the browser")
     p.add_argument("--stale-after", type=float, default=300.0, help="seconds after which a session without session_end counts as inactive (default 300)")
+    p.add_argument("--inbox", action="store_true",
+                   help="also show the open approvals of the inbox and let a person decide them (not read-only any more; "
+                        "needs --policy or --state-dir)")
+    p.add_argument("--state-dir", help="--inbox: the state directory of the gateway (default: state_dir of the policy)")
     p.add_argument("--version", action="version", version=f"mcpwarden-ui {__version__}")
     return p
 
@@ -52,6 +61,13 @@ def main(argv: list[str] | None = None) -> int:
 
     from . import api, policyview
     from .server import Handoff, UIServer
+
+    if args.state_dir and not args.inbox:
+        print("mcpwarden-ui: --state-dir is only for --inbox", file=sys.stderr)
+        return 2
+    if args.inbox and not (args.policy or args.state_dir):
+        print("mcpwarden-ui: --inbox needs --policy (its state_dir) or --state-dir", file=sys.stderr)
+        return 2
 
     policy = None
     if args.policy:
@@ -71,12 +87,24 @@ def main(argv: list[str] | None = None) -> int:
         print(f"mcpwarden-ui: the audit log does not exist: {_safe(log)}", file=sys.stderr)
         return 2
     policy_json = api.dumps(policyview.summarize(policy) if policy else policyview.unknown())
+    service = None
+    if args.inbox:
+        from mcpwarden_gate import inbox as core
+
+        from .inbox import InboxService
+        state = Path(args.state_dir) if args.state_dir else (policy.state_dir or (policy.lockfile.parent / core.DEFAULT_STATE_DIR))
+        service = InboxService(state)
+        try:
+            service.check()                                       # directory 0700 and ours, key readable with 0600
+        except core.InboxError as exc:
+            print(f"mcpwarden-ui: the inbox cannot be used: {_safe(exc)}", file=sys.stderr)
+            return 2
 
     token = secrets.token_urlsafe(32)
     hub = api.Hub(log, stale_after=args.stale_after, allow=policy.egress_allow if policy else None)
     handoff = Handoff()
     try:
-        server = UIServer(args.port, hub, token, policy_json, handoff)
+        server = UIServer(args.port, hub, token, policy_json, handoff, service)
     except OSError as exc:
         why = "port in use" if exc.errno == errno.EADDRINUSE else _safe(exc.strerror or type(exc).__name__)
         print(f"mcpwarden-ui: cannot listen on 127.0.0.1:{args.port}: {why}", file=sys.stderr)
@@ -84,6 +112,9 @@ def main(argv: list[str] | None = None) -> int:
     hub.start()                                                   # reads the log once before the first answer
     url = f"http://127.0.0.1:{server.port}/#t={token}"
     print(f"mcpwarden-ui listening on {url}", flush=True)
+    if service is not None:
+        print("mcpwarden-ui: --inbox is on: this dashboard is NOT read-only; it can record decisions on approvals "
+              f"({_safe(service.state_dir)})", file=sys.stderr, flush=True)
 
     def stop(*_a) -> None:
         threading.Thread(target=server.shutdown_all, daemon=True).start()

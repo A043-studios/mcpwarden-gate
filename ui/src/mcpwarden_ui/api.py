@@ -208,8 +208,13 @@ def _query(raw: str) -> dict[str, str]:
     return out
 
 
-def route(hub: Hub, policy_json: bytes, path: str, query: str) -> bytes:
-    """The JSON body for ``path`` (below ``/api/v1``); raises ``ApiError``."""
+def route(hub: Hub, policy_json: bytes, path: str, query: str, inbox=None) -> bytes:
+    """The JSON body for ``path`` (below ``/api/v1``); raises ``ApiError``. ``inbox`` is the ``InboxService`` of
+    ``--inbox``; without it the inbox paths do not exist."""
+    if inbox is not None and path == "/api/v1/inbox":
+        return dumps(inbox.listing())
+    if inbox is not None and path == "/api/v1/inbox/csrf":
+        return dumps({"csrf": inbox.csrf})
     if path == "/api/v1/health":
         return dumps({"ok": True, "model_version": logmodel.MODEL_VERSION, "version": __version__,
                       "read_errors": hub.errors})

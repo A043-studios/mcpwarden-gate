@@ -3,7 +3,9 @@
 Rules the code keeps:
 
 * only ``GET`` and ``HEAD`` (anything else: 405); no request body is ever read; nothing is written
-  to disk anywhere;
+  to disk anywhere. The one exception is ``--inbox`` (docs/SPEC-inbox.md, 5): then, and only then, one ``POST``
+  endpoint exists (``/api/v1/inbox/<id>/decision``), guarded by the token, a CSRF value, a mandatory own ``Origin``,
+  a JSON content type, a 1 KB body and a rate limit; it writes one signed decision file and nothing else;
 * every request is checked against DNS rebinding and cross-site use (``Host``, ``Origin``,
   ``Sec-Fetch-Site``) before anything else; never a CORS header;
 * every ``/api/`` path needs ``Authorization: Bearer <token>`` (exactly ``Bearer `` and the token, compared
@@ -34,7 +36,10 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from mcpwarden_gate.inbox import DecisionError
+
 from . import api
+from .inbox import InboxService
 
 MAX_REQUEST_LINE = 2048 + 32     # a path of 2 KB plus method and version
 MAX_HEADERS = 16 * 1024
@@ -71,6 +76,10 @@ SECURITY_HEADERS = (
 _TOKEN_CHARS = re.compile(rb"[\x21-\x7e]+\Z")
 _HEADER_NAME = re.compile(rb"[!#$%&'*+.^_`|~0-9A-Za-z-]+\Z")
 _METHOD = re.compile(rb"[A-Z]{1,16}\Z")
+_DECISION_PATH = re.compile(r"/api/v1/inbox/([^/?#]{0,80})/decision\Z")
+_REQUEST_ID = re.compile(r"[0-9a-f]{32}\Z")
+MAX_POST_BODY = 1024
+_DECISION_STATUS = {"expired": 410, "not_found": 404, "already_decided": 409, "bad_request": 400, "unavailable": 503}
 
 
 def build_response(status: int, body: bytes = b"", *, content_type: str = "application/json",
@@ -168,10 +177,12 @@ class UIServer(ThreadingHTTPServer):
     block_on_close = False
     request_queue_size = 64
 
-    def __init__(self, port: int, hub: api.Hub, token: str, policy_json: bytes, handoff: Handoff | None = None):
+    def __init__(self, port: int, hub: api.Hub, token: str, policy_json: bytes, handoff: Handoff | None = None,
+                 inbox: InboxService | None = None):
         if port and port_taken(port):
             raise OSError(errno.EADDRINUSE, "Address already in use")
         self.hub = hub
+        self.inbox = inbox                                       # None: no POST anywhere, no key, no state directory
         self.handoff = handoff
         self.token = token.encode("ascii")
         self.policy_json = policy_json
@@ -259,6 +270,7 @@ class Handler(BaseHTTPRequestHandler):
             for sep in (b"\r\n\r\n", b"\n\n"):
                 cut = buf.find(sep)
                 if cut >= 0:
+                    self._rest = buf[cut + len(sep):]            # the start of a body, if the client already sent it
                     return buf[:cut]
             first = buf.find(b"\n")
             if first < 0 and len(buf) > MAX_REQUEST_LINE:
@@ -350,10 +362,13 @@ class Handler(BaseHTTPRequestHandler):
             return send(error_response(403, "forbidden", head_only=head_only))
         if headers.get("sec-fetch-site", "").lower() == "cross-site":
             return send(error_response(403, "forbidden", head_only=head_only))
-        # 2. the method
-        if method not in ("GET", "HEAD"):
-            return send(error_response(405, "method_not_allowed", extra=(("Allow", "GET, HEAD"),)))
+        # 2. the method: only GET and HEAD, and with --inbox the one decision endpoint
         path, _, query = target.partition("?")
+        if method not in ("GET", "HEAD"):
+            m = _DECISION_PATH.match(path) if (srv.inbox is not None and method == "POST") else None
+            if m is None:
+                return send(error_response(405, "method_not_allowed", extra=(("Allow", "GET, HEAD"),)))
+            return self._decision(srv, sock, m.group(1), query, headers, send)
         # 3. the API (token) or a static file (no token, no data)
         if path == "/api/v1/handoff":
             return self._handoff(srv, headers, head_only, send)
@@ -366,7 +381,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/v1/stream":
                 return self._stream(srv, sock, head_only, send)
             try:
-                body = api.route(srv.hub, srv.policy_json, path, query)
+                body = api.route(srv.hub, srv.policy_json, path, query, srv.inbox)
             except api.ApiError as exc:
                 return send(error_response(exc.status, exc.code, head_only=head_only))
             except (ValueError, UnicodeError):                   # nothing ends without an answer
@@ -379,6 +394,65 @@ class Handler(BaseHTTPRequestHandler):
             return send(error_response(404, "not_found", head_only=head_only))
         body, ctype = entry
         return send(build_response(200, body, content_type=ctype, head_only=head_only))
+
+    def _read_body(self, sock: socket.socket, length: int) -> bytes | None:
+        """Exactly ``length`` bytes of the request body (a part may have come with the head), or None when the client
+        is gone or too slow."""
+        data = bytes(getattr(self, "_rest", b""))[:length]
+        deadline = time.monotonic() + READ_TIMEOUT
+        while len(data) < length:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return None
+            sock.settimeout(remaining)
+            try:
+                chunk = sock.recv(length - len(data))
+            except (TimeoutError, OSError):
+                return None
+            if not chunk:
+                return None
+            data += chunk
+        return data
+
+    def _decision(self, srv: UIServer, sock: socket.socket, rid: str, query: str, headers: dict, send) -> None:
+        """``POST /api/v1/inbox/<id>/decision`` (only with ``--inbox``): a person's answer on one open request.
+        Order of the checks: own Origin (a missing one is refused), bearer token, JSON content type, the CSRF value,
+        the body (at most 1 KB, one field), the rate limit, the id, then the write. The answer is ``{"ok": true}`` or
+        a code, never a detail."""
+        inbox = srv.inbox
+        assert inbox is not None
+        host = headers.get("host", "").lower()
+        if headers.get("origin", "").lower() != f"http://{host}":
+            return send(error_response(403, "forbidden"))
+        sent = headers.get("authorization", "")
+        given = sent[7:] if sent[:7].lower() == "bearer " else ""
+        if not hmac.compare_digest(given.encode("latin-1", "replace"), srv.token):
+            return send(error_response(401, "unauthorized", extra=(("WWW-Authenticate", "Bearer"),)))
+        if headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+            return send(error_response(415, "unsupported_media_type"))
+        if not hmac.compare_digest(headers.get("x-mwg-csrf", "").encode("latin-1", "replace"), inbox.csrf.encode("ascii")):
+            return send(error_response(403, "forbidden"))
+        length = headers.get("content-length", "")
+        if query or "transfer-encoding" in headers or not length.isdigit() or len(length) > 6 or int(length) > MAX_POST_BODY:
+            return send(error_response(400, "bad_request"))
+        body = self._read_body(sock, int(length))
+        if body is None:
+            return
+        try:
+            doc = json.loads(body.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError, RecursionError):
+            doc = None
+        if not (isinstance(doc, dict) and set(doc) == {"decision"} and doc["decision"] in ("grant", "deny")):
+            return send(error_response(400, "bad_request"))
+        if not inbox.rate_ok():
+            return send(error_response(429, "too_many_requests", extra=(("Retry-After", "1"),)))
+        if not _REQUEST_ID.match(rid):
+            return send(error_response(404, "not_found"))
+        try:
+            inbox.decide(rid, doc["decision"])
+        except DecisionError as exc:
+            return send(error_response(_DECISION_STATUS.get(exc.code, 400), exc.code))
+        return send(build_response(200, b'{"ok":true}'))
 
     def _handoff(self, srv: UIServer, headers: dict, head_only: bool, send) -> None:
         """The one door in ``/api/`` that needs no bearer token: the one-time code for the token."""
@@ -400,19 +474,32 @@ class Handler(BaseHTTPRequestHandler):
             lines += [f"{k}: {v}" for k, v in SECURITY_HEADERS]
             send(("\r\n".join(lines) + "\r\n\r\n").encode("latin-1"))
             hub = srv.hub
+            inbox = srv.inbox
+
+            def hinted(h: dict, **more) -> dict:                 # with --inbox every update says how many are open
+                h = dict(h, **more)
+                if inbox is not None:
+                    h["inbox"] = {"pending": inbox.pending()}
+                return h
+
             version, rewrites, hint = hub.snapshot()
-            send(_event("update", dict(hint, initial=True)))      # the state now: the client may have missed some
+            send(_event("update", hinted(hint, initial=True)))    # the state now: the client may have missed some
             last_beat = time.monotonic()
+            last_sig = inbox.signature() if inbox is not None else None
             while not hub.closed:
                 new_version = hub.wait(version, 1.0)
                 now = time.monotonic()
+                sig = inbox.signature() if inbox is not None else None
                 if new_version != version:
                     version, new_rewrites, hint = hub.snapshot()
                     if new_rewrites != rewrites:
                         rewrites = new_rewrites
                         send(_event("rewritten", dict(hint, rewritten=True, initial=False)))
-                    send(_event("update", dict(hint, initial=False)))
-                    last_beat = now
+                    send(_event("update", hinted(hint, initial=False)))
+                    last_beat, last_sig = now, sig
+                elif sig != last_sig:
+                    send(_event("update", hinted(hint, initial=False)))
+                    last_beat, last_sig = now, sig
                 elif now - last_beat >= HEARTBEAT:
                     send(_event("heartbeat", {"ok": True}))
                     last_beat = now
