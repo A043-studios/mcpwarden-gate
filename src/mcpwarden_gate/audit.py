@@ -62,6 +62,12 @@ def audit_name(name) -> str:
     return "sha256:" + hashlib.sha256(text.encode("utf-8", "backslashreplace")).hexdigest()[:12]
 
 
+def args_digest(args: dict) -> str:
+    """The ``args_sha256`` of the audit log: SHA-256 of the sorted JSON of the arguments, cut to 64 bits. The approvals
+    inbox binds a decision to a call with the same value."""
+    return hashlib.sha256(json.dumps(args, sort_keys=True).encode()).hexdigest()[:16]
+
+
 def _open_append(path: Path) -> int:
     """Open an audit file for appending: never waiting (``O_NONBLOCK``: a FIFO opened for writing would wait for a
     reader for ever), never through a symbolic link, new files 0600. After opening, ``fstat`` must say regular file
@@ -177,7 +183,7 @@ class Audit:
         if "args" in fields:
             args = fields.pop("args") or {}
             fields["arg_names"] = sorted(audit_name(n) for n in args)
-            fields["args_sha256"] = hashlib.sha256(json.dumps(args, sort_keys=True).encode()).hexdigest()[:16]
+            fields["args_sha256"] = args_digest(args)
             fields["destinations"] = sorted(set(destinations(args)))
         for key in _RESERVED:                # a caller cannot spoof the framing fields
             fields.pop(key, None)

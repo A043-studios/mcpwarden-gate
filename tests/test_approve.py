@@ -54,9 +54,4 @@ def test_a_buried_recipient_is_pulled_into_view():
     assert "attacker.example" in head                # before the truncated argument blob
 
 
-def test_the_queue_is_append_only_and_drains_pending(tmp_path):
-    q = approve.PendingQueue(tmp_path / "pending.jsonl")
-    eid = q.add({"tool": "mail.send_email", "args": {"to": "x@evil.com"}, "reason": "Rule of Two"})
-    assert [e["id"] for e in q.pending()] == [eid]
-    q.decide(eid, approved=False)
-    assert q.pending() == []
+# (the old PendingQueue and its test were replaced by the directory queue of stage 5b: tests/test_inbox_builder.py)

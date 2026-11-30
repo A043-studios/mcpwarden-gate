@@ -43,7 +43,7 @@ EFFECT_RANK = {"none": 0, "communication": 1, "state": 2, "destructive": 3}
 # cannot know: the third-party default is used for both sides (docs/diff-explain-limits.md).
 DEFAULT_EFFECT = "communication"
 DEFAULT_LABELS = frozenset({"U"})
-APPROVAL_RISK = {"deny": 0, "elicit": 1, "stamp": 2}      # a higher number asks less of a person
+APPROVAL_RISK = {"deny": 0, "elicit": 1, "inbox": 1, "stamp": 2}      # a higher number asks less of a person
 LIMITS = ("max_calls", "max_calls_per_tool", "max_rejected", "approval_timeout")
 RULES = {"widening": ("D001", "error", "Policy change that widens rights or lowers protection"),
          "changed": ("D002", "warning", "Policy change that needs review (direction unclear)"),
@@ -132,7 +132,7 @@ def _command_note(old: list[str], new: list[str]) -> str:
                                  ("removed: " + ", ".join(removed)) if removed else "") if p)
 
 
-_PATH_DEFAULTS = {"lockfile": "mcp.lock.json", "root": "."}
+_PATH_DEFAULTS = {"lockfile": "mcp.lock.json", "root": ".", "state_dir": ".mcpwarden-gate"}
 
 
 def _norm_path(name: str, raw) -> str | None:
@@ -366,7 +366,7 @@ def compare(old: Side, new: Side) -> list[Change]:
             c.add("limit_raised" if b > a else "limit_lowered", "widening" if b > a else "narrowing",
                   ("gateway", name), a, b)
     rawo, rawn = old.raw_gateway, new.raw_gateway
-    for name in ("audit_log", "lockfile", "root"):
+    for name in ("audit_log", "lockfile", "root", "state_dir"):
         a, b = _norm_path(name, rawo.get(name)), _norm_path(name, rawn.get(name))
         if a == b:
             continue
@@ -378,6 +378,10 @@ def compare(old: Side, new: Side) -> list[Change]:
         elif name == "lockfile":
             severity = "widening"
             note = "check the lock file: it pins tools and start commands (run `mcpwarden-gate review`)"
+        elif name == "state_dir":
+            severity = "widening"
+            note = ("the inbox key and the requests live here: the directory must be out of reach of the agent's tools "
+                    "(rights 0700)")
         else:
             severity, note = "widening", "the directory the servers start in"
         c.add(f"{name}_changed", severity, ("gateway", name), a, b, note)
@@ -389,8 +393,14 @@ def compare(old: Side, new: Side) -> list[Change]:
             continue
         if f.name == "approval":
             worse = APPROVAL_RISK[b] > APPROVAL_RISK[a]
-            c.add("approval_relaxed" if worse else "approval_tightened", "widening" if worse else "narrowing",
-                  ("controls", "approval"), a, b, "deny: nobody can approve; elicit: a person decides; stamp: nobody looks")
+            same = APPROVAL_RISK[b] == APPROVAL_RISK[a]       # elicit <-> inbox: a person decides either way, elsewhere
+            note = ("deny: nobody can approve; elicit: a person decides in the client; inbox: a person decides in the "
+                    "terminal or the dashboard; stamp: nobody looks")
+            if same:
+                c.add("approval_changed", "changed", ("controls", "approval"), a, b, note)
+            else:
+                c.add("approval_relaxed" if worse else "approval_tightened", "widening" if worse else "narrowing",
+                      ("controls", "approval"), a, b, note)
         else:
             c.add("control_off" if not b else "control_on", "widening" if not b else "narrowing",
                   ("controls", f.name), a, b)

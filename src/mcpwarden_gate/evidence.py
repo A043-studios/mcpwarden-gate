@@ -37,6 +37,7 @@ _VERDICT = {
     "approval_requested": "asked",
     "approval_stamped": "stamped",
     "approval_granted": "approved",
+    "approval_denied": "denied",
 }
 
 

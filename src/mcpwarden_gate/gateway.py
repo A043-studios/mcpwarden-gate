@@ -21,12 +21,13 @@ import time
 from collections import deque
 from typing import IO
 
-from . import approval
-from .audit import Audit, audit_name
+from . import approval, approve as readable
+from .audit import Audit, args_digest, audit_name
 from .config import Policy
+from .inbox import POLL_INTERVAL, Inbox, InboxError, Outcome
 from .pinning import VISIBLE_FIELDS, LockFile, command_fingerprint, read_lock_bytes
 from .policy import Decision, Session, ToolInfo, decide, derive, is_owner_reply, recipient_fields, record
-from .sanitize import clean, mark_untrusted, strip_foreign_links
+from .sanitize import clean, destinations as audit_destinations, mark_untrusted, strip_foreign_links
 from .stdio import (MAX_ARG_CHARS, MAX_ARG_DEPTH, MAX_MESSAGE_CHARS, MAX_RESULT_CHARS, PROTOCOL_VERSION,
                     STATELESS_VERSION, SUPPORTED_VERSIONS, RpcError, Upstream, read_message, write_message)
 
@@ -98,6 +99,11 @@ class Gateway:
         self._locked = False                 # too many rejected calls: nothing more is let through
         self.session = Session(labels=set(policy.initial_labels))
         self.signer = approval.StateSigner()
+        # approval = "inbox": the state directory and the key must be in order, or the gateway does not start
+        self.inbox: Inbox | None = None
+        if policy.controls.approval == "inbox":
+            self.inbox = Inbox.open(policy.state_dir or (policy.lockfile.parent / ".mcpwarden-gate"),
+                                    policy.approval_timeout)
         self.upstreams: dict[str, Upstream] = {}
         self.tools: dict[str, tuple[ToolInfo, dict]] = {}   # qualified name -> (info, raw definition)
         self.client_can_elicit = False
@@ -324,6 +330,8 @@ class Gateway:
             self._send_error(rid, -32603, "internal error")
 
     def close(self) -> None:
+        if self.inbox is not None:
+            self.inbox.close()                  # the requests that are still open go with the gateway
         for up in self.upstreams.values():
             up.close()
 
@@ -471,6 +479,8 @@ class Gateway:
         if mode == "stamp":
             self._log("approval_stamped", tool=info.qualified, control=d.control, reason=d.reason)
             return Decision("allow", d.control, "approved without review")
+        if mode == "inbox":
+            return self._ask_inbox(info, args, d)
         if mode == "deny" or not self.client_can_elicit:
             return Decision("deny", d.control, d.reason + " (needs human approval; none available)")
 
@@ -502,6 +512,57 @@ class Gateway:
             self._log("approval_granted", tool=info.qualified, control=d.control)
             return Decision("allow", d.control, "approved by user")
         return Decision("deny", d.control, d.reason + (f" ({why})" if why else " (user declined)"))
+
+    def _wait_for_client(self, seconds: float) -> bool:
+        """Sleep up to ``seconds`` while the client's messages are collected for later. False when the client has
+        closed (the end of its stream). Without a serve loop (a call made directly) there is no client to watch."""
+        if not self._pump_started:
+            time.sleep(seconds)
+            return True
+        msg = self._take(seconds)
+        if msg is None:
+            return False
+        if msg is not _TIMEOUT:
+            self._backlog.append(msg)
+        return True
+
+    def _ask_inbox(self, info: ToolInfo, args: dict, d: Decision) -> Decision:
+        """approval = "inbox": write a request, wait for a signed decision that a person makes apart from the chat
+        (docs/SPEC-inbox.md). Everything but a valid, timely, signed ``grant`` for exactly this call is a denial."""
+        inbox = self.inbox
+        assert inbox is not None
+        recipients = recipient_fields(info.recipient_args, info.arg_names, args, info.path_args)
+        form, preview, more = readable.inbox_view(info.qualified, args, d.reason, recipients,
+                                                   list(self.policy.egress_allow), info.path_args)
+        try:
+            req = inbox.submit(
+                session_id=self.audit.session_id, tool=form["facts"]["tool"], control=d.control, reason=form["facts"]["reason"],
+                labels_before=list(self._labels_before if self._labels_before is not None else sorted(self.session.labels)),
+                args_sha256=args_digest(args), args_names=sorted(audit_name(n) for n in args),
+                destinations=sorted(set(audit_destinations(args))), form=form, preview=preview, preview_more=more)
+        except InboxError as exc:
+            why = str(exc) if str(exc) in ("inbox full", "inbox unavailable", "mismatch") else "inbox unavailable"
+            self._log("approval_denied", tool=info.qualified, control=d.control, request_id="", via="gateway", reason=why)
+            return Decision("deny", d.control, d.reason + f" (needs human approval; {why})")
+        self._approvals_asked += 1
+        self._log("approval_requested", tool=info.qualified, control=d.control, mode="inbox", request_id=req.id)
+        outcome = None
+        try:
+            while outcome is None:
+                outcome = inbox.poll(req)
+                if outcome is None and not self._wait_for_client(POLL_INTERVAL):
+                    outcome = Outcome("deny", "client closed", "gateway")
+        except BaseException:
+            inbox.finish(req)                   # an interrupt or a bug: no request stays behind
+            raise
+        for note in inbox.finish(req):
+            print(f"[mcpwarden-gate] inbox: {note}", file=sys.stderr)
+        if outcome.decision == "grant":
+            self._log("approval_granted", tool=info.qualified, control=d.control, request_id=req.id, via=outcome.via)
+            return Decision("allow", d.control, "approved by user (inbox)")
+        self._log("approval_denied", tool=info.qualified, control=d.control, request_id=req.id, via=outcome.via,
+                  reason=outcome.reason)
+        return Decision("deny", d.control, d.reason + f" (inbox: {outcome.reason})")
 
     def _filter_result(self, info: ToolInfo, result: dict) -> dict:
         """Clean and filter every string the client may show the model: text items,

@@ -5,6 +5,8 @@
   python -m mcpwarden_gate lock   --policy gateway.toml      pin what you just reviewed
   python -m mcpwarden_gate report [--policy P] [--log PATH] [--out report.html] [--title TEXT]
                                                        one self-contained HTML report of the audit log
+  python -m mcpwarden_gate approve [--policy P] [--init] [--list] [--once] [--explain]
+                                       the person's end of the approvals inbox (approval = "inbox"): read, decide, sign
   python -m mcpwarden_gate scan   [--root DIR] [--home DIR] [--path FILE ...] [--client NAME ...] [--format text|json|sarif]
                            [--out FILE|-] [--fail-on LEVEL] [--policy P] [--suggest-policy FILE] [--force]
                                        static check of MCP client configurations (never starts a server)
@@ -28,6 +30,7 @@ from pathlib import Path
 
 from .audit import Audit
 from .config import Policy, policy_warnings
+from .inbox import InboxError
 from .pinning import LockFile, LockFileError, command_fingerprint, screen_description, tool_fingerprint
 from .policy import derive, recipient_fields
 from .stdio import Upstream
@@ -146,26 +149,105 @@ def probe(policy: Policy, profile: str) -> int:
     return 1 if any(f.escape for f in report.findings) else 0
 
 
-def approve(policy: Policy, once: bool = False, explain: bool = False) -> int:
-    """Drain the approval queue file: show each queued call as a readable prompt and record an
-    UNSIGNED decision. The gateway does not queue anything yet (docs/SPEC-base-hardening.md, 10)."""
-    from .approve import PendingQueue, readable_form
-    q = PendingQueue(policy.base_dir / "pending-approvals.jsonl")
-    pend = q.pending()
-    if not pend:
-        print("No pending approvals. (The gateway does not feed this queue; decisions recorded here are unsigned.)")
+def _tty_safe(text: str) -> str:
+    """Text from a request file for a terminal: control, bidi and other invisible characters become ``\\uXXXX``
+    (the line breaks of the prompt stay). The gateway made the text safe already; a file can be written by anybody
+    who reaches the state directory, so the terminal never trusts it."""
+    from .scan import _invisible_det
+    return "".join(c if c == "\n" or not _invisible_det(c) else (f"\\u{ord(c):04x}" if ord(c) < 0x10000 else f"\\U{ord(c):08x}")
+                   for c in str(text))
+
+
+def _left(seconds: float) -> str:
+    n = max(0, int(seconds))
+    return f"{n // 60} min {n % 60:02d} s" if n >= 60 else f"{n} s"
+
+
+def _print_request(req: dict, now: float, explain: bool) -> None:
+    facts = req["form"]["facts"]
+    print(f"\n=== request {req['id'][:8]}  expires in {_left(req['expires_ts'] - now)}  session {_tty_safe(req['session_id'])[:8]}")
+    print(_tty_safe(req["form"]["message"]))
+    labels = " ".join(req["labels_before"]) or "none"
+    print(f"labels before the call: {_tty_safe(labels)}")
+    if req["preview"]:
+        print("arguments (shortened, secrets masked):")
+        for name, value in req["preview"].items():
+            print(f"  {_tty_safe(name)}: {_tty_safe(value)}")
+        if req.get("preview_more"):
+            print(f"  ... and {req['preview_more']} more field(s)")
+    if explain:
+        print("foreign destinations: " + (", ".join(_tty_safe(h) for h in facts["foreign"]) or "none"))
+        print("hidden destinations:  " + (", ".join(_tty_safe(h) for h in facts["obfuscated"]) or "none"))
+
+
+def approve(policy: Policy, once: bool = False, explain: bool = False, init: bool = False, list_only: bool = False) -> int:
+    """The person's end of the approvals inbox (docs/SPEC-inbox.md, 4): show the open requests of the policy's state
+    directory as readable prompts and write signed decisions. The default is to deny; without a terminal it decides
+    nothing (exit 3); there is no switch and no environment variable that answers for a person."""
+    import time
+    from . import inbox as ib
+    state = policy.state_dir or (policy.lockfile.parent / ib.DEFAULT_STATE_DIR)
+    if init:
+        try:
+            path, created = ib.init_state(state)
+        except ib.InboxError as exc:
+            print(f"error: {_safe(exc)}", file=sys.stderr)
+            return 2
+        print(f"state directory ready: {_safe(path)} (rights 0700)")
+        print("key: " + ("created (approvals.key, rights 0600; it is never printed)" if created else "exists"))
         return 0
-    for e in pend:
-        built = readable_form(e["tool"], e.get("args", {}), e.get("reason", ""),
-                              e.get("recipient_args", []), e.get("allow", []))
-        print("\n" + built["message"])
-        if explain and built["facts"]["foreign"]:
-            print("  foreign destinations: " + ", ".join(built["facts"]["foreign"]))
-        ans = input("approve? [y/N] ").strip().lower()
-        q.decide(e["id"], ans in ("y", "yes"))
-        print("  recorded:", "approved" if ans in ("y", "yes") else "denied")
-        if once:
-            break
+    try:
+        ib.prepare_state_dir(state, create=False)
+        ib.read_key(state)
+    except ib.InboxError as exc:
+        print(f"error: {_safe(exc)}", file=sys.stderr)
+        return 2
+    requests, invalid = ib.list_requests(state)
+    if invalid:
+        print(f"{invalid} unusable file(s) in the inbox ignored")
+    if not requests:
+        print("No open approvals.")
+        return 0
+    now = time.time()
+    if list_only:
+        for r in requests:
+            print(f"{r['id'][:8]}  {_left(r['expires_ts'] - now):>9}  {_tty_safe(r['tool'])}  ({_tty_safe(r['control'])})")
+        return 0
+    if not sys.stdin.isatty():
+        for r in requests:
+            _print_request(r, now, explain)
+        print("\nneeds a person: there is no terminal, so nothing was decided. Run `mcpwarden-gate approve` in a terminal "
+              "or use `mcpwarden-ui --inbox`.", file=sys.stderr)
+        return 3
+    decided = 0
+    try:
+        for r in requests:
+            now = time.time()
+            if r["expires_ts"] <= now:
+                print(f"\nrequest {r['id'][:8]} expired; skipped")
+                continue
+            _print_request(r, now, explain)
+            while True:
+                ans = input("[g]rant / [d]eny / [s]kip  (Enter = deny): ").strip().lower()
+                if ans in ("", "d", "deny", "g", "grant", "s", "skip"):
+                    break
+                print("please answer g, d or s")
+            if ans in ("s", "skip"):
+                print("  skipped")
+                continue
+            decision = "grant" if ans in ("g", "grant") else "deny"
+            try:
+                ib.write_decision(state, r["id"], decision, "cli")
+            except ib.DecisionError as exc:
+                print(f"  not recorded: {exc.code}")
+                continue
+            decided += 1
+            print("  recorded:", "granted" if decision == "grant" else "denied")
+            if once:
+                break
+    except (EOFError, KeyboardInterrupt):
+        print("\nstopped; no decision was recorded for the request on screen")
+        return 130 if decided == 0 else 0
     return 0
 
 
@@ -678,8 +760,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--start-changed", action="store_true",
                    help="review, lock: also start servers whose command is new or differs from the lock file "
                         "(or, without a lock file, review: start them at all)")
-    p.add_argument("--once", action="store_true", help="approve: decide one call, then stop")
+    p.add_argument("--once", action="store_true", help="approve: decide one request, then stop")
     p.add_argument("--explain", action="store_true", help="approve: also list foreign destinations")
+    p.add_argument("--init", action="store_true", help="approve: create the state directory (0700) and the key (0600)")
+    p.add_argument("--list", action="store_true", help="approve: list the open requests and decide nothing")
     p.add_argument("--traces", help="derive/test: benign tool-call trace corpus (JSON)")
     p.add_argument("--meta", help="derive: tool metadata (JSON)")
     p.add_argument("--out", default=None,
@@ -768,7 +852,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     if a.command == "approve":
-        return approve(policy, a.once, a.explain)
+        return approve(policy, a.once, a.explain, a.init, a.list)
     if a.command == "derive":
         return derive_cmd(a.traces, a.meta, a.out or "-")
     if a.command == "test":
@@ -786,9 +870,18 @@ def main(argv: list[str] | None = None) -> int:
     try:
         audit.check()                # the audit log must be writable and a regular file before anything starts
         gateway = Gateway(policy, a.profile, audit=audit)
-    except (LockFileError, OSError) as exc:
-        print(f"error: {exc if isinstance(exc, LockFileError) else _safe(exc)}", file=sys.stderr)
+    except (LockFileError, InboxError, OSError) as exc:
+        print(f"error: {exc if isinstance(exc, (LockFileError, InboxError)) else _safe(exc)}", file=sys.stderr)
         return 2
+    if policy.controls.approval == "inbox":
+        import signal
+
+        def _terminate(*_a):                 # SIGTERM ends the session the normal way: open requests are removed
+            raise SystemExit(143)
+        try:
+            signal.signal(signal.SIGTERM, _terminate)
+        except (ValueError, OSError):
+            pass
     gateway.serve()
     return 0
 

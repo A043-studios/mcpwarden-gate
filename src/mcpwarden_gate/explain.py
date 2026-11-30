@@ -191,7 +191,7 @@ def resolve_approval(d: Decision, mode: str) -> tuple[str, str, str]:
         return "allow", d.control, "approved without review"
     if mode == "deny":
         return "deny", d.control, d.reason + " (needs human approval; none available)"
-    return "ask", d.control, d.reason
+    return "ask", d.control, d.reason          # elicit and inbox: a person decides
 
 
 # ----------------------------------------------------------------------------- the suggestions
@@ -481,7 +481,10 @@ def dry_run(policy: Policy, policy_path: str, profile: str, tool: str, args: dic
                      "(every argument is scanned as a possible destination)")
     if verdict.verdict == "approve" and policy.controls.approval == "stamp":
         notes.append("approval = stamp: the call is let through without anybody looking")
-    if decision == "ask":
+    if decision == "ask" and policy.controls.approval == "inbox":
+        notes.append("approval = inbox: a request goes to the local inbox and the gateway waits for a person "
+                     "(mcpwarden-gate approve, or mcpwarden-ui --inbox); no decision in time is a refusal")
+    elif decision == "ask":
         notes.append("approval = elicit: a person is asked; a client that cannot show the dialog gets a refusal")
     if calls_tool == 0 and calls:
         notes.append("--calls counts the session's calls; the per-tool counter is 0 (set --calls-tool to test it)")

@@ -1027,40 +1027,8 @@ def test_f9_comment_text_cannot_break_out_of_the_comment(tmp_path):
 
 
 # --------------------------------------------------------------------------- 10: approval queue
-
-def test_f10_queue_ids_do_not_collide_and_frame_fields_cannot_be_set_by_the_caller(tmp_path):
-    from mcpwarden_gate.approve import PendingQueue
-    q = PendingQueue(tmp_path / "q.jsonl")
-    ids = {q.add({"tool": "mail.send_email", "args": {"to": "a@b.example"}}) for _ in range(3000)}
-    assert len(ids) == 3000
-    forged = q.add({"tool": "t", "id": "mine", "status": "approved", "created": 1})
-    assert forged != "mine"
-    rows = [json.loads(l) for l in (tmp_path / "q.jsonl").read_text().splitlines()]
-    assert rows[-1]["status"] == "pending" and rows[-1]["id"] == forged and rows[-1]["created"] > 1_000_000_000
-    assert len(q.pending()) == 3001
-
-
-def test_f10_decisions_are_marked_unsigned_and_the_docs_say_so(tmp_path):
-    from mcpwarden_gate.approve import PendingQueue
-    q = PendingQueue(tmp_path / "q.jsonl")
-    i = q.add({"tool": "t"})
-    q.decide(i, True)
-    last = json.loads((tmp_path / "q.jsonl").read_text().splitlines()[-1])
-    assert last["signed"] is False and last["status"] == "approved"
-    assert "unsigned" in PendingQueue.__doc__.lower()
-    claims = (PendingQueue.__doc__ + PendingQueue.decide.__doc__ + (cli.approve.__doc__ or "")).lower()
-    assert not re.search(r"(?<!un)signed decision", claims)
-    assert "not connected to the gateway" in (ROOT / "README.md").read_text()
-
-
-def test_f10_a_damaged_queue_line_does_not_break_the_queue(tmp_path):
-    from mcpwarden_gate.approve import PendingQueue
-    q = PendingQueue(tmp_path / "q.jsonl")
-    q.add({"tool": "t"})
-    with (tmp_path / "q.jsonl").open("a") as f:
-        f.write("not json\n{\"id\": 5}\n[1]\n")
-    assert len(q.pending()) == 1
-
+# (the unsigned PendingQueue of the base hardening is replaced by the signed directory queue of stage 5b;
+# its tests are in tests/test_inbox_builder.py and the spec tests of docs/SPEC-inbox.md)
 
 # --------------------------------------------------------------------------- 11: smaller findings
 

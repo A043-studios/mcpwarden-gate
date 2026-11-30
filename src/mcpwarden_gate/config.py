@@ -21,7 +21,7 @@ from pathlib import Path
 EFFECTS = ("none", "communication", "state", "destructive")
 TRUSTS = ("internal", "third_party")
 LABELS = ("U", "D")
-APPROVALS = ("elicit", "deny", "stamp")
+APPROVALS = ("elicit", "deny", "stamp", "inbox")
 
 MAX_POLICY_BYTES = 4 * 1024 * 1024        # a policy file is a short text; more than this is not one
 
@@ -55,7 +55,7 @@ class Controls:
     egress: bool = True
     sanitise: bool = True
     flow: bool = True                     # Rule of Two plus the integrity rule
-    approval: str = "elicit"              # elicit | deny | stamp
+    approval: str = "elicit"              # elicit | deny | stamp | inbox
     outbound_filter: bool = True
     circuit_breaker: bool = True
 
@@ -77,6 +77,7 @@ class Policy:
     base_dir: Path = Path(".")
     audit_log_dir: bool = False           # audit_log names a directory (written as "dir/" or already one)
     source_sha256: str = ""               # SHA-256 of the policy file's bytes, as loaded
+    state_dir: Path | None = None         # approvals inbox: requests, decisions and key (docs/SPEC-inbox.md, 1)
 
     @classmethod
     def load(cls, path: str | Path) -> "Policy":
@@ -140,6 +141,13 @@ class Policy:
         root = (path.parent / _str(gw.get("root", "."), "root")).resolve()   # where server commands run
         audit_log = _str(gw["audit_log"], "audit_log") if gw.get("audit_log") else None
         lockfile = _str(gw.get("lockfile", "mcp.lock.json"), "lockfile")
+        state_dir = _str(gw.get("state_dir", ".mcpwarden-gate"), "state_dir")
+        if not state_dir:
+            raise ValueError("state_dir must not be empty")
+        approval_timeout = _int(gw.get("approval_timeout", DEFAULT_APPROVAL_TIMEOUT), "approval_timeout")
+        if controls.approval == "inbox" and approval_timeout < 1:
+            raise ValueError("approval = \"inbox\" needs an approval_timeout of at least 1 second "
+                             "(the gateway waits that long for a person)")
         return cls(
             servers=servers,
             profiles=profiles,
@@ -150,17 +158,18 @@ class Policy:
             max_calls=_int(gw.get("max_calls", 50), "max_calls"),
             max_calls_per_tool=_int(gw.get("max_calls_per_tool", 20), "max_calls_per_tool"),
             max_rejected=_int(gw.get("max_rejected", DEFAULT_MAX_REJECTED), "max_rejected"),
-            approval_timeout=_int(gw.get("approval_timeout", DEFAULT_APPROVAL_TIMEOUT), "approval_timeout"),
+            approval_timeout=approval_timeout,
             initial_labels=set(_labels(gw.get("initial_labels", ["D"]), "initial_labels")),
             controls=controls,
             base_dir=root,
             audit_log_dir=bool(audit_log) and (audit_log.endswith(("/", "\\")) or (path.parent / audit_log).is_dir()),
             source_sha256=hashlib.sha256(data).hexdigest(),
+            state_dir=path.parent / state_dir,
         )
 
 
 _GATEWAY_KEYS = {"root", "egress_allow", "owner", "lockfile", "audit_log", "max_calls", "max_calls_per_tool",
-                 "max_rejected", "approval_timeout", "initial_labels"}
+                 "max_rejected", "approval_timeout", "initial_labels", "state_dir"}
 _SERVER_KEYS = {"command", "trust", "env", "tools", "env_passthrough"}
 _TOOL_KEYS = {"labels", "effect", "recipient_args", "path_args", "owner_reply_ok"}
 

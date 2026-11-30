@@ -502,7 +502,9 @@ def build_model(records, *, verify: dict | None = None, policy=None, unparsable:
                     "control": _vis(r.get("control")), "reason": _vis(r.get("reason", r.get("status", ""))),
                     "labels": _cap(full) if full is not None else None,
                     "labels_before": _cap(before) if before is not None else None,
-                    "mode": _vis(r.get("mode"), MAX_NAME) if isinstance(r.get("mode"), str) else ""})
+                    # "mode / via": the mode of a question (elicitation, mrtr, inbox), or who answered (cli, ui, gateway)
+                    "mode": _vis(r.get("mode"), MAX_NAME) if isinstance(r.get("mode"), str)
+                    else (_vis(r.get("via"), MAX_NAME) if isinstance(r.get("via"), str) else "")})
         for key in counts:
             total[key] += counts[key]
         total["allowed"] += sum(1 for r in rows if r.get("event") == "call_allowed")

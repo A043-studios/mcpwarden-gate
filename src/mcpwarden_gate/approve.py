@@ -15,9 +15,9 @@ Two jobs, both deliberately small:
   (effective form first, obfuscation flagged, foreign marked), then what changes, then the
   arguments last and bounded. ``approval.form`` routes through it.
 
-``PendingQueue`` is the start of an out-of-band channel for clients whose own elicitation is weak
-or absent (headless agents, CI). It is not connected to the gateway: nothing queues a call, and
-the decisions it records are unsigned (see its docstring).
+``inbox_view`` is the same prompt for the local approvals inbox (``inbox.py``): the form, a bounded preview of
+the arguments with secrets masked and invisible characters made visible, for a person who decides in a terminal
+or in the dashboard, apart from the model's chat window.
 """
 
 from __future__ import annotations
@@ -25,13 +25,11 @@ from __future__ import annotations
 import html
 import json
 import re
-import secrets
-import time
 import unicodedata
-from pathlib import Path
 from urllib.parse import unquote
 
 from . import sanitize
+from .inbox import PREVIEW_FIELDS, PREVIEW_NAME, PREVIEW_VALUE
 
 # bidirectional controls and zero-width characters: invisible to a reader, meaningful to a
 # client. A destination carrying either is not what it looks like.
@@ -43,6 +41,13 @@ _ENCODED = re.compile(r"%[0-9a-fA-F]{2}|&#?\w+;")
 # skimming the argument blob would miss.
 _ARG_CUT = 600
 _RECIP_CUT = 200
+
+
+def _show(text, limit: int) -> str:
+    """Foreign text as it may stand in a prompt: secrets masked, control, bidi and invisible characters made
+    visible (``\\uXXXX``), at most ``limit`` characters."""
+    from .scan import fsafe
+    return fsafe(text, limit)
 
 
 def _strip_invisible(s: str) -> str:
@@ -161,7 +166,8 @@ def readable_form(tool: str, args: dict, reason: str, recipient_args: list[str] 
         if d["flags"]:
             bits.append("hidden by " + ", ".join(d["flags"]))
         eff = d["host"] or d["effective"]
-        as_shown = d["raw"] if d["raw"].strip() == eff else f"{eff}  (shown as: {d['raw'][:120]})"
+        # foreign text: secrets masked and control characters made visible, so it cannot forge a line of this prompt
+        as_shown = _show(d["raw"], 200) if d["raw"].strip() == eff else f"{_show(eff, 200)}  (shown as: {_show(d['raw'], 120)})"
         return as_shown + (f"  [{'; '.join(bits)}]" if bits else "")
 
     lines = [f"An agent wants to call {tool} — this {_consequence(tool)}."]
@@ -200,53 +206,36 @@ def readable_form(tool: str, args: dict, reason: str, recipient_args: list[str] 
     }
 
 
-# --------------------------------------------------------------------------- out-of-band queue
+def preview_of(args: dict) -> tuple[dict, int]:
+    """The arguments of a call as a person may see them in the inbox: at most ``PREVIEW_FIELDS`` fields, each value at
+    most ``PREVIEW_VALUE`` characters, secrets masked, invisible characters made visible. ``(preview, more)``:
+    ``more`` is the number of fields left out. The values stand here and nowhere else (never in the audit log)."""
+    items = list(args.items())
+    shown: dict[str, str] = {}
+    for name, value in items[:PREVIEW_FIELDS]:
+        text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str)
+        shown[_show(name, PREVIEW_NAME)] = _show(text, PREVIEW_VALUE)
+    return shown, max(0, len(items) - PREVIEW_FIELDS)
 
-class PendingQueue:
-    """A file-backed queue of gated calls awaiting a person: one JSON object per line.
 
-    NOT CONNECTED TO THE GATEWAY. Nothing in the gateway calls ``add``: a gated call is asked
-    through the client's own elicitation (or denied), never queued. The queue and ``mcpwarden-gate approve``
-    are a building block for a later stage, and on their own they decide nothing.
-
-    Decisions are UNSIGNED. ``decide`` appends a line that says who (a name the caller supplies) and
-    when; nothing binds it to the call, to the person or to the file, and anybody who can write the
-    file can write one. (The signed, single-use, call-bound state of Paper 4 is the live path in
-    approval.py, not this file.) Each line says ``"signed": false`` so no reader takes it for more.
-
-    The frame of an entry (``id``, ``created``, ``status``) is set here and cannot be set by the
-    caller; the id is random, not derived from the content or the time."""
-
-    def __init__(self, path: Path) -> None:
-        self.path = Path(path)
-
-    def add(self, entry: dict) -> str:
-        entry = {**entry, "id": secrets.token_hex(8), "created": int(time.time()), "status": "pending"}
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self.path.open("a") as f:
-            f.write(json.dumps(entry) + "\n")
-        return entry["id"]
-
-    def _rows(self) -> list[dict]:
-        if not self.path.exists():
-            return []
-        rows = []
-        for line in self.path.read_text(errors="replace").splitlines():
-            try:
-                row = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(row, dict) and isinstance(row.get("id"), str) and isinstance(row.get("status"), str):
-                rows.append(row)
-        return rows
-
-    def pending(self) -> list[dict]:
-        rows = self._rows()
-        decided = {r["id"] for r in rows if r["status"] != "pending"}
-        return [r for r in rows if r["status"] == "pending" and r["id"] not in decided]
-
-    def decide(self, entry_id: str, approved: bool, by: str = "operator") -> None:
-        """Record a decision. Unsigned: see the class docstring."""
-        with self.path.open("a") as f:
-            f.write(json.dumps({"id": entry_id, "status": "approved" if approved else "denied",
-                                "by": by, "decided": int(time.time()), "signed": False}) + "\n")
+def inbox_view(tool: str, args: dict, reason: str, recipient_args: list[str] = (), allow: list[str] = (),
+               path_args: list[str] = ()) -> tuple[dict, dict, int]:
+    """``(form, preview, preview_more)`` for a request of the inbox: ``form`` is ``{"message", "facts"}`` of
+    ``readable_form`` with every foreign text safe (no raw argument text: the arguments line of the message is the
+    shortened, masked preview)."""
+    tool_s, reason_s = _show(tool, 300), _show(reason, 600)
+    built = readable_form(tool_s, args, reason_s, recipient_args, allow, frozenset(), path_args)
+    preview, more = preview_of(args)
+    lines = built["message"].split("\n")
+    for i in range(len(lines) - 1, -1, -1):
+        if lines[i].startswith("Arguments: "):
+            lines[i] = ("Arguments (shortened, secrets masked): " + json.dumps(preview, ensure_ascii=False)
+                        + (f" [and {more} more]" if more else ""))
+            break
+    facts = dict(built["facts"])
+    facts["destinations"] = [{"raw": _show(d["raw"], 200), "effective": _show(d["effective"], 200),
+                              "host": _show(d["host"], 200), "kind": d["kind"], "flags": list(d["flags"])}
+                             for d in facts["destinations"][:50]]
+    for k in ("foreign", "obfuscated"):
+        facts[k] = [_show(x, 200) for x in facts[k][:50]]
+    return {"message": "\n".join(lines), "facts": facts}, preview, more
