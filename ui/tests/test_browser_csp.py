@@ -324,6 +324,7 @@ EVIL = [
     '"><iframe src="javascript:window.__pwned=3"></iframe>',
     '<svg onload="window.__pwned=4"><a href="javascript:window.__pwned=5">x</a></svg>',
     "<style>body{display:none}</style><object data=x></object><embed src=x>",
+    "\u202e\u2066TOOL\u2069",  # Bidi-Override (RLO) + LRI + PDI: visible() must escape to \u202e\u2066TOOL\u2069
 ]
 
 
