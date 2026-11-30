@@ -3,7 +3,9 @@
     mcpwarden-ui [--policy gateway.toml] [--log PATH] [--port 8421] [--no-open] [--stale-after 300]
                  [--inbox [--state-dir DIR]]
 
-Binds to 127.0.0.1 only (there is no option for another host). Prints one line with the URL; the token
+Binds to 127.0.0.1 only. ``--bind-in-container`` binds to 0.0.0.0 instead (requires ``/.dockerenv`` or
+``MCPWARDEN_IN_CONTAINER=1``); use it only inside a container whose port mapping is ``127.0.0.1:PORT:PORT``
+so the host sees only the loopback address. Prints one line with the URL; the token
 is in the fragment (``#t=``), so it never reaches a server log, a Referer header or a proxy. The browser
 that is started is NOT given the token (it would stand in the argument list of the starter and in the
 browser history) but a one-time code (``#c=``, valid 30 seconds, used once) that the page trades for the
@@ -19,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import errno
+import os
 import secrets
 import signal
 import sys
@@ -45,6 +48,9 @@ def _parser() -> argparse.ArgumentParser:
                    help="also show the open approvals of the inbox and let a person decide them (not read-only any more; "
                         "needs --policy or --state-dir)")
     p.add_argument("--state-dir", help="--inbox: the state directory of the gateway (default: state_dir of the policy)")
+    p.add_argument("--bind-in-container", action="store_true",
+                   help="bind to 0.0.0.0 instead of 127.0.0.1 (container use only; requires /.dockerenv or "
+                        "MCPWARDEN_IN_CONTAINER=1; map only 127.0.0.1:PORT:PORT on the host)")
     p.add_argument("--version", action="version", version=f"mcpwarden-ui {__version__}")
     return p
 
@@ -57,6 +63,14 @@ def main(argv: list[str] | None = None) -> int:
     if not args.stale_after > 0:
         print("mcpwarden-ui: --stale-after must be greater than 0", file=sys.stderr)
         return 2
+    bind_host = "127.0.0.1"
+    if args.bind_in_container:
+        in_container = Path("/.dockerenv").exists() or os.environ.get("MCPWARDEN_IN_CONTAINER") == "1"
+        if not in_container:
+            print("mcpwarden-ui: --bind-in-container requires /.dockerenv or MCPWARDEN_IN_CONTAINER=1 "
+                  "(do not use this flag outside a container)", file=sys.stderr)
+            return 2
+        bind_host = "0.0.0.0"
     from mcpwarden_gate.config import Policy
 
     from . import api, policyview
@@ -108,10 +122,10 @@ def main(argv: list[str] | None = None) -> int:
     hub = api.Hub(log, stale_after=args.stale_after, allow=policy.egress_allow if policy else None)
     handoff = Handoff()
     try:
-        server = UIServer(args.port, hub, token, policy_json, handoff, service)
+        server = UIServer(args.port, hub, token, policy_json, handoff, service, bind_host=bind_host)
     except OSError as exc:
         why = "port in use" if exc.errno == errno.EADDRINUSE else _safe(exc.strerror or type(exc).__name__)
-        print(f"mcpwarden-ui: cannot listen on 127.0.0.1:{args.port}: {why}", file=sys.stderr)
+        print(f"mcpwarden-ui: cannot listen on {bind_host}:{args.port}: {why}", file=sys.stderr)
         return 2
 
     def stop(*_a) -> None:
@@ -126,7 +140,8 @@ def main(argv: list[str] | None = None) -> int:
         except (ValueError, OSError):
             pass
     hub.start()                                                   # reads the log once before the first answer
-    url = f"http://127.0.0.1:{server.port}/#t={token}"
+    display_host = "localhost" if bind_host == "0.0.0.0" else "127.0.0.1"
+    url = f"http://{display_host}:{server.port}/#t={token}"
     print(f"mcpwarden-ui listening on {url}", flush=True)
     if service is not None:
         print("mcpwarden-ui: --inbox is on: this dashboard is NOT read-only; it can record decisions on approvals "

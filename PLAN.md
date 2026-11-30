@@ -26,7 +26,9 @@ Siehe `AGENTS.md`. Kurz: Jede Stufe hat eine Spec in `docs/`. Ein Builder setzt 
 | 4 | Datenschicht (`logmodel`, `logtail`) und `mcpwarden-ui`, lokales Dashboard (nur lesend) | `docs/SPEC-ui.md` | fertig (zwei Review-Runden; E2E mit echtem Fremdserver und Screenshots in `docs/e2e/`) |
 | 5a | Policy-Diff (`diff`), `explain`, Flow-Marke im Dashboard | `docs/SPEC-diff-explain.md` | fertig (Review und Fixer durch, 3585 Tests) |
 | 5b | Lokale Approvals-Inbox (`approval = "inbox"`, `approve`, `mcpwarden-ui --inbox`) | `docs/SPEC-inbox.md` | fertig (Review und Fixer durch, 3998 Tests; E2E in `docs/e2e/`; Grenze: kein Schutz gegen Prozesse desselben Benutzers) |
-| 6+ | B1–B7, D2, F1, UI-4b/5 laut Roadmap | – | später |
+| G | Docker (`Dockerfile.ui`, `docker-compose.demo.yml`, `--bind-in-container`), Backup-Skript (`ops/backup-audit.sh`), Community-Dateien (`SECURITY.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`) | – | Spec fertig, Branch `docker-community` |
+| B9 | Onboarding-Befehle (`init`, `add`, `update`), Einbindungs-Snippets, Dashboard-Seite „Server" | `docs/SPEC-onboarding.md` | Spec fertig, Branch `docker-community` |
+| 6+ | B1–B7 (ohne G/B9), D2, F1, UI-4b/5 laut Roadmap | – | später |
 
 ## Abnahme jeder Stufe
 1. Alle bisherigen 60 Tests laufen weiter.
