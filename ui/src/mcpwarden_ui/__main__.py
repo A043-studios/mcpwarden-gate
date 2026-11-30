@@ -60,7 +60,14 @@ def main(argv: list[str] | None = None) -> int:
     from mcpwarden_gate.config import Policy
 
     from . import api, policyview
-    from .server import Handoff, UIServer
+    from .server import Handoff, StaticError, UIServer, load_static
+
+    try:                                                          # the build of the interface must match its manifest
+        static = load_static()
+    except StaticError as exc:
+        print(f"mcpwarden-ui: {_safe(exc)}; reinstall the package (or run `npm run build:install` in ui/frontend)",
+              file=sys.stderr)
+        return 2
 
     if args.state_dir and not args.inbox:
         print("mcpwarden-ui: --state-dir is only for --inbox", file=sys.stderr)
@@ -105,10 +112,11 @@ def main(argv: list[str] | None = None) -> int:
             return 2
 
     token = secrets.token_urlsafe(32)
-    hub = api.Hub(log, stale_after=args.stale_after, allow=policy.egress_allow if policy else None)
+    hub = api.Hub(log, stale_after=args.stale_after, allow=policy.egress_allow if policy else None,
+                  policy_path=args.policy)
     handoff = Handoff()
     try:
-        server = UIServer(args.port, hub, token, policy_json, handoff, service)
+        server = UIServer(args.port, hub, token, policy_json, handoff, service, static)
     except OSError as exc:
         why = "port in use" if exc.errno == errno.EADDRINUSE else _safe(exc.strerror or type(exc).__name__)
         print(f"mcpwarden-ui: cannot listen on 127.0.0.1:{args.port}: {why}", file=sys.stderr)

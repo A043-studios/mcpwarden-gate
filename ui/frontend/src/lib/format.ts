@@ -78,6 +78,14 @@ export function formatBucketTitle(t: number, bucket: "hour" | "day" | "week"): s
   return bucket === "hour" ? `${date} ${pad(d.getUTCHours())}:00 UTC` : bucket === "week" ? `Woche ab ${date} UTC` : `${date} UTC`;
 }
 
+/** Time since the start of a session: "+250 ms", "+3,40 s" (the first interface's fmtRel). */
+export function formatRel(ms: unknown): string {
+  if (typeof ms !== "number" || !Number.isFinite(ms)) return DASH;
+  const sign = ms < 0 ? "−" : "+";
+  const a = Math.abs(ms);
+  return a < 1000 ? `${sign}${a} ms` : `${sign}${(a / 1000).toFixed(a < 10000 ? 2 : 1).replace(".", ",")} s`;
+}
+
 export function shortSid(sid: string): string {
   return sid.length > 8 ? `${sid.slice(0, 8)}…` : sid;
 }

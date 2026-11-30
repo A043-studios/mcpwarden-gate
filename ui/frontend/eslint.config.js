@@ -47,6 +47,8 @@ export default tseslint.config(
         { selector: "CallExpression[callee.name=/^(setTimeout|setInterval)$/][arguments.0.type=/^(Literal|TemplateLiteral)$/]", message: "No string timers." },
         { selector: "JSXAttribute[name.name=/^(href|src|action|formAction|srcDoc|poster|xlinkHref)$/] > JSXExpressionContainer > :not(CallExpression[callee.name=/" + SAFE_URL_HELPERS + "/], Identifier[name='A043_URL'])",
           message: "href/src may only be a literal or the result of a checked helper (sessionHref, anchorHref, safeHref, routeHref) or the constant A043_URL." },
+        { selector: "JSXAttribute[name.name='title'] > JSXExpressionContainer > :matches(TemplateLiteral, BinaryExpression)",
+          message: "A title attribute may carry a string of the API as it is (already made visible and cut by the server) or a fixed text, never one built from several parts." },
         { selector: "JSXSpreadAttribute", message: "No attribute spread in our own markup: it could carry href/src/on* from data." },
       ],
     },

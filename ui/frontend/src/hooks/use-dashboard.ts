@@ -5,7 +5,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BAD, NetError, hasToken, realTransport, redeemCode, takeCredential, type Transport } from "@/lib/api";
 import { defaultBucket, fitBucket, resolveRange, type RangeChoice, type Resolved } from "@/lib/range";
 import { startStream } from "@/lib/stream";
-import type { Bucket, ConnState, Health, Model, Stats } from "@/lib/types";
+import { stableSig } from "@/lib/own";
+import type { Bucket, ConnState, Health, InboxState, Model, Stats } from "@/lib/types";
 import { de } from "@/i18n/de";
 
 export interface Failure {
@@ -22,7 +23,14 @@ export interface Dashboard {
   statsError: Failure | null;
   statsLoading: boolean;
   readErrors: number;
-  inboxPending: number | null; // null: no inbox (the server runs without --inbox)
+  inbox: InboxState; // enabled only when the server runs with --inbox
+  transport: Transport;
+  /** Rises with every stream hint and with reload(): data that is read on demand (events, policy) reads again. */
+  version: number;
+  /** Rises when the log was rewritten or a new credential came: what was loaded before is forgotten. */
+  dataEpoch: number;
+  /** Anything that went wrong with a request made outside this hook: a 401 ends in the "no valid token" state. */
+  fail(e: unknown): void;
   range: RangeChoice;
   setRange(r: RangeChoice): void;
   resolved: Resolved;
@@ -47,7 +55,11 @@ export function useDashboard(transport: Transport = realTransport, mock = false)
   const [statsError, setStatsError] = useState<Failure | null>(null);
   const [statsLoading, setStatsLoading] = useState(true);
   const [readErrors, setReadErrors] = useState(0);
-  const [inboxPending, setInboxPending] = useState<number | null>(null);
+  const [inbox, setInbox] = useState<InboxState>({ enabled: false, requests: [], invalid: 0, error: 0 });
+  // the stream says it: with --inbox every hint carries {inbox: {pending}}. Without it the page never asks (a 404 would
+  // show up as an error line in the browser console)
+  const inboxOn = useRef(false);
+  const [dataEpoch, setDataEpoch] = useState(0);
   const [range, setRange] = useState<RangeChoice>({ kind: "preset", preset: "7d" });
   const [bucketPref, setBucketPref] = useState<Bucket | null>(null);
   const [profile, setProfile] = useState("");
@@ -83,8 +95,12 @@ export function useDashboard(transport: Transport = realTransport, mock = false)
       void (async () => {
         if (cred.kind === "c" && !(await redeemCode(cred.value))) { setFatal(de.states.badCode); setConn("unauthorized"); return; }
         setFatal(null); setModel(null); setStats(null); setModelError(null); setStatsError(null); setConn("connecting");
+        setInbox({ enabled: false, requests: [], invalid: 0, error: 0 });
+        inboxOn.current = false;
+        modelSig.current = "";
         setReady(true);
         setEpoch((e) => e + 1);
+        setDataEpoch((e) => e + 1);
       })();
     };
     window.addEventListener("hashchange", onHash);
@@ -98,7 +114,8 @@ export function useDashboard(transport: Transport = realTransport, mock = false)
       state: (name, ms) => { setConn(name); setRetryAt(ms ? Date.now() + ms : 0); },
       hint: (hint) => {
         if (typeof hint.read_errors === "number") setReadErrors((n) => Math.max(n, hint.read_errors ?? 0));
-        if (hint.inbox) setInboxPending(hint.inbox.pending);
+        if (hint.inbox) inboxOn.current = true;
+        if (hint.rewritten) setDataEpoch((e) => e + 1);
         setNonce((n) => n + 1);
       },
     });
@@ -106,8 +123,9 @@ export function useDashboard(transport: Transport = realTransport, mock = false)
   }, [ready, mock, epoch]);
   useEffect(() => { if (mock) setConn("connected"); }, [mock]);
 
-  // ---- model
+  // ---- model (a model that did not change is not set again: the pages keep their focus, scroll and open details)
   const modelSeq = useRef(0);
+  const modelSig = useRef("");
   useEffect(() => {
     if (!ready) return;
     const my = ++modelSeq.current;
@@ -116,16 +134,42 @@ export function useDashboard(transport: Transport = realTransport, mock = false)
         const [m, health] = await Promise.all([transport.model(), transport.health()]);
         if (my !== modelSeq.current) return;
         applyHealth(health, setReadErrors);
-        setModel(m);
+        const sig = stableSig(m);
+        if (sig !== modelSig.current) { modelSig.current = sig; setModel(m); }
         setModelError(null);
       } catch (e) {
         if (my !== modelSeq.current) return;
         if (e instanceof NetError && e.status === 401) { setConn("unauthorized"); setFatal(de.states.unauthorized); return; }
-        if (e instanceof NetError && e.status === BAD) setModel(null); // nothing of an unreadable answer is shown
+        if (e instanceof NetError && e.status === BAD) { modelSig.current = ""; setModel(null); } // nothing of an unreadable answer is shown
         setModelError(failure(e));
       }
     })();
   }, [ready, transport, nonce, epoch]);
+
+  // ---- the approvals inbox (exists only with --inbox: a 404 means "not switched on" and nothing of it is shown)
+  const inboxSeq = useRef(0);
+  useEffect(() => {
+    if (!ready) return;
+    if (!inboxOn.current) return;
+    const my = ++inboxSeq.current;
+    void (async () => {
+      try {
+        const r = await transport.inbox();
+        if (my !== inboxSeq.current) return;
+        inboxOn.current = true;
+        setInbox({ enabled: true, requests: r.requests, invalid: r.invalid, error: 0 });
+      } catch (e) {
+        if (my !== inboxSeq.current) return;
+        if (e instanceof NetError && e.status === 404) { inboxOn.current = false; setInbox({ enabled: false, requests: [], invalid: 0, error: 0 }); return; }
+        if (e instanceof NetError && e.status === 401) { setConn("unauthorized"); setFatal(de.states.unauthorized); return; }
+        setInbox((old) => ({ ...old, error: e instanceof NetError ? e.status : -1 }));
+      }
+    })();
+  }, [ready, transport, nonce, epoch]);
+
+  const fail = useCallback((e: unknown) => {
+    if (e instanceof NetError && e.status === 401) { setConn("unauthorized"); setFatal(de.states.unauthorized); }
+  }, []);
 
   // ---- stats (own request: another range or profile does not reload the model)
   const statsSeq = useRef(0);
@@ -165,7 +209,7 @@ export function useDashboard(transport: Transport = realTransport, mock = false)
   const reload = useCallback(() => setNonce((n) => n + 1), []);
 
   return {
-    conn, retryAt, fatal, model, modelError, stats, statsError, statsLoading, readErrors, inboxPending,
+    conn, retryAt, fatal, model, modelError, stats, statsError, statsLoading, readErrors, inbox, transport, version: nonce, dataEpoch, fail,
     range, setRange, resolved, bucket, bucketPref, setBucket: setBucketPref, profile, setProfile, profiles, reload,
   };
 }

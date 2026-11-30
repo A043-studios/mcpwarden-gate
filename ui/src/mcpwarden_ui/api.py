@@ -10,6 +10,7 @@ import json
 import re
 import threading
 import time
+from pathlib import Path
 from urllib.parse import parse_qsl
 
 from mcpwarden_gate import logmodel, logstats
@@ -38,8 +39,13 @@ class Hub:
     ``version`` rises whenever the cached model changed; ``rewrites`` counts rewrites seen. Waiters
     (``wait``) are woken at every change and at ``close``."""
 
-    def __init__(self, path, *, stale_after: float = 300.0, interval: float = 1.0, allow: list[str] | None = None):
+    def __init__(self, path, *, stale_after: float = 300.0, interval: float = 1.0, allow: list[str] | None = None,
+                 policy_path=None):
         self.tail = LogTail(path, stale_after=stale_after)
+        # names (never paths) of the log and of the policy file, made visible and cut like every string of the model; they
+        # tell the page which source it shows (``source`` of the model). ``policy_name`` is None without --policy.
+        self.source = {"log_name": logmodel.visible(Path(str(path)).name, logmodel.MAX_NAME),
+                       "policy_name": None if policy_path is None else logmodel.visible(Path(str(policy_path)).name, logmodel.MAX_NAME)}
         self.allow = None if allow is None else sorted(str(a).lower() for a in allow)   # egress allowlist of the policy
         self.interval = interval
         self._cond = threading.Condition()
@@ -124,6 +130,7 @@ class Hub:
         self._built = time.monotonic()
         self._stale_pending = bool(model.get("chain", {}).get("stale_model"))
         events = model.pop("events", {})
+        model["source"] = dict(self.source)
         if self.allow is not None:                         # LogTail knows no policy: the comparison is made here
             for row in model.get("egress", []):
                 row["allowed"] = logmodel.host_allowed(row["host"], self.allow)
