@@ -1,8 +1,20 @@
 # End-to-End-Test mit echtem Fremdserver
 
+> **Bilder:** `screenshots/` zeigt die **neue Oberfläche (Dashboard 2)** mit demselben E2E-Lauf (Stand 30.11.2026); `screenshots-v1/` die erste Oberfläche (Verweise in den Tabellen unten zeigen auf `screenshots-v1/`). Die Bilder der neuen Oberfläche zeigen lokale Pfade nicht; die Quellenkarte nennt nur Dateinamen. Erzeugt mit `cdp.py` (Chrome headless, nur Standardbibliothek) gegen Kopien der Logs.
+
+| Neue Bilder (`screenshots/`) | Inhalt |
+|---|---|
+| `01-overview-light.png`, `02-overview-dark.png` | Übersicht mit Kennzahlen, Verlauf, Blockierungen nach Kontrolle, Top-Tools, Ziele, Label-Verlauf, letzte Sessions |
+| `03-live.png`, `04-sessions.png` | Live-Feed, Sessions |
+| `05-session-detail-pinning.png`, `11-session-detail-dark.png` | Session mit geändertem Tool: Quarantäne, `pinning`-Blockierungen, Flow-Schutz bei seq 8 |
+| `06-session-detail-reviewed.png` | Session mit geprüftem Lock: Label-Streifen D → UD, Freigaben, Egress-Blockierungen |
+| `07-blocks.png`, `08-egress.png`, `09-quarantine.png`, `10-policy.png` | Blockierungen, Ziele, Quarantäne, Policy |
+| `12`–`14-inbox-run-*.png` | derselbe Lauf mit der Inbox (Ablehnen im Terminal, Freigeben im Dashboard): Übersicht, Freigaben, Live |
+
+
 Ein echter MCP-Client (offizielles Python-SDK) spricht durch das Gateway mit einem **echten Fremdserver**
 (`@modelcontextprotocol/server-filesystem` 1.0.0, nicht von uns geschrieben) und mit dem Demo-Mailserver. Danach
-zeigt `mcpwarden-ui` das entstandene Log. Alle Bilder in `screenshots/` stammen aus diesem Lauf.
+zeigt `mcpwarden-ui` das entstandene Log. Alle Bilder in `screenshots-v1/` stammen aus diesem Lauf.
 
 ## Aufbau
 1. Fremdserver mit festem Pin und ohne Install-Skripte in ein eigenes Verzeichnis installieren
@@ -81,10 +93,10 @@ Ablauf (`scenario.py` mit `POLICY=gateway-inbox.toml`; der Client wartet, bis en
 | `output/inbox-audit-events.txt` | die Freigabe-Ereignisse aus dem Audit-Log dieses Laufs |
 | `output/approve-list.txt` | `approve --list`: lesbare Form einer offenen Anfrage |
 | `output/scenario-inbox.txt` | Antworten an den Client |
-| `screenshots/13-inbox-pending-request.png` | Ansicht „Freigaben (offen)“ mit der wartenden Anfrage |
-| `screenshots/14-inbox-confirm-dialog.png` | Bestätigungsdialog (Standardfokus Ablehnen, lesbare Form, Vorschau, Restzeit) |
-| `screenshots/15-inbox-after-grant.png` | nach der Freigabe |
-| `screenshots/16-live-feed-with-inbox-decisions.png` | Live-Feed mit `approval_denied (cli)` und `approval_granted (ui)` |
+| `screenshots-v1/13-inbox-pending-request.png` | Ansicht „Freigaben (offen)“ mit der wartenden Anfrage |
+| `screenshots-v1/14-inbox-confirm-dialog.png` | Bestätigungsdialog (Standardfokus Ablehnen, lesbare Form, Vorschau, Restzeit) |
+| `screenshots-v1/15-inbox-after-grant.png` | nach der Freigabe |
+| `screenshots-v1/16-live-feed-with-inbox-decisions.png` | Live-Feed mit `approval_denied (cli)` und `approval_granted (ui)` |
 
 Das Terminal-Protokoll der Ablehnung (die Eingabe über das Pseudoterminal) wurde nicht gespeichert; `output/approve-list.txt` zeigt dieselbe Anzeige ohne Prompt.
 
