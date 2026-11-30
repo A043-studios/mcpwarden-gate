@@ -840,21 +840,23 @@ def _probe_server(policy: Policy, name: str, timeout: float) -> "tuple[list[dict
     srv = policy.servers.get(name)
     if srv is None:
         return None
-    up = Upstream(name, srv.command, env=srv.env, cwd=str(policy.base_dir),
-                  env_passthrough=srv.env_passthrough, timeout=timeout)
+    up = None
     try:
+        up = Upstream(name, srv.command, env=srv.env, cwd=str(policy.base_dir),
+                      env_passthrough=srv.env_passthrough, timeout=timeout)
         up.initialize()
         tools = up.list_tools()
         fp = command_fingerprint(srv.command, srv.env, srv.env_passthrough)
         return tools, fp
     finally:
-        up.close()
+        if up is not None:
+            up.close()
 
 
 def _show_tools_table(name: str, tools: list[dict], cmd_fp: str) -> None:
     """Print tool list + fingerprints; guard against hostile strings."""
     from .scan import esc
-    print(f"\n{name}: {len(tools)} tool(s)   start-fp: {cmd_fp[:16]}")
+    print(f"\n{_safe(name)}: {len(tools)} tool(s)   start-fp: {cmd_fp[:16]}")
     for t in tools:
         tfp = tool_fingerprint(t)[:16]
         tname = esc(t.get("name") or "?")
@@ -868,12 +870,15 @@ def _client_snippets(policy_path: str, name: str) -> str:
     """Copy-pasteable MCP client config snippets for mcpwarden-gate run."""
     import json as _json
     abs_policy = os.path.abspath(policy_path)
+    # json.dumps handles injection-safe serialisation of name and abs_policy;
+    # the decorative lines use _safe() to guard against hostile chars in name.
+    safe_name = _safe(name)
     fragment = _json.dumps({
         name: {"command": "mcpwarden-gate", "args": ["run", "--policy", abs_policy]}
     }, indent=2)
     lines = [
         "\n── Client config snippets (paste into mcpServers / servers) ──",
-        f"\nClaude Desktop / Claude Code (.mcp.json) / Cursor:\n{fragment}",
+        f"\nClaude Desktop / Claude Code (.mcp.json) / Cursor ({safe_name}):\n{fragment}",
         "──────────────────────────────────────────────────────────────",
     ]
     return "\n".join(lines)
@@ -924,9 +929,11 @@ def init_cmd(a, policy_given: bool) -> int:
         print(sc.render_text(res, home), end="")
     if not res.configs:
         print("mcpwarden-gate init: no client configuration found.", file=sys.stderr)
-    # Write suggested policy
-    if os.path.islink(policy_out):
-        print(f"mcpwarden-gate init: refusing to write to symbolic link {_safe(policy_out)}", file=sys.stderr)
+    # Write suggested policy — refuse to overwrite a scanned client config
+    protected = list(res.examined) + [p for p, _ in sc.sources(os.path.abspath(root), os.path.abspath(home), None)]
+    why = _refuse_scan_target(policy_out, protected)   # already checks symlink
+    if why:
+        print(f"mcpwarden-gate init: refusing to write {_safe(policy_out)}: it {why}", file=sys.stderr)
         return 2
     if os.path.lexists(policy_out) and not getattr(a, "force", False):
         print(f"mcpwarden-gate init: {_safe(policy_out)} already exists; "
@@ -945,9 +952,11 @@ def init_cmd(a, policy_given: bool) -> int:
     except OSError as exc:
         print(f"mcpwarden-gate init: cannot write {_safe(policy_out)}: {_safe(exc)}", file=sys.stderr)
         return 2
-    first = next((s.name for s in res.servers if s.kind == "stdio"), "<server-name>")
-    print(f"\nmcpwarden-gate init: policy written to {_safe(policy_out)}")
-    print(f"Next:  mcpwarden-gate add {_safe(first)} --policy {_safe(policy_out)}")
+    first = next((s["name"] for s in res.servers if s.get("kind") == "stdio"), "<server-name>")
+    # Status messages go to stderr when format=json so stdout stays valid JSON.
+    status_file = sys.stderr if getattr(a, "format", "text") == "json" else sys.stdout
+    print(f"\nmcpwarden-gate init: policy written to {_safe(policy_out)}", file=status_file)
+    print(f"Next:  mcpwarden-gate add {_safe(first)} --policy {_safe(policy_out)}", file=status_file)
     return 0
 
 
@@ -956,6 +965,10 @@ def add_cmd(a, policy: Policy) -> int:
     if not a.files:
         print("mcpwarden-gate add: missing <server-name>; usage: add <name> --policy FILE",
               file=sys.stderr)
+        return 2
+    if len(a.files) > 1:
+        print(f"mcpwarden-gate add: expected one server name, got {len(a.files)}: "
+              + " ".join(_safe(f) for f in a.files), file=sys.stderr)
         return 2
     name = a.files[0]
     if name not in policy.servers:
@@ -984,7 +997,7 @@ def add_cmd(a, policy: Policy) -> int:
     if getattr(a, "yes", False):
         confirmed = True
     else:
-        confirmed = _tty_confirm(f"\nPin these {len(tools)} tool(s) for '{name}'? [y/N] ")
+        confirmed = _tty_confirm(f"\nPin these {len(tools)} tool(s) for '{_safe(name)}'? [y/N] ")
     if not confirmed:
         print("mcpwarden-gate add: aborted (nothing written).")
         return 1
@@ -1002,6 +1015,10 @@ def update_cmd(a, policy: Policy) -> int:
     if not a.files:
         print("mcpwarden-gate update: missing <server-name>; usage: update <name> --policy FILE",
               file=sys.stderr)
+        return 2
+    if len(a.files) > 1:
+        print(f"mcpwarden-gate update: expected one server name, got {len(a.files)}: "
+              + " ".join(_safe(f) for f in a.files), file=sys.stderr)
         return 2
     name = a.files[0]
     if name not in policy.servers:
@@ -1054,7 +1071,7 @@ def update_cmd(a, policy: Policy) -> int:
     if getattr(a, "yes", False):
         confirmed = True
     else:
-        confirmed = _tty_confirm(f"\nRe-pin '{name}' with {len(changes)} change(s)? [y/N] ")
+        confirmed = _tty_confirm(f"\nRe-pin '{_safe(name)}' with {len(changes)} change(s)? [y/N] ")
     if not confirmed:
         print("mcpwarden-gate update: aborted (nothing written).")
         return 1
