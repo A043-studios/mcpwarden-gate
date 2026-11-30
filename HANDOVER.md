@@ -17,7 +17,7 @@ Stand: 30.11.2026, 18:30 (Europe/Berlin). Wer hier weiterarbeitet (ein anderer A
 | Fahrplan 2 | die fünf bekannten Grenzen aufheben (HTTP, Resources/Prompts, Sampling, Onboarding, Sandbox/Hooks) | geplant (`PLAN.md`) |
 
 ## 3. Womit es gerade weitergeht (in dieser Reihenfolge)
-1. **Pull Request 2** (https://github.com/A043-studios/mcpwarden-gate/pull/2): CI abwarten (`gh pr checks 2`), bei Rot beheben, bei Grün mergen. Bekannte kleine Politur: Tool-Namen in der Zeitleiste brechen in der schmalen Spalte mitten im Wort um; Seite „Über das Projekt“ fehlt; Browsertest unter der CSP ist noch nicht automatisiert; die Inbox-Fehlerzustände 401/403/404/409/410/429 sind in der neuen Oberfläche nicht im Browser geprüft.
+1. **Pull Request 2** (https://github.com/A043-studios/mcpwarden-gate/pull/2): CI abwarten (`gh pr checks 2`), bei Rot beheben, bei Grün mergen. Die bekannte kleine Politur ist erledigt (Abschnitt „Politur“ unten).
 2. (erledigt) **Review** der Statistik-API (`src/mcpwarden_gate/logstats.py`, Route `/api/v1/stats`) und der neuen Oberfläche (adversarial, nur lesend, Befunde mit Reproduktion), dann **Fixer** (rote Tests zuerst), dann neue Screenshots nach `docs/e2e/screenshots/` (Werkzeug: `docs/e2e/cdp.py` und `cdp_inbox.py`, Chrome headless, nur Standardbibliothek).
 3. **Docker** (Entwurf in `docs/yavio-vergleich.md`): `Dockerfile.ui` (mehrstufig, Basis per Digest, Benutzer ohne Rechte, read-only, Capabilities gestrichen), `docker-compose.demo.yml` (Gateway + Beispielserver + Dashboard), Bindungsschalter fürs Dashboard im Container (sonst nur `127.0.0.1`), Log schreibgeschützt mounten; dazu `ops/backup-audit.sh` (Kopie, `evidence --verify-log`, Rotation) und `SECURITY.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`. Docker wurde lokal per Homebrew installiert (`colima`, `docker`, `docker-compose`); die VM muss mit `colima start --cpu 2 --memory 4 --disk 20` gestartet werden. In der CI läuft Docker ohnehin.
 4. Danach **Fahrplan 2** aus `PLAN.md` (Reihenfolge dort).
@@ -48,3 +48,6 @@ Sichtbarkeit des Repos (derzeit privat); Prüfung des Namens `mcpwarden-gate` au
 
 ## 8. Wo was liegt
 `src/mcpwarden_gate/` Kern · `ui/src/mcpwarden_ui/` Dashboard-Server und gebaute Oberfläche · `ui/frontend/` Quelltext der Oberfläche · `tests/`, `ui/tests/` Tests · `docs/SPEC-*.md` Specs mit „Entscheidungen“ · `docs/*-limits.md` Grenzen · `docs/e2e/` Beispiel-Lauf mit Bildern · `demo/` Demo-Server und Ablation · `papers/` historische Forschungsartefakte (nicht ändern) · `PLAN.md` Fahrplan · `AGENTS.md` Rollen.
+
+## 9. Politur (erledigt, Branch `polish`)
+Tool-Namen brechen nur noch an `.`/`_` um (`ToolName`, `min-w-[14ch]`); Seite `#/about` („Über das Projekt“) mit Version, A+43-Link, Marken-, Lizenz- und Grenzen-Text; `npm run ci` prüft `THIRD_PARTY.md`; die Inbox-Fehlerzustände 401/403/404/409/410/429/503 haben je einen Komponententest; der Browsertest unter der CSP ist automatisiert (`ui/tests/test_browser_csp.py`, Chrome über CDP; in der CI Pflicht in der Bahn Ubuntu/Python 3.12 über `REQUIRE_BROWSER=1`, sonst übersprungen). Einzelheiten: `docs/ui2-frontend.md` (Abschnitt „Politur“), `docs/ui-limits.md`.
