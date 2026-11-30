@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CardSkeleton } from "@/components/states";
-import { Dash, KindCell, LabelsCell, Note, OutcomeCell, PageIntro, SeqLink, SessionLink, StateBadge, WhyCell, groupLabel, outcomeText } from "@/components/bits";
+import { Dash, ToolName, KindCell, LabelsCell, Note, OutcomeCell, PageIntro, SeqLink, SessionLink, StateBadge, WhyCell, groupLabel, outcomeText } from "@/components/bits";
 
 const MAX_SHOWN = 300;
 
@@ -113,7 +113,7 @@ export function LivePage({ d }: { d: Dashboard }) {
                     <TableCell className="whitespace-nowrap"><SessionLink sid={e.sid} /></TableCell>
                     <TableCell className="whitespace-nowrap"><SeqLink sid={e.sid} seq={e.seq} /></TableCell>
                     <TableCell className="min-w-44"><KindCell e={e} /></TableCell>
-                    <TableCell className="[overflow-wrap:anywhere]">{e.tool ? <code>{e.tool}</code> : <Dash />}</TableCell>
+                    <TableCell className="min-w-[14ch] [overflow-wrap:anywhere]">{e.tool ? <ToolName name={e.tool} /> : <Dash />}</TableCell>
                     <TableCell className="[overflow-wrap:anywhere]"><OutcomeCell outcome={e.outcome} /></TableCell>
                     <TableCell className="min-w-56"><WhyCell e={e} /></TableCell>
                     <TableCell className="whitespace-nowrap"><LabelsCell e={e} /></TableCell>
