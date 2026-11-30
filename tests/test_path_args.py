@@ -85,8 +85,10 @@ def test_path_args_must_be_a_list_of_strings(tmp_path, bad):
 
 
 def test_the_same_name_cannot_be_recipient_and_path(tmp_path):
-    with pytest.raises(ValueError, match="destination"):
+    # the message names the list and the position, not the value (Review 5a, R8)
+    with pytest.raises(ValueError, match=r"recipient_args\[0\] also in path_args") as exc:
         load(tmp_path, policy_text('path_args = ["source", "destination"]', recipient='recipient_args = ["destination"]'))
+    assert "destination" not in str(exc.value)
     # different names are fine
     load(tmp_path, policy_text('path_args = ["source"]', recipient='recipient_args = ["destination"]'))
 
