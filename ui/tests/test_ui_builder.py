@@ -14,6 +14,8 @@ import pytest
 
 from mcpwarden_gate.audit import Audit
 
+from uihelpers import ENTRY_CSS, ENTRY_JS, FAVICON, frontend_sources
+
 ROOT = Path(__file__).resolve().parents[2]
 STATIC = ROOT / "ui" / "src" / "mcpwarden_ui" / "static"
 ENV = {"PYTHONPATH": f"{ROOT / 'src'}:{ROOT / 'ui' / 'src'}", "PATH": "/usr/bin:/bin"}
@@ -92,9 +94,10 @@ def test_static_files_and_csp(server):
     assert st == 200 and b"<script" in body
     csp = h["content-security-policy"]
     assert "unsafe" not in csp and "script-src 'self'" in csp and "frame-ancestors 'none'" in csp
-    for p in ("/app.js", "/style.css", "/favicon.svg"):
-        assert get(server, p, token=False)[0] == 200
-    for p in ("/../server.py", "/%2e%2e/server.py", "/static/app.js", "//app.js", "/app.js/", "/__init__.py", "/api"):
+    assert "font-src 'self'" in csp                                    # the fonts are served by this server
+    for p in (ENTRY_JS, ENTRY_CSS, FAVICON, "/theme-init.js", "/manifest.json"):
+        assert get(server, p, token=False)[0] == 200, p
+    for p in ("/../server.py", "/%2e%2e/server.py", "/static/index.html", "//" + ENTRY_JS.lstrip("/"), ENTRY_JS + "/", "/__init__.py", "/api"):
         assert get(server, p, token=False)[0] in (404, 401), p
 
 
@@ -134,14 +137,17 @@ def test_stream_first_event(server):
 
 
 def test_frontend_source_rules():
-    banned = ["innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval", "new Function", "javascript:",
-              "localStorage", "sessionStorage"]
-    for f in STATIC.glob("*.js"):
-        text = f.read_text(encoding="utf-8")
+    """The D5 ban list over OUR source (the bundle contains library code, see test_ui_frontend_static.py)."""
+    banned = ["dangerouslySetInnerHTML", "innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "javascript:",
+              "sessionStorage"]
+    for name, text in frontend_sources().items():
         for word in banned:
-            assert word not in text, (f.name, word)
+            assert word not in text, (name, word)
+        assert not re.search(r"\beval\s*\(|new\s+Function\b", text), name
         assert not re.search(r"set(Timeout|Interval)\(\s*[\"'`]", text)
-        assert not re.search(r"\.(href|src)\s*=", text)
+        assert not re.search(r"\.(href|src)\s*=[^=]", text)
+        if "localStorage" in text:
+            assert name == "lib/prefs.ts", name                       # the theme, never the token
     html = (STATIC / "index.html").read_text(encoding="utf-8")
     assert not re.search(r"<script(?![^>]*\bsrc=)", html) and " style=" not in html and "onclick" not in html
 

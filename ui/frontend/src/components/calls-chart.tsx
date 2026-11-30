@@ -1,5 +1,5 @@
 import { useId, useMemo, useState } from "react";
-import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import { de } from "@/i18n/de";
 import { formatBucketLabel, formatBucketTitle, formatInt } from "@/lib/format";
 import type { Bucket, Stats } from "@/lib/types";
@@ -9,6 +9,7 @@ import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } f
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { EmptyState } from "@/components/states";
+import { SERIES_KEYS, SeriesSwatch } from "@/components/series-patterns";
 
 const config: ChartConfig = {
   allowed: { label: de.calls.series.allowed, color: "var(--series-allowed)" },
@@ -16,10 +17,7 @@ const config: ChartConfig = {
   asked: { label: de.calls.series.asked, color: "var(--series-asked)" },
   other: { label: de.calls.series.other, color: "var(--series-other)" },
 };
-// colour is never the only carrier: each series also has its own line style and the legend below names it
-const DASH: Record<string, string | undefined> = { allowed: undefined, blocked: undefined, asked: "6 3", other: "2 3" };
-const WIDTH: Record<string, number> = { allowed: 1.5, blocked: 2.5, asked: 1.5, other: 1.5 };
-const KEYS = ["allowed", "blocked", "asked", "other"] as const;
+const KEYS = SERIES_KEYS;
 
 interface Props {
   stats: Stats | null;
@@ -28,6 +26,10 @@ interface Props {
   coarsened: boolean;
 }
 
+/**
+ * Calls per time bucket as stacked bars. The numbers are counts per bucket: bars show exactly those and invent nothing
+ * between two buckets (a smoothed curve would). Each series has its own pattern as well as its own colour.
+ */
 export function CallsChart({ stats, bucket, onBucket, coarsened }: Props) {
   const [table, setTable] = useState(false);
   const tableId = useId();
@@ -60,24 +62,24 @@ export function CallsChart({ stats, bucket, onBucket, coarsened }: Props) {
           <>
             <div role="group" aria-label={de.calls.chartLabel(data.length)}>
               <ChartContainer config={config} className="aspect-auto h-64 w-full" minHeight={256}>
-                <AreaChart data={data} accessibilityLayer margin={{ left: 0, right: 8, top: 8, bottom: 0 }}>
+                <BarChart data={data} accessibilityLayer margin={{ left: 0, right: 8, top: 8, bottom: 0 }} barCategoryGap="12%">
                   <CartesianGrid vertical={false} />
                   <XAxis dataKey="t" tickLine={false} axisLine={false} tickMargin={8} minTickGap={28} tickFormatter={(v: number) => formatBucketLabel(v, effective)} />
                   <YAxis tickLine={false} axisLine={false} width={36} allowDecimals={false} tickFormatter={(v: number) => formatInt(v)} />
                   <ChartTooltip
-                    cursor={{ stroke: "var(--border)" }}
+                    cursor={{ fill: "var(--accent)", fillOpacity: 0.4 }}
                     content={<ChartTooltipContent labelFormatter={(_l, payload) => formatBucketTitle(Number(payload[0]?.payload?.t), effective)} />}
                   />
                   {KEYS.map((k) => (
-                    <Area key={k} type="monotone" dataKey={k} name={de.calls.series[k]} stackId="calls" stroke={`var(--color-${k})`} strokeWidth={WIDTH[k]} strokeDasharray={DASH[k]} fill={`var(--color-${k})`} fillOpacity={k === "allowed" ? 0.18 : 0.3} isAnimationActive={false} />
+                    <Bar key={k} dataKey={k} name={de.calls.series[k]} stackId="calls" fill={`url(#ser-${k})`} stroke="var(--foreground)" strokeOpacity={0.35} strokeWidth={0.5} isAnimationActive={false} />
                   ))}
-                </AreaChart>
+                </BarChart>
               </ChartContainer>
             </div>
             <ul className="flex flex-wrap gap-x-5 gap-y-1 text-xs" aria-label="Legende">
               {totals.map(([k, n]) => (
                 <li key={k} className="flex items-center gap-1.5">
-                  <svg aria-hidden width="18" height="8" viewBox="0 0 18 8"><line x1="0" y1="4" x2="18" y2="4" stroke={`var(--series-${k === "other" ? "other" : k})`} strokeWidth={WIDTH[k]} strokeDasharray={DASH[k]} /></svg>
+                  <SeriesSwatch k={k} />
                   <span>{de.calls.series[k]}</span>
                   <span className="tabular-nums text-muted-foreground">{formatInt(n)}</span>
                 </li>

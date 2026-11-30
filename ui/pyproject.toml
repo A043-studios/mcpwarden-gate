@@ -18,4 +18,6 @@ mcpwarden-ui = "mcpwarden_ui.__main__:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-mcpwarden_ui = ["static/*.html", "static/*.js", "static/*.css", "static/*.svg"]
+# the whole checked-in build of the interface (index.html, manifest.json, assets/, brand/): the server serves what the
+# manifest lists and refuses to start when a listed file is missing
+mcpwarden_ui = ["static/*", "static/**/*"]

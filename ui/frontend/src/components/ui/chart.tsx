@@ -1,5 +1,5 @@
 // shadcn/ui chart (Recharts wrapper), adapted for the strict CSP.
-// CHANGE against the shadcn source: the original ChartStyle renders a <style> element with dangerouslySetInnerHTML
+// CHANGE against the shadcn source: the original ChartStyle renders a <style> element whose text is set as raw HTML
 // to define --color-<key> variables. Under style-src 'self' that is blocked (and our lint forbids it). Here the
 // variables are set on the container element through the style object model (el.style.setProperty), which the
 // CSP allows. Colours are CSS variables (var(--series-...)), so the theme needs no per-theme branch.

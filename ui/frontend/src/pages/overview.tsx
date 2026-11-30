@@ -2,16 +2,16 @@ import { useMemo } from "react";
 import { de } from "@/i18n/de";
 import type { Dashboard } from "@/hooks/use-dashboard";
 import { CallsChart } from "@/components/calls-chart";
-import { ChainBanner } from "@/components/chain-banner";
 import { ControlsDonut } from "@/components/controls-donut";
 import { HostsCard } from "@/components/hosts-card";
 import { KpiCards } from "@/components/kpi-cards";
 import { LabelHistory } from "@/components/label-history";
-import { LimitsNote } from "@/components/limits-note";
 import { SessionsTable } from "@/components/sessions-table";
-import { CardSkeleton, ErrorNotice, InfoNotice } from "@/components/states";
+import { CardSkeleton, ErrorNotice } from "@/components/states";
 import { ToolsChart } from "@/components/tools-chart";
 
+/** The overview. The chain status, the error of the model and "what this dashboard does not prove" belong to the frame
+ * (App.tsx) and stand on every page. */
 export function OverviewPage({ d }: { d: Dashboard }) {
   const { model, stats, resolved, profile } = d;
 
@@ -24,20 +24,11 @@ export function OverviewPage({ d }: { d: Dashboard }) {
     return list.slice().sort((a, b) => (b.start_ts ?? 0) - (a.start_ts ?? 0));
   }, [model, resolved, profile]);
 
-  // the model could not be read at all: nothing of it (not even a chain status) is shown
-  if (d.modelError && !model) {
-    return <ErrorNotice failure={d.modelError} onRetry={d.reload} />;
-  }
-
   const statsMissing = d.statsError?.status === 404;
   const loadingFirst = d.statsLoading && !stats && !d.statsError;
-  const logEmpty = !!model && model.summary.sessions === 0;
 
   return (
     <div className="flex flex-col gap-4">
-      {model ? <ChainBanner model={model} readErrors={d.readErrors} /> : <CardSkeleton lines={1} />}
-      {d.modelError ? <ErrorNotice failure={d.modelError} onRetry={d.reload} /> : null}
-      {logEmpty ? <InfoNotice>{de.states.emptyLog}</InfoNotice> : null}
       {d.statsError ? <ErrorNotice failure={d.statsError} missing={statsMissing} onRetry={statsMissing ? undefined : d.reload} /> : null}
 
       <section aria-label={de.pages.overview} className="flex flex-col gap-4" aria-busy={d.statsLoading}>
@@ -64,8 +55,6 @@ export function OverviewPage({ d }: { d: Dashboard }) {
           </div>
         </div>
       </section>
-
-      <LimitsNote />
     </div>
   );
 }

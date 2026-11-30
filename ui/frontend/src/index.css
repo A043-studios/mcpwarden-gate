@@ -203,6 +203,14 @@
 .pat-bg-other { fill: var(--accent); }
 .pat-fgf-other { fill: var(--muted-foreground); }
 
+/* fill patterns of the series of the calls chart (shapes and colours) */
+.ser-bg-allowed { fill: var(--series-allowed); }
+.ser-bg-blocked { fill: var(--series-blocked); }
+.ser-bg-asked { fill: var(--series-asked); }
+.ser-bg-other { fill: var(--series-other); opacity: 0.55; }
+.ser-fg { stroke: var(--card); fill: none; }
+.ser-fgf { fill: var(--card); }
+
 .recharts-wrapper, .recharts-surface { outline: none; }
 .recharts-wrapper:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 4px; }
 

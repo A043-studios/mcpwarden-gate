@@ -1,7 +1,7 @@
 # Neue Oberfläche (`ui/frontend/`): Aufbau, Befehle, Entscheidungen, Grenzen
 
-Stand: Phasen P2 und P3 aus `docs/SPEC-ui2.md` (Gerüst, Rahmen, Übersicht). Die bisherige Oberfläche in
-`ui/src/mcpwarden_ui/static/` ist unverändert und bleibt die ausgelieferte, bis Phase P4 sie ablöst.
+Stand: Phase P4 aus `docs/SPEC-ui2.md`: alle Seiten sind in React portiert, der Server liefert den eingecheckten Build
+(`ui/src/mcpwarden_ui/static/`, siehe unten „Phase P4“). Die alte Oberfläche (reines JavaScript) ist entfernt.
 
 ## Aufbau
 ```
@@ -14,7 +14,7 @@ ui/frontend/
   src/hooks/                     use-dashboard (Daten), use-route, use-theme
   src/components/ui/             shadcn/ui-Quelltext (button, card, badge, table, toggle-group, select, input, skeleton, chart)
   src/components/                Seitenleiste, Kopfzeile, Kettenbanner, Kennzahlen, Diagramme, Karten, Tabellen, Zustände
-  src/pages/                     overview.tsx, placeholder.tsx (andere Ansichten kommen in P4)
+  src/pages/                     overview, live, sessions, session, lists (Blockierungen, Ziele, Freigaben, Quarantäne), policy, inbox
   src/mock/                      Fixtures (nur Entwicklung, siehe unten)
   public/brand/                  Logo, Favicon, Touch-Symbol von www.a043.xyz (README: Herkunft, Rechte)
   public/theme-init.js           setzt das Theme vor dem ersten Bild (eigene Datei: keine Inline-Skripte)
@@ -28,7 +28,7 @@ ui/frontend/
 | `npm run dev` | Vite-Entwicklungsserver `http://127.0.0.1:5173/`; `?mock=1` lädt Fixtures (siehe unten) |
 | `npm run lint` / `typecheck` / `test` | ESLint (Regeln aus D5), `tsc --noEmit`, Vitest |
 | `npm run build` | `tsc`, `vite build`, dann `scripts/finalize-build.mjs`: prüft `dist/` auf die strikte CSP und schreibt `dist/manifest.json` |
-| `npm run build:install` | Build, dann Kopie nach `ui/src/mcpwarden_ui/static-next/` (mit `manifest.json`; das Verzeichnis ignoriert sich selbst über eine `.gitignore` mit `*`). Die alte `static/` bleibt unberührt; die Server-Allowlist aus dem Manifest kommt in P4 |
+| `npm run build:install` | Build, dann `ui/src/mcpwarden_ui/static/` ersetzen (ganzes Verzeichnis, mit `manifest.json`). Das Ergebnis wird eingecheckt; CI baut neu und verlangt `git diff --exit-code` |
 | `npm run licenses` | Lizenz- und Lieferketten-Prüfung des Lockfiles (Exit 1 bei Verstoß) |
 | `npm run third-party` | erzeugt `ui/THIRD_PARTY.md` aus dem Lockfile (`-- --check` vergleicht nur) |
 | `node scripts/serve-csp.mjs [--mode normal\|hostile\|empty\|nostats\|error]` | liefert den **Produktionsbuild** wie der echte Server aus: nur Dateien aus `manifest.json`, die strikte CSP als HTTP-Header, dieselben Sicherheits-Header, dazu ein Fake von `/api/v1` hinter dem Token. URL mit Token steht in der Ausgabe |
@@ -109,3 +109,16 @@ nacheinander ergeben ein byte-gleiches Manifest (geprüft). Dateinamen tragen ei
 - Die Seitenleiste ist ab 1024 px fest, darunter ein Menü; auf Desktop nicht einklappbar (Spec: „darunter einklappbar“).
 - ESLint 9.39.5 meldet bei `npm ci` „no longer supported“ (Hinweis, kein Fehler); ein Wechsel auf ESLint 10 braucht Node >= 20.19.
 - Recharts erzeugt keine eigenen Tastenkürzel außer `accessibilityLayer` (Pfeiltasten im Diagramm); getestet wurde Tab-Reihenfolge und sichtbarer Fokus, nicht jede Taste im Diagramm.
+
+
+## Phase P4: alle Seiten, Auslieferung, Polierung (Entscheidungen Builder P4)
+- **Routen** per Fragment wie bisher (`#/`, `#/live`, `#/sessions`, `#/session/<sid>`, `#s-<sid>-<seq>`, `#/blocks`, `#/egress`, `#/approvals`, `#/quarantine`, `#/policy`, `#/inbox`). Der Rahmen (`App.tsx`, `Frame`) zeigt auf **jeder** Seite Kettenstatus, den Hinweis „nicht nur lesend“ (mit `--inbox`), Fehler des Modells und „Was dieses Dashboard nicht belegt“. Ein nicht lesbares Modell zeigt nichts von sich, auch keinen Kettenstatus.
+- **Daten:** `use-dashboard` hält Modell, Statistik und Inbox; ein unverändertes Modell wird nicht neu gesetzt (Signatur `stableSig`), damit Fokus, Scrollposition und aufgeklappte Teile bleiben. Ereignisse laden `use-events` je Session per Cursor (`lib/events.ts`: `pageStep`, Eintrag nie doppelt, ein Seitenabruf ohne Fortschritt ist ein sichtbarer Fehler und wird wiederholt). Zeilen tragen stabile Schlüssel (Anker, Session und Anker); React behält so den DOM-Knoten (im Browser mit wachsendem Log geprüft: derselbe Knoten behält den Fokus, auch wenn seine Zeile nach unten rückt).
+- **Anker-Fokus:** `#s-<sid>-<seq>` öffnet die Session, zeigt genug Zeilen, scrollt einmal zur Zeile und fokussiert sie (Fund beim Browsertest: die Position darf nicht gemerkt werden, weil das Feld im Bucket wächst).
+- **Label-Streifen** (`session-strip.tsx`): eigene SVG-Komponente mit Mustern und Buchstaben, Legende, Tabelle als Alternative, Auslöser-Marke aus `flow_trigger_*`. Flow-Schutz-Karte daneben.
+- **Inbox:** natives `<dialog>` mit `showModal()` (Radix Dialog wurde nicht verwendet: `react-remove-scroll` erzeugt ein `<style>`). Standardfokus auf „Ablehnen“, „Freigeben“ nur im Dialog (zweiter Schritt), gesendet wird nur aus `onClick` (Test im Quelltext, auch ohne Tastenkürzel und ohne Effekt), der Dialog hält eine Kopie der Anfrage (ID) und sagt „nicht mehr offen“, wenn sie aus der Liste verschwindet; Restzeit aus `req.at` (Zeit der Antwort); Fehlerabbildung 401/403/404/409/410/429/503 (`lib/inbox.ts`); CSRF-Wert im Speicher, bei 403 verworfen. Die Inbox wird nur abgefragt, wenn der Strom `inbox` meldet.
+- **Übersicht poliert:** Kennzahl-Karten ohne langen Quellentext (Info-Knopf: Tooltip und aufklappbares Detail, nur Text); Verlauf als **gestapelte Balken** (Zählungen, nichts zwischen zwei Abschnitten erfunden; je Reihe ein eigenes Muster, `series-patterns.tsx`); Quellenkarte mit den echten Namen aus `source`.
+- **Regel für `title`-Attribute:** erlaubt sind feste Texte und Strings der Schnittstelle **wie sie sind** (schon sichtbar gemacht und gekürzt, über React-Props), z. B. `source.log_name`, `source.policy_name`, Profilnamen; nie zusammengesetzte Texte (ESLint-Selektor, Test `test_title_attributes_carry_no_built_strings`); keine Rohwerte aus anderen Quellen.
+- **Server:** `load_static` (`server.py`) erzeugt die Allowlist aus `manifest.json` und prüft Größe und sha256; `/api/v1/model` hat `source: {log_name, policy_name}`; CSP mit `font-src 'self'`, auch auf SVG.
+- **Tests:** Quelltext-Prüfungen zeigen auf `ui/frontend/src` (`ui/tests/test_ui_frontend_static.py`), die Auslieferung wird über HTTP geprüft (`test_ui_build.py`: Manifest ↔ Allowlist, kaputtes Manifest, Content-Types, `source`, Paketinhalt); die Logik der alten `logic.js` ist nach vitest umgezogen (`src/lib/logic.test.ts`), Antworten eines echten Servers laufen über `src/lib/real-api.test.ts` (Brücke aus `test_ui_review.py`).
+- **Grenzen / offen:** der Browsertest unter der CSP ist von Hand gemacht (Konsole leer auf allen Seiten, feindliches Log, Live-Anhängen, Inbox mit echtem Gateway), nicht automatisiert. `serve-csp.mjs` kennt die neuen Endpunkte (Ereignisse, Policy, Inbox) nicht. Das Diagramm stapelt `asked` auf die Aufrufe (siehe oben).

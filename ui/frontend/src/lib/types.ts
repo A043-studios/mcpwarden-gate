@@ -34,6 +34,7 @@ export interface Summary {
   first_ts?: number | null;
   last_ts?: number | null;
   unvouched_rows?: number;
+  sessions_unvouched?: number;
   by_kind?: Record<string, number>;
   truncated: Record<string, number>;
 }
@@ -63,6 +64,11 @@ export interface SessionRow {
   rule_of_two_seq: number | null;
   flow_trigger_seq?: number | null;
   flow_trigger_control?: string | null;
+  flow_trigger_in_view?: boolean | null;
+  policy_sha256?: string | null;
+  lock_sha256?: string | null;
+  gateway_version?: string | null;
+  events_truncated?: number;
   strip?: { known?: boolean; segments: StripSegment[]; truncated?: number };
 }
 
@@ -70,7 +76,9 @@ export interface BlockRow {
   control: string;
   count: number;
   tools: string[];
+  tools_truncated?: number;
   reasons: { text: string; count: number }[];
+  reasons_truncated?: number;
 }
 
 export interface EgressRow {
@@ -78,6 +86,22 @@ export interface EgressRow {
   count: number;
   sent?: number;
   allowed?: boolean | null;
+  first?: { sid: string; seq: number | null } | null;
+}
+
+export interface QuarantineRow {
+  sid?: string;
+  seq?: number | null;
+  kind?: string;
+  server?: string;
+  tool?: string;
+  reason?: string;
+}
+
+/** Names only (no paths) of the log and the policy file the server was started with. */
+export interface ModelSource {
+  log_name: string;
+  policy_name: string | null;
 }
 
 export interface ApprovalRow {
@@ -99,7 +123,109 @@ export interface Model {
   blocks: BlockRow[];
   egress: EgressRow[];
   approvals: ApprovalRow[];
-  quarantine: Record<string, unknown>[];
+  quarantine: QuarantineRow[];
+  source?: ModelSource;
+}
+
+// ---- /api/v1/sessions/<sid>
+export interface EventRow {
+  seq: number | null;
+  anchor: string; // "" when the log's anchor is not a valid one
+  ts: number | null;
+  rel_ms: number | null;
+  kind: string;
+  group: string;
+  label: string;
+  tool: string;
+  outcome: string;
+  control: string;
+  reason: string;
+  labels: string[] | null; // null: not logged
+  labels_before: string[] | null;
+  mode: string;
+}
+
+export interface EventPage {
+  events: Record<string, unknown>[];
+  next_cursor: number;
+  truncated: boolean;
+}
+
+// ---- /api/v1/policy
+export interface PolicyTool {
+  name: string;
+  effect: string | null;
+  labels: string[] | null;
+  recipient_args: string[];
+  path_args?: string[];
+  owner_reply_ok?: boolean;
+  recipient_args_truncated?: number;
+  path_args_truncated?: number;
+}
+export interface PolicyServer {
+  name: string;
+  trust: string;
+  program?: string;
+  start: string[];
+  start_truncated?: number;
+  env_names: string[];
+  env_passthrough: string[];
+  tools: PolicyTool[];
+  tools_truncated?: number;
+}
+export interface PolicyProfile {
+  name: string;
+  allow: string[];
+  allow_truncated?: number;
+}
+export type PolicyView =
+  | { known: false }
+  | {
+      known: true;
+      source_sha256?: string;
+      owner?: string;
+      egress_allow: string[];
+      egress_allow_truncated?: number;
+      controls: Record<string, unknown>;
+      limits: { max_calls: number; max_calls_per_tool: number; max_rejected: number; approval_timeout: number };
+      initial_labels: string[];
+      servers: PolicyServer[];
+      servers_truncated?: number;
+      profiles: PolicyProfile[];
+      profiles_truncated?: number;
+      size_truncated?: boolean;
+    };
+
+// ---- /api/v1/inbox (only with --inbox), as the page keeps it after checking
+export interface InboxDest {
+  raw: string;
+  effective: string;
+  host: string;
+  kind: string;
+  flags: string[];
+}
+export interface InboxRequest {
+  id: string; // 32 hex digits (checked)
+  tool: string;
+  control: string;
+  reason: string;
+  labels: string[];
+  names: string[];
+  message: string;
+  foreign: string[];
+  hidden: string[];
+  dests: InboxDest[];
+  destTotal: number;
+  preview: [string, string][];
+  more: number;
+  remaining: number; // seconds left at the moment `at`
+  at: number; // performance.now() when `remaining` was true: the time left counts from here
+}
+export interface InboxState {
+  enabled: boolean;
+  requests: InboxRequest[];
+  invalid: number;
+  error: number; // 0: none; else the status (BAD for an unreadable answer)
 }
 
 export interface Health {
