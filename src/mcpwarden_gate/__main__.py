@@ -470,6 +470,26 @@ def evidence_cmd(policy: Policy, seal_path: str, verify_path: str, verify_log: b
     return 0
 
 
+def anchor_cmd(policy: Policy, verify: bool = False, once: bool = False) -> int:
+    """External anchoring of the audit log (D2).
+    Exit codes: 0 OK, 1 mismatch or failure, 2 no log / no anchor file."""
+    from . import anchor as _anchor
+    if verify:
+        ok, msg = _anchor.verify_anchor(policy)
+        print(f"anchor: {'OK' if ok else 'FAIL'} ({msg})")
+        if not ok:
+            if "no anchor file" in msg or "no audit_log" in msg or "empty" in msg:
+                return 2
+            return 1
+        return 0
+    if once:
+        ok = _anchor.anchor_once(policy)
+        return 0 if ok else 1
+    # Loop mode
+    _anchor.anchor_loop(policy)
+    return 0
+
+
 def _safe(text) -> str:
     """``text`` made safe for a terminal: control, format (bidi), separator and other unprintable
     characters become ``\\xNN`` / ``\\uNNNN`` escapes. File names in a log directory are written by
@@ -1274,7 +1294,7 @@ def main(argv: list[str] | None = None) -> int:
                                 usage="mcpwarden-gate <command> [options]   (options per command: mcpwarden-gate <command> --help)")
     p.add_argument("command", choices=["run", "review", "lock", "probe", "approve",
                                         "derive", "test", "export", "evidence", "report", "scan", "diff", "explain",
-                                        "init", "add", "update", "hook", "serve"])
+                                        "init", "add", "update", "hook", "serve", "anchor"])
     p.add_argument("files", nargs="*", help="diff: OLD NEW (two policy files; or use --old and --new)")
     p.add_argument("--policy", default=None, help="policy file (default gateway.toml); report: the allowlist is only used when given")
     p.add_argument("--profile", default="default")
@@ -1420,6 +1440,8 @@ def main(argv: list[str] | None = None) -> int:
         from .http_server import run_serve
         token = a.token or os.environ.get("MCPWARDEN_TOKEN", "")
         return run_serve(policy, a.profile, a.host, a.port, token, max_sessions=a.max_sessions)
+    if a.command == "anchor":
+        return anchor_cmd(policy, verify=a.verify_log, once=a.once)
     from .gateway import Gateway
     audit = Audit.for_policy(policy, echo=a.verbose)
     try:

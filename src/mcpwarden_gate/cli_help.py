@@ -30,6 +30,9 @@ COMMANDS: dict[str, tuple[str, str, str, tuple[str, ...]]] = {
              ("mcpwarden-gate lock --policy gateway.toml",)),
     "probe": ("Run", "Attack your own policy with known bad destinations and report what gets through", "[--policy PATH] [--profile NAME]",
               ("mcpwarden-gate probe --policy gateway.toml",)),
+    "serve": ("Run", "Start the gateway as an HTTP MCP server (Streamable HTTP transport)", "[--policy PATH] [--host HOST] [--port PORT] [--token TOKEN]",
+              ("mcpwarden-gate serve --policy gateway.toml --token $MCPWARDEN_TOKEN",
+               "MCPWARDEN_TOKEN=secret mcpwarden-gate serve --policy gateway.toml --port 8080")),
     "approve": ("Approvals", "Read and decide the open approval requests of the local inbox", "[--policy PATH] [--list | --once] [--explain] [--init]",
                 ("mcpwarden-gate approve --init", "mcpwarden-gate approve --list")),
     "scan": ("Inspect", "Check client configurations for risky server entries (static, nothing is started)", "[--root DIR] [--client NAME] [--format text|json|sarif]",
@@ -42,6 +45,9 @@ COMMANDS: dict[str, tuple[str, str, str, tuple[str, ...]]] = {
                ("mcpwarden-gate report --log audit/ --out report.html",)),
     "evidence": ("Inspect", "Check the audit log's hash chain, or seal and verify an evidence bundle", "[--verify-log | --seal PATH | --verify PATH]",
                  ("mcpwarden-gate evidence --verify-log --policy gateway.toml",)),
+    "anchor": ("Inspect", "Externally anchor the audit log's hash chain head, or verify it against the last anchor", "[--policy PATH] [--verify-log | --once]",
+               ("mcpwarden-gate anchor --policy gateway.toml --once",
+                "mcpwarden-gate anchor --policy gateway.toml --verify-log")),
     "derive": ("Policy tools", "Derive a starting policy from a trace of benign tool calls", "--traces FILE --meta FILE [--out FILE]",
                ("mcpwarden-gate derive --traces traces.json --meta meta.json --out derived.toml",)),
     "test": ("Policy tools", "Replay a benign trace against the policy and report what it would block", "--traces FILE [--policy PATH] [--profile NAME]",
@@ -50,9 +56,6 @@ COMMANDS: dict[str, tuple[str, str, str, tuple[str, ...]]] = {
                ("mcpwarden-gate export --policy gateway.toml --out -",)),
     "hook": ("Hooks", "Claude Code PreToolUse hook — reads a hook event from stdin and writes allow/block to stdout", "[--policy PATH] [--print-config]",
              ("mcpwarden-gate hook --policy gateway.toml", "mcpwarden-gate hook --print-config")),
-    "serve": ("Run", "Start the gateway as an HTTP MCP server (Streamable HTTP transport)", "[--policy PATH] [--host HOST] [--port PORT] [--token TOKEN]",
-              ("mcpwarden-gate serve --policy gateway.toml --token $MCPWARDEN_TOKEN",
-               "MCPWARDEN_TOKEN=secret mcpwarden-gate serve --policy gateway.toml --port 8080")),
 }
 
 _ALL = list(COMMANDS)
