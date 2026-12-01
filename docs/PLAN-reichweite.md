@@ -46,11 +46,11 @@ Regeln (jede bekommt einen eigenen Test; Muster: `docs/SPEC-inbox.md`):
 
 1. **Eigener Schalter:** `mcpwarden-ui --manage` (wie `--inbox`). Ohne ihn gibt es keine Schreib-Endpunkte, keine offenen Dateien, keinen Schlüssel. Beim Start eine deutliche Zeile „NOT read-only“.
 2. **Nur Vorschläge, kein direktes Schreiben:** Die Oberfläche schreibt **nie** `gateway.toml` selbst. Sie legt einen **Änderungsvorschlag** (signiert, im State-Verzeichnis, 0700/0600) ab. Ein Schritt außerhalb der Seite wendet ihn an.
-3. **Verengen darf schnell gehen, Erweitern nicht:** `policydiff` stuft jede Änderung als verengend, neutral oder erweiternd ein (das gibt es schon). Verengend und neutral: Anwenden nach Bestätigungsdialog, mit „Rückgängig“. **Erweiternd:** zusätzlich eine **Bestätigung außerhalb des Browsers**: ein Code, der nur im Terminal des Gateways erscheint (oder `mcpwarden-gate apply <id>`), den man in die Seite tippt. Das schützt gegen einen Agenten, der die Seite bedienen kann, aber das Terminal nicht sieht.
+3. **Verengen und Erweitern werden unterschieden und beides bestätigt:** `policydiff` stuft jede Änderung als verengend, neutral oder erweiternd ein (das gibt es schon). **Entschieden (01.12.2026): auch erweiternde Änderungen gehen mit Klick im Bestätigungsdialog.** Der Dialog zeigt bei Erweiterungen den `diff` des Gateways deutlich hervorgehoben (rot, „erlaubt mehr“), der Fokus liegt auf „Abbrechen“, und jede Änderung hat „Rückgängig“ (Sicherungskopie). **Bekanntes Restrisiko:** Ein Agent, der die Seite im Browser bedienen kann (Prompt-Injection), kann damit die Policy erweitern; ein Code aus dem Terminal würde das verhindern. Deshalb: (a) die Bestätigungsart ist ein Policy-Schalter `manage_confirm = "click" | "terminal"`, Standard `click`, umstellbar ohne Codeänderung; (b) jede Änderung steht mit altem und neuem Hash in der Hash-Kette des Audit-Logs und ist im Dashboard als „Policy geändert (UI)“ sichtbar; (c) das Risiko steht in `docs/manage-limits.md` an erster Stelle; (d) die Oberfläche zeigt bei `click` dauerhaft einen Hinweis „Erweiterungen ohne Terminal-Bestätigung“.
 4. **Die Seite zeigt den Unterschied, den das Gateway berechnet** (die Ausgabe von `diff`, nicht eine eigene Zusammenfassung), und den Hash der Policy, auf der der Vorschlag beruht. Hat sich die Policy inzwischen geändert, wird der Vorschlag abgelehnt (keine stillen Überschreibungen).
 5. **Atomar und nachvollziehbar:** Schreiben per temporärer Datei + `os.replace`, Sicherungskopie der alten Policy, ein Eintrag `policy_changed` (alter und neuer Hash, wer: „ui“) in die **Hash-Kette** des Audit-Logs. Ein Lock-Wechsel (`lock`) bleibt ein eigener, sichtbarer Schritt.
 6. **Keine Geheimnisse:** Werte von Umgebungsvariablen, Tokens und Header-Werte werden nie angezeigt, nie gespeichert, nie ins Log geschrieben (nur Namen und „gesetzt/nicht gesetzt“).
-7. **Gleiche Härtung wie bisher:** nur Loopback, Bearer-Token, Host/Origin/Sec-Fetch, strenge CSP, alle Texte aus Logs als Text, Größenlimits. Im Docker-Betrieb braucht `--manage` einen beschreibbaren Policy-Mount; das ist ein bewusster, dokumentierter Gegenpol zum bisherigen `:ro`.
+7. **Gleiche Härtung wie bisher:** nur Loopback, Bearer-Token, Host/Origin/Sec-Fetch, strenge CSP, alle Texte aus Logs als Text, Größenlimits. Im Docker-Betrieb darf `--manage` einen beschreibbaren Policy-Mount bekommen (entschieden 01.12.2026); das ist ein bewusster, dokumentierter Gegenpol zum bisherigen `:ro`. Beschreibbar wird nur das Verzeichnis von Policy und State; das Audit-Log bleibt `:ro`, der Port bleibt `127.0.0.1:PORT:PORT`, und `--manage` im Container ist ein eigener, ausdrücklich gesetzter Start (nicht in der Demo-Compose-Datei).
 8. **Grenzen offen sagen:** `docs/manage-limits.md` („Was die Einstellungsseite nicht kann“): schützt nicht gegen einen Prozess mit denselben Dateirechten, ersetzt kein Review der Policy, der Terminal-Code schützt nur, solange das Terminal nicht ebenfalls vom Agenten gelesen wird.
 
 ### 3.3 Aufbau in Stufen
@@ -58,7 +58,7 @@ Regeln (jede bekommt einen eigenen Test; Muster: `docs/SPEC-inbox.md`):
 | Stufe | Inhalt | Abnahme |
 |---|---|---|
 | M1 | Spec `docs/SPEC-manage.md` (Bedrohungsmodell, Endpunkte, Datei- und Signaturformat, Fehlerfälle) | Review der Spec, bevor Code entsteht |
-| M2 | Backend: Vorschlagsmechanismus (`proposals.py`), `apply`-Befehl, `--manage`-Endpunkte, Audit-Eintrag; **nur Server-Liste, Aufnehmen und Prüfen** | Spec-Tester (blind), adversarial Review (Schwerpunkt: Erweitern ohne Terminal-Bestätigung, CSRF, Race, Symlink, Pfadausbruch) |
+| M2 | Backend: Vorschlagsmechanismus (`proposals.py`), `apply`-Befehl, `--manage`-Endpunkte, Audit-Eintrag; **nur Server-Liste, Aufnehmen und Prüfen** | Spec-Tester (blind), adversarial Review (Schwerpunkt: Erweitern per Klick und was ein Agent damit erreicht, CSRF, Race, Symlink, Pfadausbruch) |
 | M3 | Oberfläche: Seite „Server“ und „Ziele“ (Vorschläge aus Log) | Browsertest unter der CSP, Bedienung per Tastatur, Screenshots |
 | M4 | Tools-und-Profile-Matrix, Freigaben, Clients | wie M3 |
 | M5 | Schalter für B5/B8/B10, Gesundheit | wie M3 |
@@ -79,7 +79,7 @@ Läuft ein Server nach einem Update anders (Tools, Beschreibung, Startbefehl), g
 
 ## 5. Katalog bekannter Server (Voreinstellungen)
 
-Eine geprüfte Datei `catalog/servers.toml` im Repo: je bekanntem Server der Paketname, die **gepinnte Version**, Vertrauensstufe, und je Tool Wirkung, Label und Zielfelder (`recipient_args`, `path_args`). `add` nutzt sie für einen **brauchbaren Vorschlag** statt `allow = []`. Regeln:
+Eine geprüfte Datei `catalog/servers.toml` im Repo (**solange das Repo privat ist, nur selbst geprüfte Einträge**; Einträge aus der Gemeinschaft erst, wenn das Repo öffentlich ist und ein Review-Prozess in `CONTRIBUTING.md` steht): je bekanntem Server der Paketname, die **gepinnte Version**, Vertrauensstufe, und je Tool Wirkung, Label und Zielfelder (`recipient_args`, `path_args`). `add` nutzt sie für einen **brauchbaren Vorschlag** statt `allow = []`. Regeln:
 
 - Jeder Eintrag ist **ein Vorschlag, den die Person bestätigt**, kein Freibrief; er gilt nur für die genau gepinnte Version (ein anderes Tool-Fingerprint = kein Treffer).
 - Einträge entstehen aus echten Proben (`add` gegen die Version), nicht aus Annahmen; jeder hat einen Test, der den Fingerprint prüft.
@@ -113,7 +113,7 @@ V3 Reviews ────┘                                   │
 6.2 HTTP-Server (Loopback) nach 6.1; 6.3 fortlaufend.
 ```
 
-Begründung: V4 zuerst, weil alles andere denselben Code braucht. Der Katalog und OAuth sind unabhängig und bringen am meisten Reichweite; die Einstellungsseite bringt am meisten Bedienbarkeit, braucht aber die sorgfältigste Spec.
+**Entschieden (01.12.2026): zuerst die Einstellungsseite.** V4 zuerst, weil alles andere denselben Code braucht; dann M1 bis M5. OAuth (6.1) folgt danach, kann aber als eigene Spec schon während M2 geschrieben werden (andere Dateien, anderer Agent). Der Katalog (5) läuft nebenher, weil er nur `add` braucht. V4 berührt `__main__.py` und kollidiert mit den Branches von B5, B8 und B10; deshalb **V2 vorher mergen**, sonst Rebase-Aufwand für alle.
 
 ## 8. Arbeitsweise und Abnahme
 
@@ -128,10 +128,12 @@ Messbare Ziele, damit „funktioniert mehr“ nicht Gefühl bleibt:
 | Handarbeit | Anzahl manueller Dateiänderungen bis zum Betrieb: Ziel 0 (alles über `setup` oder die Seite) |
 | Sicherheit | Keine Regel aus 3.2 ohne Test; kein „important“-Befund offen |
 
-## 9. Entscheidungen beim Auftraggeber
+## 9. Entscheidungen beim Auftraggeber (entschieden am 01.12.2026)
 
-1. **Reihenfolge:** erst OAuth (mehr Server) oder erst Einstellungsseite (weniger Handarbeit)? Empfehlung: V4, dann beides parallel (verschiedene Dateien).
-2. **Bestätigung außerhalb des Browsers** für erweiternde Änderungen (3.2, Regel 3): bequem wäre „nur Klick“, aber dann kann ein Agent mit Browser-Zugriff die Policy öffnen. Empfehlung: Terminal-Code bleibt Pflicht für Erweiterungen.
-3. **Katalog:** nur geprüfte Einträge (langsam, sicher) oder auch Einträge der Gemeinschaft (schneller, braucht Review-Prozess und `CONTRIBUTING.md`-Regeln)?
-4. **Docker:** darf `--manage` im Container einen beschreibbaren Policy-Mount bekommen, oder bleibt die Container-Variante lesend?
-5. **Sichtbarkeit des Repos** und Marken-/Namensprüfung (offen aus `HANDOVER.md`), bevor ein Katalog oder OAuth-Zugangsdaten öffentlich werden.
+| # | Frage | Entscheidung | Folge |
+|---|---|---|---|
+| 1 | Reihenfolge | **Zuerst die Einstellungsseite**, OAuth danach | V2 (B5/B8/B10 mergen) und V4 (Kernlogik herauslösen) vorziehen; OAuth-Spec darf parallel entstehen. |
+| 2 | Bestätigung erweiternder Änderungen | **Klick im Dialog**, kein Terminal-Code | Restrisiko „Agent bedient die Seite“ ist akzeptiert und dokumentiert; Gegenmaßnahmen in 3.2 Regel 3 (Schalter `manage_confirm`, Audit-Eintrag, deutlicher Dialog, Dauerhinweis). Empfehlung des Autors war der Terminal-Code; der Schalter hält ihn mit einer Zeile Konfiguration nachrüstbar. |
+| 3 | Katalog | **Nur selbst geprüfte Einträge, Repo bleibt privat** | Funktioniert ohne Veröffentlichung: der Katalog liegt im privaten Repo. Beiträge Dritter gibt es erst nach einer Veröffentlichung. |
+| 4 | Docker | **`--manage` darf beschreibbar mounten** | Nur Policy- und State-Verzeichnis, Log bleibt `:ro`, Loopback-Port, eigener ausdrücklicher Start. |
+| 5 | Sichtbarkeit des Repos, Namensprüfung | **Bleibt privat**; Namensprüfung (`mcp-warden` auf PyPI/npm vergeben) noch offen | Vor einer Veröffentlichung klären, nicht davor. |
