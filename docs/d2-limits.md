@@ -52,7 +52,32 @@ Wenn der Webhook-Aufruf scheitert, wird *kein* Neuversuch unternommen. Der Fehle
 landet als `anchor_failed`-Ereignis im Audit-Log. Die nächste Verankerung erfolgt
 erst nach `anchor_interval_seconds`. In dieser Zeit fehlt der externe Ankerwert.
 
-### 7. Kettenkopf, nicht Merkle-Root
+### 7. verify_anchor baut auf der Hash-Kette des _load_log-Ergebnisses
+
+`verify_anchor` validiert die Hash-Kette der geladenen Records. Wenn Mittelzeilen aus dem Audit-Log
+physisch gelöscht werden, erkennt die Kettenprüfung den Bruch (`chain_break`/`hash_mismatch`) und
+`verify_anchor` gibt `False` zurück — der letzte physische Record allein reicht nicht aus, um einen
+manipulierten Log als integer auszuweisen.
+
+### 8. Kein Hostname-basierter SSRF-Schutz für `anchor_webhook_url`
+
+`anchor_webhook_url` wird gegen bekannte private IP-Literale (RFC-1918, Loopback, Link-Local) geprüft.
+Hostnamen werden jedoch nicht zur Laufzeit aufgelöst — ein Angreifer, der DNS kontrolliert, kann
+einen privaten Host hinter einem öffentlichen Hostnamen verstecken (DNS-Rebinding). Dieses Risiko
+ist identisch mit dem der Server-URL-Prüfung in `config.py`; es ist dokumentiert in `b1-limits.md`
+§ DNS-Rebinding. Für operative Systeme: `anchor_webhook_url` nur auf vertrauenswürdige Endpoints
+setzen.
+
+### 9. CWD-Fallback wenn `state_dir` und `policy_dir` fehlen
+
+Wenn weder `anchor_dir`, `resolved_state_dir()` noch `policy_dir` verfügbar sind, landen Ankerdateien
+im aktuellen Arbeitsverzeichnis des Prozesses (`Path(".").resolve()`). Das Arbeitsverzeichnis ist
+kontextabhängig und kann bei systemd-Units, Cron-Jobs oder containerisierten Deployments unerwartet
+sein (z. B. `/` oder das Home-Verzeichnis des aufrufenden Benutzers). **Deployment-Warnung:**
+Immer explizit `anchor_dir` konfigurieren, wenn der Gateway außerhalb eines interaktiven Terminals
+betrieben wird.
+
+### 10. Kettenkopf, nicht Merkle-Root
 
 D2 verankert den Kettenkopf (Hash der letzten Log-Zeile), nicht eine Merkle-Root über
 alle Einträge. Eine Merkle-Root würde es erlauben, einzelne Einträge zu beweisen ohne

@@ -22,7 +22,7 @@ dem neu berechneten Kettenkopf überein.
 ### Tamper-Evidence
 
 Nach einer Verankerung kann jede Manipulation des lokalen Audit-Logs nachgewiesen werden:
-`mcpwarden-gate anchor --verify` berechnet den aktuellen Kettenkopf neu und vergleicht
+`mcpwarden-gate anchor --verify-log` berechnet den aktuellen Kettenkopf neu und vergleicht
 ihn mit dem zuletzt geschriebenen Ankerwert. Eine Abweichung zeigt eine Manipulation.
 
 ### Datenschutz
@@ -60,7 +60,7 @@ Immer verfügbar, kein externes Service nötig.
 
 **Prüfung:**
 ```
-mcpwarden-gate anchor --verify
+mcpwarden-gate anchor --verify-log
 ```
 Liest die neueste Ankerdatei, berechnet den Kettenkopf des Audit-Logs neu und meldet
 ob beide übereinstimmen.
@@ -92,12 +92,12 @@ Optional, konfigurierbar über `anchor_webhook_url`.
 ## Neuer Befehl: `mcpwarden-gate anchor`
 
 ```
-mcpwarden-gate anchor [--policy PATH] [--verify] [--once]
+mcpwarden-gate anchor [--policy PATH] [--verify-log] [--once]
 ```
 
 | Flag       | Bedeutung |
 |------------|-----------|
-| `--verify` | Prüft ob die neueste Ankerdatei mit dem aktuellen Audit-Log übereinstimmt (exit 0 = OK, 1 = Abweichung, 2 = kein Log/keine Ankerdatei) |
+| `--verify-log` | Prüft ob die neueste Ankerdatei mit dem aktuellen Audit-Log übereinstimmt (exit 0 = OK, 1 = Abweichung, 2 = kein Log/keine Ankerdatei) |
 | `--once`   | Einmalig verankern, dann beenden (für Cron/systemd) |
 | *(kein Flag)* | Dauerloop: verankert alle `anchor_interval_seconds` Sekunden |
 
@@ -168,6 +168,6 @@ Redirects werden nicht gefolgt (`redirect_handler` entfernt).
 
 1. `pytest -q --tb=no` grün (alle bestehenden Tests + neue D2-Tests).
 2. `anchor --once` mit `backend=file`: schreibt `anchor-YYYY-MM-DD.json`.
-3. `anchor --verify` mit intakter Kette: exit 0.
-4. `anchor --verify` nach manuellem Editieren des Logs: exit 1.
+3. `anchor --verify-log` mit intakter Kette: exit 0.
+4. `anchor --verify-log` nach manuellem Editieren des Logs: exit 1.
 5. Webhook-Fehler: Gateway läuft weiter, `anchor_failed` im Log.
