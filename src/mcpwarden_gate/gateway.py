@@ -31,7 +31,7 @@ from .http_upstream import HttpUpstream, resolve_headers
 from .inbox import POLL_INTERVAL, Inbox, InboxError, Outcome, unsafe_location
 from .pinning import (VISIBLE_FIELDS, LockFile, command_fingerprint, url_fingerprint, read_lock_bytes,
                       resource_fingerprint, resource_template_fingerprint, prompt_fingerprint)
-from .policy import Decision, Session, ToolInfo, decide, derive, is_owner_reply, recipient_fields, record, _match_resource_allow
+from .policy import Decision, Session, ToolInfo, decide, derive, is_owner_reply, recipient_fields, record, _match_resource_allow, _match_glob
 from .sanitize import clean, destinations as audit_destinations, mark_untrusted, strip_foreign_links
 from .stdio import (MAX_ARG_CHARS, MAX_ARG_DEPTH, MAX_MESSAGE_CHARS, MAX_RESULT_CHARS, PROTOCOL_VERSION,
                     STATELESS_VERSION, SUPPORTED_VERSIONS, RpcError, Upstream, UpstreamDisconnected,
@@ -193,6 +193,10 @@ class Gateway:
         self._current_rid = None                       # the JSON-RPC id of the request being handled
         self._cancelled: set = set()                   # ids the client cancelled (notifications/cancelled)
         self._by_person = False                        # the denial of the current call is a person's decision
+        # B8: thread-safe stdout + routing for server-to-client requests (sampling/roots)
+        self._stdout_lock = threading.Lock()
+        self._server_pending: dict[str, queue.Queue] = {}   # id -> queue for sampling responses from client
+        self._server_pending_lock = threading.Lock()
 
     # ------------------------------------------------------------------ upstreams
     def start(self) -> None:
@@ -208,6 +212,10 @@ class Gateway:
                 self._start_http_upstream(name, srv)
             else:
                 self._start_stdio_upstream(name, srv)
+        # B8: attach server-request callback to every upstream
+        for name, up in self.upstreams.items():
+            if hasattr(up, "_server_request_callback"):
+                up._server_request_callback = self._make_server_request_callback(name)
         self.refresh_tools()
         self._startup_check_resources_prompts()
 
@@ -437,7 +445,8 @@ class Gateway:
 
     # ------------------------------------------------------------------ client I/O
     def _send(self, msg: dict) -> None:
-        write_message(self.stdout, msg)
+        with self._stdout_lock:
+            write_message(self.stdout, msg)
 
     def _send_error(self, rid, code: int, message: str) -> None:
         self._send({"jsonrpc": "2.0", "id": rid, "error": {"code": code, "message": message}})
@@ -449,6 +458,18 @@ class Gateway:
                 msg = read_message(self.stdin, MAX_MESSAGE_CHARS)
             except Exception:       # a broken stream is the end of the conversation
                 msg = None
+            # B8: route sampling/createMessage responses to their pending queues (from _reader thread)
+            if isinstance(msg, dict):
+                rid = msg.get("id")
+                if rid is not None and ("result" in msg or "error" in msg):
+                    with self._server_pending_lock:
+                        q = self._server_pending.get(rid)
+                    if q is not None:
+                        q.put(msg)
+                        # EOF is also signalled via _inbox so the serve loop can exit
+                        if msg is None:
+                            self._inbox.put(msg)
+                        continue
             self._inbox.put(msg)
             if msg is None:
                 return
@@ -996,6 +1017,167 @@ class Gateway:
             notes = up.drain_notifications()
             self._process_notifications(name, notes)
         return {}
+
+    # ------------------------------------------------------------------ B8: server-to-client requests
+
+    def _make_server_request_callback(self, server_name: str):
+        """Return a callback for server-to-client requests (called from Upstream._reader thread)."""
+        def callback(sn: str, method: str, params: dict):
+            return self._handle_server_request(server_name, method, params)
+        return callback
+
+    def _handle_server_request(self, server_name: str, method: str, params: dict):
+        """Dispatch a server-to-client request (from _reader thread). Returns result dict or (code, msg) tuple."""
+        if method == "roots/list":
+            return self._handle_server_roots_request(server_name)
+        if method == "sampling/createMessage":
+            return self._handle_server_sampling_request(server_name, params)
+        return (-32601, f"method {method} is not supported through the gateway")
+
+    def _handle_server_roots_request(self, server_name: str):
+        """roots/list from a server: return configured roots or block."""
+        srv = self.policy.servers.get(server_name)
+        if srv is None or not srv.allow_roots:
+            self._log("roots_blocked", server=server_name)
+            return (-32601, "roots/list is not allowed for this server")
+        self._log("roots_served", server=server_name, count=len(srv.roots))
+        return {"roots": [{"uri": r} for r in srv.roots]}
+
+    def _handle_server_sampling_request(self, server_name: str, params: dict):
+        """sampling/createMessage from a server: apply policy, optionally forward to client."""
+        srv = self.policy.servers.get(server_name)
+        if srv is None or not srv.allow_sampling:
+            self._log("sampling_blocked", server=server_name)
+            return (-32601, "sampling/createMessage is not allowed for this server")
+
+        # 1. Cap maxTokens
+        params = dict(params)
+        max_tokens = params.get("maxTokens")
+        if isinstance(max_tokens, int) and not isinstance(max_tokens, bool) \
+                and max_tokens > srv.sampling_max_tokens:
+            params["maxTokens"] = srv.sampling_max_tokens
+
+        # 2. Model filter (glob list; empty = all allowed)
+        if srv.sampling_allowed_models:
+            hints: list[str] = []
+            prefs = params.get("modelPreferences")
+            if isinstance(prefs, dict):
+                hints_raw = prefs.get("hints", [])
+                if isinstance(hints_raw, list):
+                    hints = [h.get("name", "") for h in hints_raw
+                             if isinstance(h, dict) and h.get("name")]
+            if hints and not any(_match_glob(pat, h) for pat in srv.sampling_allowed_models for h in hints):
+                self._log("sampling_blocked", server=server_name, reason="model not in allowed list")
+                return (-32603, "sampling model not in allowed list")
+
+        # 3. Filter message content (label U, sanitisation)
+        c = self.policy.controls
+        messages = params.get("messages", [])
+        if isinstance(messages, list) and c.sanitise:
+            filtered_msgs = []
+            for m in messages:
+                if isinstance(m, dict):
+                    content = m.get("content")
+                    if isinstance(content, dict) and content.get("type") == "text" \
+                            and isinstance(content.get("text"), str):
+                        text, _ = clean(content["text"])
+                        m = {**m, "content": {**content, "text": text}}
+                filtered_msgs.append(m)
+            params["messages"] = filtered_msgs
+
+        # 4. Audit (no message content — only hash of metadata)
+        try:
+            args_sha256 = hashlib.sha256(
+                json.dumps({"maxTokens": params.get("maxTokens"),
+                            "messageCount": len(params.get("messages", []))},
+                           sort_keys=True).encode()
+            ).hexdigest()[:16]
+        except Exception:
+            args_sha256 = ""
+        self._log("sampling_requested", server=server_name, args_sha256=args_sha256)
+
+        # 5. Inbox approval (if active)
+        if self.inbox is not None:
+            approved = self._inbox_approve_sampling(server_name, params)
+            if not approved:
+                self._log("sampling_denied", server=server_name, reason="inbox denied")
+                return (-32603, "sampling/createMessage denied by approval inbox")
+
+        # 6. Forward to client (or deny if no pump/client)
+        result = self._forward_sampling_to_client(params)
+        if result is None:
+            self._log("sampling_denied", server=server_name, reason="client did not respond")
+            return (-32603, "sampling/createMessage: client did not respond or denied")
+
+        # 7. Filter result (untrusted, label U)
+        fake_info = ToolInfo(qualified=f"{server_name}.__sampling__",
+                             server=server_name, name="__sampling__",
+                             labels={"U"}, effect="none")
+        result = self._filter_result(fake_info, result)
+        self._log("sampling_granted", server=server_name)
+        return result
+
+    def _inbox_approve_sampling(self, server_name: str, params: dict) -> bool:
+        """Submit a sampling request to the inbox and wait for a decision. Returns True if granted."""
+        import time
+        inbox = self.inbox
+        assert inbox is not None
+        try:
+            req = inbox.submit(
+                session_id=self.audit.session_id, tool=f"{server_name}.sampling/createMessage",
+                control="sampling_policy", reason="sampling/createMessage requires approval",
+                labels_before=sorted(self.session.labels),
+                args_sha256=hashlib.sha256(
+                    json.dumps({"maxTokens": params.get("maxTokens")}, sort_keys=True).encode()
+                ).hexdigest()[:16],
+                args_names=["maxTokens", "messages", "modelPreferences"],
+                destinations=[], form={}, preview="sampling/createMessage", preview_more=False)
+        except InboxError:
+            return False
+        self._log("approval_requested", tool=f"{server_name}.sampling/createMessage",
+                  control="sampling_policy", mode="inbox", request_id=req.id)
+        outcome = None
+        deadline = time.monotonic() + self.policy.approval_timeout
+        try:
+            while outcome is None:
+                outcome = inbox.poll(req)
+                if outcome is None:
+                    if time.monotonic() > deadline:
+                        outcome = Outcome("deny", "timeout", "gateway")
+                    else:
+                        time.sleep(POLL_INTERVAL)
+        except BaseException:
+            inbox.finish(req)
+            raise
+        for note in inbox.finish(req):
+            pass   # discard notes
+        return outcome.decision == "grant"
+
+    def _forward_sampling_to_client(self, params: dict) -> dict | None:
+        """Send sampling/createMessage to the client. Called from _reader thread. Thread-safe."""
+        if not self._pump_started:
+            # No client connected (e.g. direct call in tests): deny
+            return None
+        with self._server_pending_lock:
+            self._next_id += 1
+            rid = f"gw-{self._next_id}"
+            q: queue.Queue = queue.Queue(maxsize=1)
+            self._server_pending[rid] = q
+        try:
+            with self._stdout_lock:
+                write_message(self.stdout, {"jsonrpc": "2.0", "id": rid,
+                                            "method": "sampling/createMessage", "params": params})
+            try:
+                msg = q.get(timeout=self.policy.approval_timeout)
+            except queue.Empty:
+                return None
+            if "error" in msg:
+                return None
+            result = msg.get("result")
+            return result if isinstance(result, dict) else None
+        finally:
+            with self._server_pending_lock:
+                self._server_pending.pop(rid, None)
 
     # ------------------------------------------------------------------ the decision
     def _note_rejected(self) -> None:

@@ -99,6 +99,12 @@ class ServerConfig:
     http_headers: dict[str, str] = field(default_factory=dict)   # extra headers; may contain ${VAR}
     tls_verify: bool = True              # False only for loopback (http_tls_insecure = true in TOML)
     http_timeout: int = 30               # connect+read timeout in seconds (1–300)
+    # B8: sampling / roots
+    allow_sampling: bool = False
+    sampling_max_tokens: int = 1000
+    sampling_allowed_models: list[str] = field(default_factory=list)
+    allow_roots: bool = False
+    roots: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -202,11 +208,22 @@ class Policy:
                 raise ValueError(f"{sname}: env must be a table of strings")
             env_passthrough = _str_list(s.get("env_passthrough", []), f"{sname}: env_passthrough")
             egress_allow_resources = _str_list(s.get("egress_allow_resources", []), f"{sname}: egress_allow_resources")
+            allow_sampling = _bool(s.get("allow_sampling", False), f"{sname}: allow_sampling")
+            sampling_max_tokens_raw = s.get("sampling_max_tokens", 1000)
+            if not isinstance(sampling_max_tokens_raw, int) or isinstance(sampling_max_tokens_raw, bool) \
+                    or sampling_max_tokens_raw < 1:
+                raise ValueError(f"{sname}: sampling_max_tokens must be a positive integer")
+            sampling_allowed_models = _str_list(s.get("sampling_allowed_models", []),
+                                                f"{sname}: sampling_allowed_models")
+            allow_roots = _bool(s.get("allow_roots", False), f"{sname}: allow_roots")
+            roots = _str_list(s.get("roots", []), f"{sname}: roots")
+            _b8_kw = dict(allow_sampling=allow_sampling, sampling_max_tokens=sampling_max_tokens_raw,
+                          sampling_allowed_models=sampling_allowed_models, allow_roots=allow_roots, roots=roots)
             if has_command:
                 command = _str_list(s["command"], f"{sname}: command")
                 servers[name] = ServerConfig(name=name, command=command, trust=trust, env=dict(env), tools=tools,
                                              env_passthrough=env_passthrough,
-                                             egress_allow_resources=egress_allow_resources)
+                                             egress_allow_resources=egress_allow_resources, **_b8_kw)
             else:
                 # HTTP upstream
                 url = _str(s["url"], f"{sname}: url")
@@ -250,7 +267,7 @@ class Policy:
                     name=name, command=[], trust=trust, env=dict(env), tools=tools,
                     env_passthrough=env_passthrough, egress_allow_resources=egress_allow_resources,
                     transport="http", url=url, http_headers=dict(http_headers_raw),
-                    tls_verify=not http_tls_insecure, http_timeout=http_timeout_raw,
+                    tls_verify=not http_tls_insecure, http_timeout=http_timeout_raw, **_b8_kw,
                 )
         controls = _controls(_table(raw.get("controls", {}), "[controls]"))
         profiles = {}
@@ -304,7 +321,9 @@ _GATEWAY_KEYS = {"root", "egress_allow", "owner", "lockfile", "audit_log", "max_
                  "max_rejected", "approval_timeout", "initial_labels", "state_dir", "state_dir_unsafe_ok",
                  "forward_server_logs", "http_private_allow"}
 _SERVER_KEYS = {"command", "trust", "env", "tools", "env_passthrough", "egress_allow_resources",
-                "url", "http_headers", "http_timeout", "http_tls_insecure"}
+                "url", "http_headers", "http_timeout", "http_tls_insecure",
+                "allow_sampling", "sampling_max_tokens", "sampling_allowed_models",
+                "allow_roots", "roots"}
 _TOOL_KEYS = {"labels", "effect", "recipient_args", "path_args", "owner_reply_ok"}
 
 
