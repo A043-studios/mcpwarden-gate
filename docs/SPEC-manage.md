@@ -463,7 +463,7 @@ Abnahme (11): jede der Prüfungen C1, C2, C3 wird **einzeln** mit einem absichtl
 - **Aufräumen und Obergrenzen (R2-17):** `used/` wird nach Ablauf + 1 Stunde geleert und hat eine **Obergrenze von 200 Dateien oder 40 MB**: darüber werden zuerst die **abgelaufenen** ältesten gelöscht; bleibt `used/` auch dann darüber (alles unabgelaufen), verweigert ein neuer **erweiternder** Vorschlag mit `too_many` (Grund `used_full`). **Vorschläge ohne erweiternde Einträge und Rückgängig-Vorschläge werden nie so verweigert** (R3-14): für sie wird die älteste Datei in `used/` gelöscht, auch eine unabgelaufene (`used/` ist nur Aufräumbestand; die Einmaligkeit steht in `not_found` für fehlende Dateien). **Kosten:** wer den Token hat, kann so erweiternde Vorschläge bis zu 15 Minuten blockieren, ebenso mit 50 offenen Vorschlägen (die Person verwirft sie mit `DELETE`, das nie blockiert); das ist ein Angriff mit Token-Besitz und deshalb kein zusätzlicher Schutzbedarf.
 - **Grenzen:** höchstens 50 offene Vorschläge; der 51. → `too_many` (nichts wird verdrängt). Lebensdauer 15 Minuten (feste 900 s), `DELETE` verwirft.
 
-### 4.2 Anzeige und `display_sha256` `[M2a]` `[R4]`
+### 4.2 Anzeige und `display_sha256` `[M2a]`
 
 Was `display_sha256` **ist** und **nicht ist**: ein reiner SHA-256 (ohne Schlüssel) über das, was die Person **zu sehen bekommt**:
 
@@ -993,7 +993,7 @@ Reihenfolge: M2a → (M2b, M2c) → M3 → M4 → M5 → M6. **Warum die Teilung
 | **R2-5** Protokoll ohne Reparaturweg | **eingearbeitet** | Abschnitt 5 (ein `write`, Torn-Reparatur, `manage-log --repair`, Schlüsselverlust), 4.4 A2; T-31 |
 | **R2-6** A11, Absturzfolgen, Signale | **eingearbeitet** | 4.4 (A11 zerlegt, Absturztabelle, Aufräumen, Signale); T-16, T-32, T-35 |
 | **R2-7** Lexer-Gegenprobe nicht berechenbar | **eingearbeitet** | 3.1 (`T`, `A`, `H`, `P(H)`, `D`); **vorgeführt** (dasselbe Dict aus drei Schreibweisen); T-7 |
-| **R2-8** Array-Bytes | **eingearbeitet** | 3.2 „Arrays im Einzelnen“, G1 bis G16, R1 bis R5; T-6 |
+| **R2-8** Array-Bytes | **eingearbeitet** | 3.2 „Arrays im Einzelnen“, G1 bis G16, X1 bis X5 (in Fassung 4 umbenannt); T-6 |
 | **R2-9** C2-Orakel, Pakete, Widerspruch 3.5/10.1 | **eingearbeitet** | 3.4 C2 (Funktion aus altem Rohzustand und Operationen, Schweregrad), Paketregel, neue `kind`-Namen (10.1 Punkt 6); T-39 |
 | **R2-10** Startbefehl im Protokoll | **eingearbeitet** | Abschnitt 5 (Positivliste, `command_sha256`); T-17, T-20 |
 | **R2-11** Terminal-Modus beweist keinen Menschen | **eingearbeitet (Aussage und CLI)** | 4.5 (`isatty(0)`/`isatty(1)`, `display_sha256` im CLI, A5 entfällt, stderr-Zeile, Dashboard meldet fremde Terminal-Erweiterungen); T-21 |
