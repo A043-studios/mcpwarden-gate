@@ -157,6 +157,11 @@ class Policy:
     profile_prompts: dict[str, list[str]] = field(default_factory=dict)     # profile -> allow_prompts patterns
     hook_policy: list[HookRule] = field(default_factory=list)               # B10: rules for built-in Claude tools
     oauth: "OAuthConfig | None" = None                                      # B3: OAuth 2.1 JWT verification
+    # D2: external anchoring
+    anchor_interval_seconds: int = 3600
+    anchor_backend: str = "file"           # "file" | "webhook"
+    anchor_webhook_url: str = ""           # required when anchor_backend="webhook"
+    anchor_dir: str = ""                   # where anchor files land (default: state_dir)
 
     def resolved_state_dir(self) -> Path:
         """The state directory of the inbox: ``state_dir`` of the policy, or by default
@@ -320,6 +325,23 @@ class Policy:
         if not isinstance(max_sessions_raw, int) or isinstance(max_sessions_raw, bool) or max_sessions_raw < 1:
             raise ValueError("max_sessions must be a positive integer")
         oauth_config = _parse_oauth_flat(gw) if "oauth_jwks_url" in gw or "oauth_issuer" in gw else None
+        # D2: external anchoring
+        anchor_interval_raw = gw.get("anchor_interval_seconds", 3600)
+        if not isinstance(anchor_interval_raw, int) or isinstance(anchor_interval_raw, bool) \
+                or anchor_interval_raw < 1:
+            raise ValueError("anchor_interval_seconds must be a positive integer")
+        anchor_backend_raw = gw.get("anchor_backend", "file")
+        if not isinstance(anchor_backend_raw, str) or anchor_backend_raw not in ("file", "webhook"):
+            raise ValueError("anchor_backend must be \"file\" or \"webhook\"")
+        anchor_webhook_url_raw = gw.get("anchor_webhook_url", "")
+        if not isinstance(anchor_webhook_url_raw, str):
+            raise ValueError("anchor_webhook_url must be a string")
+        if anchor_backend_raw == "webhook" and anchor_webhook_url_raw and \
+                not anchor_webhook_url_raw.startswith("https://"):
+            raise ValueError("anchor_webhook_url must start with https://")
+        anchor_dir_raw = gw.get("anchor_dir", "")
+        if not isinstance(anchor_dir_raw, str):
+            raise ValueError("anchor_dir must be a string")
         return cls(
             servers=servers,
             profiles=profiles,
@@ -345,6 +367,10 @@ class Policy:
             profile_prompts=profile_prompts,
             hook_policy=hook_policy,
             oauth=oauth_config,
+            anchor_interval_seconds=anchor_interval_raw,
+            anchor_backend=anchor_backend_raw,
+            anchor_webhook_url=anchor_webhook_url_raw,
+            anchor_dir=str(path.parent / anchor_dir_raw) if anchor_dir_raw else "",
         )
 
 
@@ -353,7 +379,9 @@ _GATEWAY_KEYS = {"root", "egress_allow", "owner", "lockfile", "audit_log", "max_
                  "forward_server_logs", "http_private_allow", "max_sessions",
                  # B3: OAuth 2.1 JWT verification (flat keys in [gateway])
                  "oauth_jwks_url", "oauth_issuer", "oauth_audience", "oauth_required_scope",
-                 "clock_skew_seconds", "jwks_cache_seconds"}
+                 "clock_skew_seconds", "jwks_cache_seconds",
+                 # D2: external anchoring
+                 "anchor_interval_seconds", "anchor_backend", "anchor_webhook_url", "anchor_dir"}
 _SERVER_KEYS = {"command", "trust", "env", "tools", "env_passthrough", "egress_allow_resources",
                 "url", "http_headers", "http_timeout", "http_tls_insecure", "sandbox",
                 "allow_sampling", "sampling_max_tokens", "sampling_allowed_models",
