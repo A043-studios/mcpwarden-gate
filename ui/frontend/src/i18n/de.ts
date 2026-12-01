@@ -322,7 +322,7 @@ export const de = {
       moreHidden: (n: number) => `${n} weitere Ereignisse nicht gezeigt.`,
       showMore: (n: number) => `${n} weitere zeigen`,
       tableLabel: "Zeitleiste der Session",
-      cols: { seq: "seq", rel: "Zeit seit Start", event: "Ereignis (Modus)", tool: "Tool", outcome: "Ergebnis", why: "Warum", labels: "Labels vorher → nachher" },
+      cols: { seq: "seq", rel: "Zeit seit Start", event: "Ereignis (Modus)", tool: "Tool", outcome: "Ergebnis", why: "Warum", dur: "Dauer", labels: "Labels vorher → nachher" },
       empty: "Diese Session hat keine Ereignisse im gehaltenen Fenster.",
     },
   },

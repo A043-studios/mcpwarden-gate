@@ -28,6 +28,7 @@ no ratio and no division in the answer.
 from __future__ import annotations
 
 import heapq
+import math
 import time
 
 from . import evidence as ev
@@ -56,6 +57,18 @@ _ACT = {"call_allowed": 0, "call_blocked": 1, "call_denied": 2, "call_unknown": 
 _SERIES = (0, 1, 1, 3, 4, 2, -1, -1, -1)
 _SERIES_KEYS = ("allowed", "blocked", "asked", "unknown", "failed")
 _PSEUDO = "n1"
+
+
+_DUR_CAP = 10_000           # max duration samples stored per tool (caps memory; reservoir not needed at this scale)
+
+
+def _percentile(vals: list, p: int) -> int | None:
+    """Nearest-rank percentile (p in 0..100). Returns None for an empty list."""
+    if not vals:
+        return None
+    s = sorted(vals)
+    idx = max(0, math.ceil(p / 100 * len(s)) - 1)
+    return s[idx]
 
 
 def _is_num(v) -> bool:
@@ -285,6 +298,7 @@ def build_stats(records, *, from_=None, to=None, bucket: str | None = None, prof
     sess = (set(), set(), set())
     reasons = {_MISSING: 0, _INVALID: 0, _IMPLAUSIBLE: 0}
     tool_t = _Heavy(SS_K, 3)                         # calls, blocked, asked (+ error)
+    tool_dur: dict[str, list] = {}                   # raw tool name -> duration_ms samples (current window only)
     host_t = _Heavy(SS_K, 1)                         # hosts that count as allowed (all hosts without a policy)
     foreign0: dict[str, int] = {}                    # foreign hosts: exact up to MAX_KEYS, with priority
     foreign_other = (set(), set())                   # previous, untimed
@@ -332,6 +346,15 @@ def build_stats(records, *, from_=None, to=None, bucket: str | None = None, prof
                         e = tool_t.hit(tool)
                         if a == 1 or a == 2:
                             e[1] += 1
+                        # collect duration_ms for allowed/failed calls (a==0 or a==4) in the current window
+                        if w == 0 and (a == 0 or a == 4):
+                            d_raw = rec.get("duration_ms")
+                            if d_raw.__class__ is int and not isinstance(d_raw, bool) and d_raw >= 0:
+                                dlist = tool_dur.get(tool)
+                                if dlist is None:
+                                    tool_dur[tool] = [d_raw]
+                                elif len(dlist) < _DUR_CAP:
+                                    dlist.append(d_raw)
                     else:
                         e = tool_t.touch(tool)
                         if e is not None:
@@ -398,6 +421,7 @@ def build_stats(records, *, from_=None, to=None, bucket: str | None = None, prof
     # ----- the tables
     vis = logmodel.visible
     merged: dict[str, list[int]] = {}
+    dur_merged: dict[str, list] = {}                 # visible tool name -> duration_ms samples
     for tool, e in tool_t.tab.items():
         v = vis(tool)
         m = merged.get(v)
@@ -406,6 +430,13 @@ def build_stats(records, *, from_=None, to=None, bucket: str | None = None, prof
         else:
             for i in range(4):
                 m[i] += e[i]
+        dlist = tool_dur.get(tool)
+        if dlist:
+            dm = dur_merged.get(v)
+            if dm is None:
+                dur_merged[v] = list(dlist)
+            else:
+                dm.extend(dlist)
     top_tools = heapq.nsmallest(MAX_TOP, merged.items(), key=lambda kv: (-kv[1][0], -kv[1][2], kv[0]))
     if len(merged) > MAX_TOP:
         trunc["tools"] = len(merged) - MAX_TOP
@@ -414,6 +445,10 @@ def build_stats(records, *, from_=None, to=None, bucket: str | None = None, prof
         r = {"tool": t, "calls": e[0], "blocked": e[1], "asked": e[2]}
         if e[3]:
             r["error"] = e[3]                        # calls may be too high by this much (absent: exact)
+        dvals = dur_merged.get(t, [])
+        if dvals:
+            r["duration_p50_ms"] = _percentile(dvals, 50)
+            r["duration_p95_ms"] = _percentile(dvals, 95)
         tool_rows.append(r)
 
     cmerged: dict[str, int] = {}

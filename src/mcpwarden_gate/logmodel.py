@@ -493,6 +493,8 @@ def build_model(records, *, verify: dict | None = None, policy=None, unparsable:
                 before = _lab_full(r.get("labels_before"))
                 if before is not None and len(before) > MAX_LABELS:
                     trunc["labels"] = trunc.get("labels", 0) + 1
+                _dur = r.get("duration_ms")
+                _dur_ms = _dur if isinstance(_dur, int) and not isinstance(_dur, bool) and _dur >= 0 else None
                 timeline.append({
                     "seq": seq, "anchor": row_anchor,
                     "ts": _num(r.get("ts")), "rel_ms": rel, "kind": name_s,
@@ -504,7 +506,8 @@ def build_model(records, *, verify: dict | None = None, policy=None, unparsable:
                     "labels_before": _cap(before) if before is not None else None,
                     # "mode / via": the mode of a question (elicitation, mrtr, inbox), or who answered (cli, ui, gateway)
                     "mode": _vis(r.get("mode"), MAX_NAME) if isinstance(r.get("mode"), str)
-                    else (_vis(r.get("via"), MAX_NAME) if isinstance(r.get("via"), str) else "")})
+                    else (_vis(r.get("via"), MAX_NAME) if isinstance(r.get("via"), str) else ""),
+                    "duration_ms": _dur_ms})
         for key in counts:
             total[key] += counts[key]
         total["allowed"] += sum(1 for r in rows if r.get("event") == "call_allowed")
