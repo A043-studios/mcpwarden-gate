@@ -10,11 +10,13 @@ start command is quarantined until someone re-locks it.
 from __future__ import annotations
 
 import errno
+import fcntl
 import hashlib
 import json
 import os
 import re
 import stat
+import tempfile
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
@@ -43,6 +45,46 @@ def command_fingerprint(argv: list[str], env: dict[str, str], passthrough=()) ->
 
 
 MAX_LOCK_BYTES = 4 * 1024 * 1024    # a lock file is a few KB; more is not one we read
+
+
+def _save_locked(path: Path, data: bytes) -> None:
+    """Write data to path atomically and with an exclusive file lock.
+
+    Uses a lock file (path + '.lock') with fcntl.flock (POSIX) so that
+    concurrent callers serialize; then writes to a temp file in the same
+    directory and replaces atomically with os.replace.
+    """
+    lock_path = path.parent / (path.name + ".lock")
+    # Create/open the lock file (never the lockfile itself, to avoid TOCTOU)
+    lock_fd = os.open(
+        str(lock_path),
+        os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0),
+        0o600,
+    )
+    try:
+        # Exclusive lock — blocks until other callers release
+        try:
+            fcntl.flock(lock_fd, fcntl.LOCK_EX)
+        except AttributeError:
+            pass  # Windows: skip; mcpwarden-gate is not supported on Windows anyway
+        # Write to a temp file, then replace atomically
+        fd, tmp = tempfile.mkstemp(
+            prefix=".mcpwarden-lock-", suffix=".tmp", dir=str(path.parent)
+        )
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(data)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, str(path))
+        except BaseException:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
+    finally:
+        os.close(lock_fd)
 
 
 class LockFileError(ValueError):
@@ -114,8 +156,7 @@ class LockFile:
         return None if data is None else cls.from_bytes(data)
 
     def save(self, path: Path) -> None:
-        path.write_text(json.dumps({"version": 1, "servers": self.servers}, indent=2, ensure_ascii=False) + "\n",
-                        encoding="utf-8")
+        _save_locked(path, (json.dumps({"version": 1, "servers": self.servers}, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
 
     def command_ok(self, server: str, fp: str) -> bool:
         return self.servers.get(server, {}).get("command") == fp

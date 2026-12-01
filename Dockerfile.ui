@@ -1,0 +1,68 @@
+# syntax=docker/dockerfile:1
+# mcpwarden-ui – local, read-only dashboard for the mcpwarden-gate audit log.
+#
+# Pin to a digest for reproducible production builds:
+#   docker pull python:3.12-slim
+#   docker inspect python:3.12-slim --format '{{index .RepoDigests 0}}'
+#   # then set PYTHON_DIGEST in ops/base-images.env and re-run the build
+#
+# Build (from repo root):
+#   docker build -f Dockerfile.ui -t mcpwarden-ui .
+#
+# Run:
+#   docker run --rm -it \
+#     -v /path/to/audit.jsonl:/data/audit.jsonl:ro \
+#     -p 127.0.0.1:8421:8421 \
+#     mcpwarden-ui --log /data/audit.jsonl --bind-in-container --no-open
+#
+# See docker-compose.demo.yml for the full demo.
+
+ARG PYTHON_IMAGE=python:3.12-slim
+# Leave PYTHON_DIGEST empty to use the tag only; set it to pin by digest, e.g.:
+#   --build-arg PYTHON_DIGEST=sha256:abc123...
+ARG PYTHON_DIGEST=
+
+# ── stage 1: install ──────────────────────────────────────────────────────────
+FROM python:3.12-slim AS builder
+
+WORKDIR /build
+
+# Install mcpwarden-gate (kernel; no runtime dependencies)
+COPY pyproject.toml README.md LICENSE ./
+COPY src/ src/
+RUN pip install --no-cache-dir --no-deps --prefix=/install .
+
+# Install mcpwarden-ui (depends on the kernel installed above)
+COPY ui/pyproject.toml ui/README.md ui/
+COPY ui/src/ ui/src/
+RUN PYTHONPATH=/install/lib/python$(python3 -c 'import sys; print(".".join(map(str, sys.version_info[:2])))')/site-packages \
+    pip install --no-cache-dir --no-deps --prefix=/install ./ui
+
+# ── stage 2: final ────────────────────────────────────────────────────────────
+FROM python:3.12-slim
+
+LABEL org.opencontainers.image.title="mcpwarden-ui" \
+      org.opencontainers.image.description="Local, read-only dashboard for the mcpwarden-gate audit log" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.source="https://github.com/A043-studios/mcpwarden-gate"
+
+# Non-root user: uid/gid 1000, no home directory
+RUN groupadd -g 1000 mcpwarden && \
+    useradd -u 1000 -g 1000 -M -s /sbin/nologin mcpwarden
+
+# Copy installed packages from builder
+COPY --from=builder /install /usr/local
+
+# /data is the bind-mount point for the audit log and optional policy file.
+# The process is read-only by design; --inbox requires the state directory too.
+RUN mkdir -p /data && chown mcpwarden:mcpwarden /data
+
+USER mcpwarden
+
+# --bind-in-container binds to 0.0.0.0 (requires /.dockerenv or MCPWARDEN_IN_CONTAINER=1).
+# The Compose file maps only 127.0.0.1:8421:8421 on the host, so the dashboard
+# is never reachable from outside the host.  Host/Origin/token checks are unchanged.
+EXPOSE 8421
+
+ENTRYPOINT ["mcpwarden-ui", "--bind-in-container", "--no-open", "--port", "8421"]
+CMD ["--log", "/data/audit"]

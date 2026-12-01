@@ -18,6 +18,13 @@
                                        why a call would be allowed, denied or asked (the gateway's own decision)
   python -m mcpwarden_gate explain --log PATH --event s-<sid>-<seq> [--policy P] [--format text|json]
                                        the same for one row of the audit log
+  python -m mcpwarden_gate init   [--policy-out FILE] [--force] [--root DIR] [--home DIR]
+                           [--path FILE ...] [--client NAME ...] [--format text|json]
+                                       scan client configs, write starter gateway.toml, print next step
+  python -m mcpwarden_gate add    <server> --policy P [--yes] [--timeout N]
+                                       quarantine-probe one server, show tools, confirm, pin in lockfile
+  python -m mcpwarden_gate update <server> --policy P [--yes] [--timeout N] [--format text|json]
+                                       re-probe, diff vs lockfile, confirm, re-pin
 """
 
 from __future__ import annotations
@@ -398,13 +405,22 @@ def _refuse_out(out: str, path: Path) -> str | None:
 def _write_atomic(out: str, data: bytes) -> None:
     """Write ``data`` to ``out`` so that a failure leaves nothing half written and an existing
     file untouched: a temporary file (mode 0600) in the target directory, then ``os.replace``."""
-    fd, tmp = tempfile.mkstemp(prefix=".mcpwarden-gate-report-", suffix=".tmp", dir=os.path.dirname(os.path.abspath(out)))
+    abs_out = os.path.abspath(out)
+    fd, tmp = tempfile.mkstemp(prefix=".mcpwarden-gate-report-", suffix=".tmp", dir=os.path.dirname(abs_out))
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(data)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp, out)
+        # K2 fix: reject symlink at destination (TOCTOU window is narrow but explicit)
+        try:
+            st = os.lstat(abs_out)
+            import stat as _stat
+            if _stat.S_ISLNK(st.st_mode):
+                raise OSError(f"refusing to overwrite symlink: {abs_out}")
+        except FileNotFoundError:
+            pass  # destination does not exist yet — safe to create
+        os.replace(tmp, abs_out)
     except BaseException:
         try:
             os.unlink(tmp)
@@ -790,10 +806,326 @@ def lock(policy: Policy, start_changed: bool = False) -> int:
     return 0
 
 
+# ─── B9: onboarding (init / add / update) ────────────────────────────────────
+
+import re as _re
+_SECRET_NAME = _re.compile(
+    r"(?i)(key|token|secret|password|passwd|pwd|credential|auth|bearer)")
+_SHELL_VAR = _re.compile(r"\$\{([^}]+)\}|\$([A-Za-z_][A-Za-z0-9_]*)")
+
+
+def _env_hints(srv) -> list[str]:
+    """Env-var names that look like secrets and that the server references without
+    env_passthrough. Never shows values."""
+    already = set(getattr(srv, "env_passthrough", None) or [])
+    candidates: set[str] = set()
+    for name in (srv.env or {}):
+        if _SECRET_NAME.search(name) and name not in already:
+            candidates.add(name)
+    for token in (srv.command or []):
+        for m in _SHELL_VAR.finditer(token):
+            var = m.group(1) or m.group(2)
+            if var and _SECRET_NAME.search(var) and var not in already:
+                candidates.add(var)
+    return [v for v in sorted(candidates) if v in os.environ]
+
+
+def _tty_confirm(prompt: str) -> bool:
+    """Ask yes/no via /dev/tty (not stdin). Returns True for y/yes."""
+    sys.stderr.write(prompt)
+    sys.stderr.flush()
+    try:
+        with open("/dev/tty") as tty:
+            answer = tty.readline().strip().lower()
+    except OSError:
+        sys.stderr.write("\n")
+        sys.stderr.flush()
+        return False
+    return answer in ("y", "yes")
+
+
+def _probe_server(policy: Policy, name: str, timeout: float) -> "tuple[list[dict], str] | None":
+    """Start one server, call tools/list, stop. Returns (tools, cmd_fp) or None."""
+    srv = policy.servers.get(name)
+    if srv is None:
+        return None
+    up = None
+    try:
+        up = Upstream(name, srv.command, env=srv.env, cwd=str(policy.base_dir),
+                      env_passthrough=srv.env_passthrough, timeout=timeout)
+        up.initialize()
+        tools = up.list_tools()
+        fp = command_fingerprint(srv.command, srv.env, srv.env_passthrough)
+        return tools, fp
+    finally:
+        if up is not None:
+            up.close()
+
+
+def _show_tools_table(name: str, tools: list[dict], cmd_fp: str) -> None:
+    """Print tool list + fingerprints; guard against hostile strings."""
+    from .scan import esc
+    print(f"\n{_safe(name)}: {len(tools)} tool(s)   start-fp: {cmd_fp[:16]}")
+    for t in tools:
+        tfp = tool_fingerprint(t)[:16]
+        tname = esc(t.get("name") or "?")
+        desc = esc((t.get("description") or "")[:200])
+        print(f"  {tfp}  {tname}")
+        if desc:
+            print(f"             {desc}")
+
+
+def _client_snippets(policy_path: str, name: str, srv=None) -> str:
+    """Copy-pasteable MCP client config snippets — three separate sections."""
+    import json as _json
+    abs_policy = os.path.abspath(policy_path)
+    safe_name = _safe(name)
+
+    base_entry = {"command": "mcpwarden-gate", "args": ["run", "--policy", abs_policy]}
+
+    # env_passthrough hint (shown only when server declares env_passthrough)
+    env_hint = ""
+    if srv is not None:
+        ep = getattr(srv, "env_passthrough", None) or []
+        if ep:
+            env_hint = (
+                f"\n  # Ensure these env vars are set before launching the client:\n"
+                + "".join(f"  #   export {v}=<value>\n" for v in ep)
+            )
+
+    def _block(client_label: str, file_hint: str) -> str:
+        entry = _json.dumps({name: base_entry}, indent=2)
+        sep = "─" * 62
+        return (
+            f"\n{sep}\n"
+            f"{client_label}  ({file_hint})\n"
+            f"{sep}\n"
+            f"{entry}"
+            + (f"\n{env_hint}" if env_hint else "")
+        )
+
+    sections = [
+        _block(
+            "Claude Desktop",
+            "~/Library/Application Support/Claude/claude_desktop_config.json  (macOS)\n"
+            "  or  %APPDATA%\\Claude\\claude_desktop_config.json  (Windows)",
+        ),
+        _block(
+            "Claude Code  (.mcp.json in project root or ~/.mcp.json globally)",
+            "see: https://docs.anthropic.com/claude-code/mcp",
+        ),
+        _block(
+            f"Cursor  ({safe_name})",
+            "~/.cursor/mcp.json",
+        ),
+    ]
+    return "\n── Client config snippets (paste into mcpServers / servers) ──" + "".join(sections) + "\n"
+
+
+def _lock_one(policy: Policy, name: str, tools: list[dict], cmd_fp: str) -> int:
+    """Update lockfile for one server; keep all other entries unchanged."""
+    old = LockFile.load(policy.lockfile)
+    data: dict = dict(old.servers) if old else {}
+    data[name] = {
+        "command": cmd_fp,
+        "tools": {t["name"]: tool_fingerprint(t) for t in tools},
+    }
+    ordered = {n: data[n] for n in policy.servers if n in data}
+    try:
+        LockFile(ordered).save(policy.lockfile)
+    except OSError as exc:
+        print(f"cannot write lockfile {_safe(policy.lockfile)}: {_safe(exc)}", file=sys.stderr)
+        return 2
+    print(f"Pinned {len(tools)} tool(s) for '{_safe(name)}' in {_safe(policy.lockfile.name)}")
+    return 0
+
+
+def init_cmd(a, policy_given: bool) -> int:
+    """init: scan client configs, write starter policy, print next step."""
+    from . import scan as sc
+    policy_out = getattr(a, "policy_out", None) or "gateway.toml"
+    try:
+        root = getattr(a, "root", None) or os.getcwd()
+        home = getattr(a, "home", None) or os.path.expanduser("~")
+    except OSError as exc:
+        print(f"mcpwarden-gate init: cannot determine working directory: {_safe(exc)}", file=sys.stderr)
+        return 2
+    pol = None
+    if policy_given:
+        try:
+            pol = Policy.load(a.policy)
+        except Exception as exc:
+            print(f"mcpwarden-gate init: cannot load policy {_safe(a.policy)}: {type(exc).__name__}",
+                  file=sys.stderr)
+            return 2
+    res = sc.scan(root, home, paths=getattr(a, "path", None),
+                  clients=getattr(a, "client", None), policy=pol)
+    # Render findings to stdout (never fail on level here)
+    if getattr(a, "format", "text") == "json":
+        print(sc.render_json(res), end="")
+    else:
+        print(sc.render_text(res, home), end="")
+    if not res.configs:
+        print("mcpwarden-gate init: no client configuration found.", file=sys.stderr)
+    # Write suggested policy — refuse to overwrite a scanned client config
+    protected = list(res.examined) + [p for p, _ in sc.sources(os.path.abspath(root), os.path.abspath(home), None)]
+    why = _refuse_scan_target(policy_out, protected)   # already checks symlink
+    if why:
+        print(f"mcpwarden-gate init: refusing to write {_safe(policy_out)}: it {why}", file=sys.stderr)
+        return 2
+    if os.path.lexists(policy_out) and not getattr(a, "force", False):
+        print(f"mcpwarden-gate init: {_safe(policy_out)} already exists; "
+              "use --force to overwrite or --policy-out to choose another path", file=sys.stderr)
+        return 2
+    try:
+        suggestion, n_servers = sc.suggest_policy(res)
+    except Exception as exc:
+        print(f"mcpwarden-gate init: cannot build policy: {type(exc).__name__}", file=sys.stderr)
+        return 2
+    if n_servers == 0:
+        print("mcpwarden-gate init: no stdio servers found in client configs; nothing written.")
+        return 0
+    try:
+        _write_atomic(policy_out, suggestion.encode("utf-8"))
+    except OSError as exc:
+        print(f"mcpwarden-gate init: cannot write {_safe(policy_out)}: {_safe(exc)}", file=sys.stderr)
+        return 2
+    first = next((s["name"] for s in res.servers if s.get("kind") == "stdio"), "<server-name>")
+    # Status messages go to stderr when format=json so stdout stays valid JSON.
+    status_file = sys.stderr if getattr(a, "format", "text") == "json" else sys.stdout
+    print(f"\nmcpwarden-gate init: policy written to {_safe(policy_out)}", file=status_file)
+    print(f"Next:  mcpwarden-gate add {_safe(first)} --policy {_safe(policy_out)}", file=status_file)
+    return 0
+
+
+def add_cmd(a, policy: Policy) -> int:
+    """add <server>: probe in quarantine, show tools, confirm, pin in lockfile."""
+    if not a.files:
+        print("mcpwarden-gate add: missing <server-name>; usage: add <name> --policy FILE",
+              file=sys.stderr)
+        return 2
+    if len(a.files) > 1:
+        print(f"mcpwarden-gate add: expected one server name, got {len(a.files)}: "
+              + " ".join(_safe(f) for f in a.files), file=sys.stderr)
+        return 2
+    name = a.files[0]
+    if name not in policy.servers:
+        known = ", ".join(_safe(n) for n in policy.servers)
+        print(f"mcpwarden-gate add: '{_safe(name)}' not in the policy "
+              f"(known: {known or 'none'})", file=sys.stderr)
+        return 2
+    timeout = getattr(a, "timeout", 15.0)
+    print(f"mcpwarden-gate add: starting '{_safe(name)}' in quarantine …", file=sys.stderr)
+    try:
+        result = _probe_server(policy, name, timeout)
+    except Exception as exc:
+        print(f"mcpwarden-gate add: could not probe '{_safe(name)}': {_safe(exc)}", file=sys.stderr)
+        return 1
+    if result is None:
+        print(f"mcpwarden-gate add: '{_safe(name)}' not in policy", file=sys.stderr)
+        return 2
+    tools, cmd_fp = result
+    _show_tools_table(name, tools, cmd_fp)
+    hints = _env_hints(policy.servers[name])
+    if hints:
+        print(f"\nmcpwarden-gate add: '{_safe(name)}' may need env_passthrough for: "
+              + ", ".join(_safe(h) for h in hints)
+              + "\n  (not set now — the gateway will start but those tools may fail)",
+              file=sys.stderr)
+    if getattr(a, "yes", False):
+        confirmed = True
+    else:
+        confirmed = _tty_confirm(f"\nPin these {len(tools)} tool(s) for '{_safe(name)}'? [y/N] ")
+    if not confirmed:
+        print("mcpwarden-gate add: aborted (nothing written).")
+        return 1
+    rc = _lock_one(policy, name, tools, cmd_fp)
+    if rc != 0:
+        return rc
+    print(_client_snippets(a.policy, name, srv=policy.servers.get(name)))
+    print(f"mcpwarden-gate add: '{_safe(name)}' pinned.")
+    print(f"Next:  mcpwarden-gate run --policy {_safe(a.policy)}")
+    return 0
+
+
+def update_cmd(a, policy: Policy) -> int:
+    """update <server>: re-probe, diff vs lockfile, confirm, re-pin."""
+    if not a.files:
+        print("mcpwarden-gate update: missing <server-name>; usage: update <name> --policy FILE",
+              file=sys.stderr)
+        return 2
+    if len(a.files) > 1:
+        print(f"mcpwarden-gate update: expected one server name, got {len(a.files)}: "
+              + " ".join(_safe(f) for f in a.files), file=sys.stderr)
+        return 2
+    name = a.files[0]
+    if name not in policy.servers:
+        print(f"mcpwarden-gate update: '{_safe(name)}' not in the policy", file=sys.stderr)
+        return 2
+    old_lock = LockFile.load(policy.lockfile)
+    if old_lock is None or name not in old_lock.servers:
+        print(f"mcpwarden-gate update: '{_safe(name)}' is not pinned yet. "
+              "Use 'add' first.", file=sys.stderr)
+        return 2
+    timeout = getattr(a, "timeout", 15.0)
+    print(f"mcpwarden-gate update: starting '{_safe(name)}' in quarantine …", file=sys.stderr)
+    try:
+        result = _probe_server(policy, name, timeout)
+    except Exception as exc:
+        print(f"mcpwarden-gate update: could not probe '{_safe(name)}': {_safe(exc)}", file=sys.stderr)
+        return 1
+    if result is None:
+        print(f"mcpwarden-gate update: '{_safe(name)}' not in policy", file=sys.stderr)
+        return 2
+    tools, new_cmd_fp = result
+    old_srv = old_lock.servers[name]
+    old_tools: dict = old_srv.get("tools") or {}
+    new_tools = {t["name"]: tool_fingerprint(t) for t in tools}
+    changes = []
+    for tname in sorted(set(old_tools) - set(new_tools)):
+        changes.append(("removed", tname, ""))
+    for tname in sorted(set(new_tools) - set(old_tools)):
+        changes.append(("added", tname, ""))
+    for tname in sorted(set(old_tools) & set(new_tools)):
+        if old_tools[tname] != new_tools[tname]:
+            changes.append(("schema_changed", tname, ""))
+    if old_srv.get("command") != new_cmd_fp:
+        changes.append(("start_changed", name,
+                        f"{old_srv.get('command', '?')[:16]} → {new_cmd_fp[:16]}"))
+    if not changes:
+        print(f"mcpwarden-gate update: '{_safe(name)}': no changes since last pin.")
+        return 0
+    if getattr(a, "format", "text") == "json":
+        import json as _json
+        print(_json.dumps({"server": name, "changes": [
+            {"kind": k, "tool": t, "detail": d} for k, t, d in changes
+        ]}, indent=2))
+    else:
+        from .scan import esc
+        sym = {"added": "+", "removed": "-", "schema_changed": "~", "start_changed": "~"}
+        for kind, t, detail in changes:
+            print(f"  {sym.get(kind, '?')}  {kind:20}  {esc(t)}"
+                  + (f"  {esc(detail)}" if detail else ""))
+    if getattr(a, "yes", False):
+        confirmed = True
+    else:
+        confirmed = _tty_confirm(f"\nRe-pin '{_safe(name)}' with {len(changes)} change(s)? [y/N] ")
+    if not confirmed:
+        print("mcpwarden-gate update: aborted (nothing written).")
+        return 1
+    rc = _lock_one(policy, name, tools, new_cmd_fp)
+    if rc != 0:
+        return rc
+    print(f"mcpwarden-gate update: '{_safe(name)}' re-pinned.")
+    print(f"Next:  mcpwarden-gate run --policy {_safe(a.policy)}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="mcpwarden-gate", description="Policy gateway for the Model Context Protocol")
     p.add_argument("command", choices=["run", "review", "lock", "probe", "approve",
-                                        "derive", "test", "export", "evidence", "report", "scan", "diff", "explain"])
+                                        "derive", "test", "export", "evidence", "report", "scan", "diff", "explain",
+                                        "init", "add", "update"])
     p.add_argument("files", nargs="*", help="diff: OLD NEW (two policy files; or use --old and --new)")
     p.add_argument("--policy", default=None, help="policy file (default gateway.toml; report: the allowlist is only used when given)")
     p.add_argument("--profile", default="default")
@@ -841,6 +1173,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--event", help="explain: anchor of a row of the audit log (s-<sid>-<seq>), with --log")
     p.add_argument("--suggest-policy", help="scan: write a starting gateway.toml (no tools, deny by default) to this path")
     p.add_argument("--run", action="store_true", help="scan: dynamic checks (not implemented yet; exits 2)")
+    p.add_argument("--yes", action="store_true",
+                   help="add, update: skip the confirmation prompt and proceed automatically")
+    p.add_argument("--timeout", type=float, default=15.0,
+                   help="add, update: seconds to wait for the server to respond (default 15)")
+    p.add_argument("--policy-out", default=None, dest="policy_out",
+                   help="init: path for the generated gateway.toml (default gateway.toml)")
     a = p.parse_intermixed_args(argv)
     fail_levels = {"diff": ["widening", "changed", "never"]}.get(
         a.command, ["critical", "high", "medium", "low", "info", "never"])
@@ -848,7 +1186,7 @@ def main(argv: list[str] | None = None) -> int:
         a.fail_on = "widening" if a.command == "diff" else "high"
     elif a.fail_on not in fail_levels:
         p.error(f"argument --fail-on: invalid choice: {a.fail_on!r} (choose from {', '.join(fail_levels)})")
-    if a.files and a.command != "diff":
+    if a.files and a.command not in ("diff", "add", "update"):
         p.error("unrecognized arguments: " + " ".join(a.files))
     policy_given = a.policy is not None
     a.policy = a.policy or "gateway.toml"
@@ -869,6 +1207,8 @@ def main(argv: list[str] | None = None) -> int:
         return diff_cmd(a, paths)
     if a.command == "explain":
         return explain_cmd(a, policy_given)
+    if a.command == "init":
+        return init_cmd(a, policy_given)
     if a.command == "report":
         try:
             pol = Policy.load(a.policy) if (policy_given or not a.log) else None
@@ -904,6 +1244,10 @@ def main(argv: list[str] | None = None) -> int:
             return 2
     if a.command == "export":
         return export_cmd(policy, a.out or "-")
+    if a.command == "add":
+        return add_cmd(a, policy)
+    if a.command == "update":
+        return update_cmd(a, policy)
     if a.command == "evidence":
         return evidence_cmd(policy, a.seal, a.verify, a.verify_log, a.force, a.strict)
     from .gateway import Gateway
