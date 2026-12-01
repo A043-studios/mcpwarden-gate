@@ -18,7 +18,7 @@ Unverändert gilt: **das Gateway entscheidet, die Anzeige nie.** Eine Einstellun
 
 | # | Schritt | Warum |
 |---|---|---|
-| V1 | GitHub-Billing klären, CI wieder zum Laufen bringen | Alles Neuere ist nur lokal geprüft. Pfadfilter, Docker-Job und SDK-Lauf sind nie auf einem Runner gelaufen. |
+| V1 | ~~GitHub-CI~~ **entfällt (Entscheidung 01.12.2026)**; Ersatz: `ops/check-local.sh` als Merge-Gate | Die Workflows unter `.github/` bleiben Vorlage, nie auf einem Runner gelaufen. |
 | V2 | B5, B8, B10 prüfen und mergen (je Spec-Tester nur aus der Spec, adversarial Review, Fixer mit roten Tests zuerst) | Sie sind gebaut, aber nicht geprüft; die Einstellungsseite soll ihre Schalter (Sandbox, Sampling/Roots, Hook) gleich enthalten. |
 | V3 | B4-Review einarbeiten, B1-Spec-Tests gegen `main` laufen lassen | Offene Befunde, bevor weiter darauf gebaut wird. |
 | V4 | **Kernlogik aus `__main__.py` herauslösen** (`onboarding.py`: Probe, Lock, Snippets, Policy-Änderungen als Funktionen mit Rückgabewerten statt `print`) | Heute stecken `init`, `add`, `update` in einer 1400-Zeilen-Datei und drucken direkt. Die Oberfläche und die CLI müssen **denselben Code** aufrufen, sonst gibt es zwei Wahrheiten. Reines Refactoring, bestehende Tests müssen unverändert grün bleiben. |
@@ -103,7 +103,7 @@ B5 (Sandbox-Starter) und B10 (PreToolUse-Hook für Claude Code) nach Prüfung me
 ## 7. Reihenfolge
 
 ```
-V1 CI/Billing ─┐
+V1 lokales Gate ┐
 V2 B5/B8/B10 ──┼─> V4 Kernlogik herauslösen ─> M1 Spec ─> M2 Backend ─> M3 Seite Server/Ziele ─> M4 ─> M5
 V3 Reviews ────┘                                   │
                                                    ├─> 4.1 setup, 4.3 install-client   (nutzen die Kernlogik)
