@@ -44,7 +44,7 @@ Minimales Sandbox-Profil (TinyScheme):
 (allow process-exec process-fork)
 (allow file-read* (literal "/dev/null") (literal "/dev/urandom"))
 (allow file-read-data (subpath "<binary-pfad>"))
-(allow file-write-data (literal "/dev/stdout") (literal "/dev/stderr"))
+(allow file-write-data (literal "/dev/null") (literal "/dev/stdout") (literal "/dev/stderr") (literal "/dev/fd/1") (literal "/dev/fd/2"))
 (allow file-read-metadata)
 (allow sysctl-read)
 (allow signal (target self))
@@ -52,6 +52,7 @@ Minimales Sandbox-Profil (TinyScheme):
 (allow file-write* (subpath "<state_dir>"))
 ```
 
+- `file-write-data` ist **immer** auf Pfade/Geräte gefiltert. Ein unqualifiziertes `(allow file-write-data)` erlaubt, bestehende Dateien überall zu überschreiben, anzuhängen und zu kürzen (Review R2-3); `tests/test_b5_sandbox_macos_real.py` prüft das mit dem echten `sandbox-exec`.
 - Profil-Datei wird nach `<state_dir>/sandbox/<server_name>_<pid>.sb` geschrieben
 - Netzwerk ist **nicht** erlaubt (kein `network*`)
 - Syntaxfehler im Profil → klare `SandboxError`, kein Start
