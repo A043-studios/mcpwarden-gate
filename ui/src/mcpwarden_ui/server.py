@@ -252,13 +252,15 @@ def port_taken(port: int) -> bool:
 
 
 class UIServer(ThreadingHTTPServer):
-    """Loopback only, bounded, quiet. ``ctx`` is the shared state of the handlers."""
+    """Loopback only by default; ``bind_host="0.0.0.0"`` for container use (see ``--bind-in-container``).
+    ``ctx`` is the shared state of the handlers."""
     daemon_threads = True
     block_on_close = False
     request_queue_size = 64
 
     def __init__(self, port: int, hub: api.Hub, token: str, policy_json: bytes, handoff: Handoff | None = None,
-                 inbox: InboxService | None = None, static: dict[str, tuple[bytes, str]] | None = None):
+                 inbox: InboxService | None = None, static: dict[str, tuple[bytes, str]] | None = None,
+                 *, bind_host: str = "127.0.0.1"):
         if port and port_taken(port):
             raise OSError(errno.EADDRINUSE, "Address already in use")
         self.hub = hub
@@ -271,15 +273,18 @@ class UIServer(ThreadingHTTPServer):
         self._stream_lock = threading.Lock()
         self.streams = 0
         self.counters = {"requests": 0, "errors": 0, "rejected": 0}
-        super().__init__(("127.0.0.1", port), Handler)          # nothing but loopback, no way to choose another host
+        self._bind_host = bind_host
+        super().__init__((bind_host, port), Handler)
         self.port = self.server_address[1]
+        # Host/Origin checks always use the loopback names the browser connects to,
+        # regardless of the bind address (which may be 0.0.0.0 in a container).
         self.allowed_hosts = {f"127.0.0.1:{self.port}", f"localhost:{self.port}"}
         self.allowed_origins = {f"http://127.0.0.1:{self.port}", f"http://localhost:{self.port}"}
 
     def server_bind(self):
         """Like ``HTTPServer.server_bind`` without ``getfqdn`` (a reverse DNS lookup that can take seconds)."""
         socketserver.TCPServer.server_bind(self)
-        self.server_name, self.server_port = "127.0.0.1", self.server_address[1]
+        self.server_name, self.server_port = self._bind_host, self.server_address[1]
 
     def acquire_stream(self) -> bool:
         with self._stream_lock:

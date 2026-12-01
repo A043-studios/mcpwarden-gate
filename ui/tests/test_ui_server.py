@@ -172,7 +172,7 @@ def test_help_lists_documented_options_and_no_host():
     text = r.stdout.decode()
     for opt in ("--policy", "--log", "--port", "--no-open", "--stale-after"):
         assert opt in text
-    assert "--host" not in text and "0.0.0.0" not in text
+    assert "--host" not in text   # host is not user-configurable; 0.0.0.0 may appear in --bind-in-container help
     assert "8421" in text                                    # the documented default port
 
 
