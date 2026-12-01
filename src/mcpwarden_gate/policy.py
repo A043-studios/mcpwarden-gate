@@ -16,6 +16,38 @@ from .sanitize import destinations, host_allowed, path_hosts, unparsed_recipient
 U, D = "U", "D"
 
 
+def _match_glob(pattern: str, text: str) -> bool:
+    """Glob match where ``**`` matches everything (including ``/``) and ``*`` matches
+    everything except ``/``. Pattern and text are compared literally otherwise."""
+    import re
+    if "**" not in pattern and "*" not in pattern:
+        return pattern == text
+    parts = pattern.split("**")
+
+    def part_to_regex(p: str) -> str:
+        return re.escape(p).replace(r"\*", "[^/]*")
+    return bool(re.fullmatch(".*".join(part_to_regex(p) for p in parts), text))
+
+
+def _match_resource_allow(pattern_list: list[str], server: str, uri_or_name: str) -> bool:
+    """Check if ``uri_or_name`` from ``server`` is allowed by any pattern in ``pattern_list``.
+
+    Pattern format: ``"SERVER.URI_PATTERN"`` where the SERVER part is the server name (exact)
+    or ``*`` for all servers, and URI_PATTERN is a glob where ``*`` matches everything except
+    ``/`` and ``**`` matches everything including ``/``.
+    """
+    for pattern in pattern_list:
+        dot = pattern.index(".") if "." in pattern else -1
+        if dot < 0:
+            continue
+        srv_pat, uri_pat = pattern[:dot], pattern[dot + 1:]
+        if srv_pat != "*" and srv_pat != server:
+            continue
+        if _match_glob(uri_pat, uri_or_name):
+            return True
+    return False
+
+
 @dataclass
 class ToolInfo:
     """What the gateway believes about one tool, after policy and annotations."""

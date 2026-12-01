@@ -21,13 +21,15 @@ import time
 from collections import deque
 from pathlib import Path
 from typing import IO
+from urllib.parse import urlparse
 
 from . import approval, approve as readable
 from .audit import Audit, args_digest, audit_name
 from .config import Policy
 from .inbox import POLL_INTERVAL, Inbox, InboxError, Outcome, unsafe_location
-from .pinning import VISIBLE_FIELDS, LockFile, command_fingerprint, read_lock_bytes
-from .policy import Decision, Session, ToolInfo, decide, derive, is_owner_reply, recipient_fields, record
+from .pinning import (VISIBLE_FIELDS, LockFile, command_fingerprint, read_lock_bytes,
+                      resource_fingerprint, resource_template_fingerprint, prompt_fingerprint)
+from .policy import Decision, Session, ToolInfo, decide, derive, is_owner_reply, recipient_fields, record, _match_resource_allow
 from .sanitize import clean, destinations as audit_destinations, mark_untrusted, strip_foreign_links
 from .stdio import (MAX_ARG_CHARS, MAX_ARG_DEPTH, MAX_MESSAGE_CHARS, MAX_RESULT_CHARS, PROTOCOL_VERSION,
                     STATELESS_VERSION, SUPPORTED_VERSIONS, RpcError, Upstream, read_message, write_message)
@@ -43,6 +45,48 @@ _LABELLED = ("call_allowed", "call_blocked", "call_unknown", "call_failed", "out
 _LABELLED_PREFIX = ("approval_", "result_")
 SERVER_INFO = {"name": "mcpwarden-gate", "title": "A+43 MCP policy gateway", "version": "1.1.0.dev0"}
 _TIMEOUT = object()                   # what waiting for the client returns when nothing came in time
+_LOG_MAX_BYTES = 10 * 1024            # max JSON size for forwarded server log notifications
+
+_LOG_LEVELS = frozenset({"debug", "info", "notice", "warning", "error", "critical", "alert", "emergency"})
+
+
+def _safe_str(text) -> str:
+    """Make text safe for audit/logging: control chars become escape sequences."""
+    return "".join(c if c.isprintable() else c.encode("unicode_escape").decode("ascii") for c in str(text))
+
+
+def _audit_uri(uri: str) -> "tuple[str, bool]":
+    """Return (audit_safe_uri, uri_redacted). Strips query string and fragment to avoid leaking credentials."""
+    if "?" in uri:
+        return uri.split("?")[0], True
+    if "#" in uri:
+        return uri.split("#")[0], True
+    return uri, False
+
+
+def _scrub_log_params(obj):
+    """Recursively sanitise values in a server-log params dict before forwarding to the client."""
+    if isinstance(obj, str):
+        return _safe_str(obj)
+    if isinstance(obj, dict):
+        return {k: _scrub_log_params(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_scrub_log_params(v) for v in obj]
+    return obj  # int, bool, None — ok
+
+
+def _is_loopback(host: str) -> bool:
+    import ipaddress
+    h = host.lower().strip("[]")
+    if h in ("localhost", ""):
+        return True
+    try:
+        ip = ipaddress.ip_address(h)
+    except ValueError:
+        return False
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return ip.is_loopback
 
 
 def _walk_problem(value, max_str: int, max_depth: int) -> str:
@@ -137,6 +181,10 @@ class Gateway:
         self._started = False
         self._quarantine_logged: set[tuple[str, str]] = set()
         self._last_refresh: dict[str, float] = {}
+        self._resource_list_changed: set[str] = set()   # servers whose resource list drifted
+        self._prompt_list_changed: set[str] = set()     # servers whose prompt list drifted
+        self._last_res_refresh: dict[str, float] = {}
+        self._last_prompt_refresh: dict[str, float] = {}
         self._ask_why = ""
         self._labels_before: list[str] | None = None   # session labels when the current call was decided
         self._current_rid = None                       # the JSON-RPC id of the request being handled
@@ -171,11 +219,90 @@ class Gateway:
             except Exception as exc:   # a broken server must not take the gateway down
                 self._log("server_failed", server=name, reason=f"start_failed ({type(exc).__name__})")
         self.refresh_tools()
+        self._startup_check_resources_prompts()
 
-    def _load_server(self, name: str, up: Upstream) -> dict[str, tuple[ToolInfo, dict]]:
+    def _startup_check_resources_prompts(self) -> None:
+        """Check resources/list, resources/templates/list and prompts/list at startup vs. lockfile."""
+        for name, up in list(self.upstreams.items()):
+            self._check_server_resources_prompts(name, up)
+
+    def _list_upstream_safe(self, up: "Upstream", method: str, key: str) -> list:
+        """Call a list method on the upstream; return items or [] on -32601 / error."""
+        try:
+            result = up.request(method)
+            items = result.get(key, [])
+            return [x for x in (items if isinstance(items, list) else []) if isinstance(x, dict)]
+        except RpcError as e:
+            if e.code == -32601:
+                return []
+            raise
+
+    def _check_server_resources_prompts(self, name: str, up: "Upstream") -> None:
+        """Compare current resources/prompts from upstream against lockfile; quarantine on drift."""
+        if self.lock is None:
+            return
+        try:
+            resources = self._list_upstream_safe(up, "resources/list", "resources")
+            templates = self._list_upstream_safe(up, "resources/templates/list", "resourceTemplates")
+            prompts = self._list_upstream_safe(up, "prompts/list", "prompts")
+        except (RpcError, OSError):
+            return
+        if self.lock.resources_changed(name, resources, templates):
+            if name not in self._resource_list_changed:
+                self._resource_list_changed.add(name)
+                self._log("list_changed", server=name, kind="resources")
+        if self.lock.prompts_changed(name, prompts):
+            if name not in self._prompt_list_changed:
+                self._prompt_list_changed.add(name)
+                self._log("list_changed", server=name, kind="prompts")
+
+    def _process_notifications(self, name: str, notifications: list) -> None:
+        """Handle upstream notifications: resource/prompt list changes and server log messages."""
+        now = time.monotonic()
+        for note in notifications:
+            if not isinstance(note, dict):
+                continue
+            method = note.get("method", "")
+            if method == "notifications/resources/list_changed":
+                if now - self._last_res_refresh.get(name, 0.0) >= REFRESH_MIN_INTERVAL:
+                    self._last_res_refresh[name] = now
+                    self._resource_list_changed.add(name)
+                    self._log("list_changed", server=name, kind="resources")
+            elif method == "notifications/prompts/list_changed":
+                if now - self._last_prompt_refresh.get(name, 0.0) >= REFRESH_MIN_INTERVAL:
+                    self._last_prompt_refresh[name] = now
+                    self._prompt_list_changed.add(name)
+                    self._log("list_changed", server=name, kind="prompts")
+            elif method == "notifications/message":
+                self._handle_server_log(name, note)
+
+    def _handle_server_log(self, server: str, note: dict) -> None:
+        """Handle a server log notification (notifications/message)."""
+        if not self.policy.forward_server_logs:
+            return
+        try:
+            raw = json.dumps(note, ensure_ascii=False)
+        except (ValueError, TypeError):
+            return
+        if len(raw.encode("utf-8")) > _LOG_MAX_BYTES:
+            self._log("server_log_dropped", server=server, reason="too large")
+            return
+        # Scrub params before forwarding
+        params = note.get("params", {})
+        if not isinstance(params, dict):
+            params = {}
+        level = _safe_str(params.get("level", ""))
+        logger = _safe_str(params.get("logger", ""))
+        # Send notification to client — scrub recursively so nested dicts/lists are sanitised
+        clean_params = _scrub_log_params(params)
+        self._send({"jsonrpc": "2.0", "method": "notifications/message", "params": clean_params})
+        self._log("server_log_forwarded", server=server, level=level, logger=logger)
+
+    def _load_server(self, name: str, up: "Upstream") -> dict[str, tuple[ToolInfo, dict]]:
         """The tools one server offers now, judged against the lock file. A server whose list cannot
         be read offers none (a server that is not understood is not used)."""
-        up.drain_notifications()
+        notifications = up.drain_notifications()
+        self._process_notifications(name, notifications)
         self._last_refresh[name] = time.monotonic()
         srv = self.policy.servers[name]
         try:
@@ -439,11 +566,344 @@ class Gateway:
             if stateless and "resultType" not in result:
                 result["resultType"] = "complete"
             return result
-        if method in ("resources/list", "prompts/list", "resources/templates/list"):
-            key = {"resources/list": "resources", "prompts/list": "prompts",
-                   "resources/templates/list": "resourceTemplates"}[method]
-            return {key: [], **({"resultType": "complete"} if stateless else {})}
+        if method == "resources/list":
+            return self._handle_resources_list(params, stateless)
+        if method == "resources/templates/list":
+            return self._handle_resource_templates_list(params, stateless)
+        if method == "resources/read":
+            return self._handle_resources_read(params)
+        if method == "resources/subscribe":
+            raise RpcError(-32601, "resources/subscribe is not supported through the gateway")
+        if method == "prompts/list":
+            return self._handle_prompts_list(params, stateless)
+        if method == "prompts/get":
+            return self._handle_prompts_get(params)
+        if method == "completion/complete":
+            self._log("method_blocked", server="", method="completion/complete",
+                      reason="not supported in B4")
+            raise RpcError(-32601, "completion/complete is not supported through the gateway")
+        if method == "logging/setLevel":
+            return self._handle_logging_set_level(params)
         raise RpcError(-32601, f"method {method} is not available through the gateway")
+
+    # ------------------------------------------------------------------ B4 method handlers
+
+    def _server_from_params(self, params: dict) -> "tuple[str, Upstream | None]":
+        """Extract the server name from params and find the upstream. Returns (server_name, upstream)."""
+        # For multi-server gateway, params may specify server or we use the only one
+        server = params.get("_server")
+        if server and isinstance(server, str) and server in self.upstreams:
+            return server, self.upstreams[server]
+        # If only one server, use it
+        if len(self.upstreams) == 1:
+            name = next(iter(self.upstreams))
+            return name, self.upstreams[name]
+        return "", None
+
+    def _handle_resources_list(self, params: dict, stateless: bool) -> dict:
+        resources = []
+        for name, up in self.upstreams.items():
+            try:
+                items = self._list_upstream_safe(up, "resources/list", "resources")
+            except (RpcError, OSError):
+                continue
+            # Profile filter
+            allow = self.policy.profile_resources.get(self.profile)
+            for r in items:
+                if not isinstance(r, dict):
+                    continue
+                uri = r.get("uri", "")
+                if allow is not None and not _match_resource_allow(allow, name, uri):
+                    continue
+                resources.append(r)
+        result: dict = {"resources": resources}
+        if stateless:
+            result["resultType"] = "complete"
+        return result
+
+    def _handle_resource_templates_list(self, params: dict, stateless: bool) -> dict:
+        templates = []
+        for name, up in self.upstreams.items():
+            try:
+                items = self._list_upstream_safe(up, "resources/templates/list", "resourceTemplates")
+            except (RpcError, OSError):
+                continue
+            allow = self.policy.profile_resources.get(self.profile)
+            for t in items:
+                if not isinstance(t, dict):
+                    continue
+                uri_tmpl = t.get("uriTemplate", "")
+                if allow is not None and not _match_resource_allow(allow, name, uri_tmpl):
+                    continue
+                templates.append(t)
+        result: dict = {"resourceTemplates": templates}
+        if stateless:
+            result["resultType"] = "complete"
+        return result
+
+    def _check_resource_egress(self, server: str, uri: str) -> str:
+        """Check URI against egress rules. Returns '' if allowed, error reason if blocked."""
+        srv = self.policy.servers.get(server)
+        srv_extra = [s.lower() for s in (srv.egress_allow_resources if srv else [])]
+        egress = self.policy.egress_allow
+
+        try:
+            parsed = urlparse(uri)
+        except Exception:
+            return "unparseable URI"
+        scheme = (parsed.scheme or "").lower()
+        host = (parsed.hostname or "").lower()
+
+        if scheme in ("https", "wss"):
+            from .sanitize import host_allowed
+            if host_allowed(host, egress):
+                return ""
+            return f"host {host!r} not in egress_allow"
+        if scheme in ("http", "ws"):
+            if _is_loopback(host):
+                return ""
+            return f"http:// outside loopback is not allowed"
+        if scheme == "file":
+            if "file" in egress or "file" in srv_extra:
+                return ""
+            return "file:// requires explicit 'file' in egress_allow or egress_allow_resources"
+        if not scheme:
+            return "URI has no scheme"
+        # Custom schemes
+        if scheme in egress or scheme in srv_extra or "*" in egress:
+            return ""
+        return f"scheme {scheme!r} not in egress_allow or egress_allow_resources"
+
+    def _handle_resources_read(self, params: dict) -> dict:
+        uri = params.get("uri", "")
+        if not isinstance(uri, str):
+            raise RpcError(-32602, "resources/read: uri must be a string")
+
+        # Drain pending upstream notifications so quarantine flags are up-to-date
+        for _name, _up in self.upstreams.items():
+            notes = _up.drain_notifications()
+            if notes:
+                self._process_notifications(_name, notes)
+
+        # Find server - try to route by URI, default to first
+        server_name, up = self._server_from_params(params)
+        if up is None:
+            if self.upstreams:
+                server_name = next(iter(self.upstreams))
+                up = self.upstreams[server_name]
+            else:
+                raise RpcError(-32603, "no server available")
+
+        # 1. Profile check
+        allow = self.policy.profile_resources.get(self.profile)
+        if allow is None or not _match_resource_allow(allow, server_name, uri):
+            audit_u, redacted = _audit_uri(uri)
+            self._log("resource_blocked", server=server_name, uri=audit_name(audit_u[:120]),
+                      uri_redacted=redacted, control="profile", reason="resource not allowed by profile")
+            raise RpcError(-32603, "Blocked by gateway (profile): resource not allowed by profile.")
+
+        # 2. Quarantine check
+        if server_name in self._resource_list_changed:
+            audit_u, redacted = _audit_uri(uri)
+            self._log("resource_blocked", server=server_name, uri=audit_name(audit_u[:120]),
+                      uri_redacted=redacted, control="pinning", reason="resource list changed; re-lock required")
+            raise RpcError(-32603, "Blocked by gateway (pinning): resource list changed; re-lock required.")
+
+        # 3. Egress check
+        egress_error = self._check_resource_egress(server_name, uri)
+        if egress_error:
+            audit_u, redacted = _audit_uri(uri)
+            self._log("resource_blocked", server=server_name, uri=audit_name(audit_u[:120]),
+                      uri_redacted=redacted, control="egress", reason=egress_error)
+            raise RpcError(-32603, f"Blocked by gateway (egress): {egress_error}.")
+
+        # 4. Upstream call
+        try:
+            result = up.request("resources/read", {"uri": uri})
+        except RpcError as e:
+            raise RpcError(-32603, f"Upstream error: {e.message}") from None
+
+        # 5. Filter result - build a fake ToolInfo for the resource
+        from .policy import ToolInfo
+        label_u = "U"
+        res_info = ToolInfo(qualified=f"{server_name}.__resource__",
+                            server=server_name, name="__resource__", labels={label_u},
+                            effect="none")
+        # Determine URI short form for marking (strip query, max 40 chars)
+        try:
+            parsed_uri = urlparse(uri)
+            uri_short = f"{parsed_uri.scheme}://{parsed_uri.netloc}{parsed_uri.path}"[:40]
+        except Exception:
+            uri_short = uri[:40]
+        mark = f"[resource: {_safe_str(server_name)}/{_safe_str(uri_short)}] "
+
+        # Apply scrubbing to content items
+        c = self.policy.controls
+        content_items = result.get("contents", result.get("content", []))
+        out_items = []
+        removed = []
+        filtered = 0
+        first_text = True
+        for item in (content_items if isinstance(content_items, list) else []):
+            if isinstance(item, dict) and item.get("type", "text") == "text" and isinstance(item.get("text"), str):
+                text = item["text"]
+                if c.sanitise:
+                    text, r = clean(text)
+                    removed.extend(r)
+                if c.outbound_filter:
+                    text, n = strip_foreign_links(text, self.policy.egress_allow)
+                    filtered += n
+                if first_text:
+                    text = mark + text
+                    first_text = False
+                text = mark_untrusted(text, f"{server_name}.__resource__")
+                item = {**item, "text": text}
+            out_items.append(item)
+
+        if removed:
+            self._log("result_cleaned", tool=f"{server_name}.__resource__", removed=removed)
+        if filtered:
+            self._log("result_filtered", tool=f"{server_name}.__resource__", removed=filtered)
+
+        # Compute content_length from text content
+        content_length = sum(len(it.get("text", "")) for it in out_items if isinstance(it, dict) and it.get("type") == "text")
+        mime_type = ""
+        if out_items and isinstance(out_items[0], dict):
+            mime_type = out_items[0].get("mimeType", "")
+
+        # Check if URI has query string (potential credential leak)
+        has_query = bool(urlparse(uri).query) if "?" in uri else False
+
+        # 6. Audit
+        audit_uri = uri.split("?")[0] if has_query else uri
+        self._log("resource_read", server=server_name,
+                  uri=_safe_str(audit_uri[:120]),
+                  mime_type=_safe_str(str(mime_type)[:80]),
+                  content_length=content_length,
+                  uri_redacted=has_query)
+
+        # 7. Size limit — only pass allowed top-level fields (not _meta, structuredContent, etc.)
+        result_out = {"content": out_items}
+        if "uri" in result:
+            result_out["uri"] = result["uri"]
+        if len(json.dumps(result_out, ensure_ascii=False)) > MAX_RESULT_CHARS:
+            raise RpcError(-32603, f"Resource result too large (limit {MAX_RESULT_CHARS} characters).")
+
+        return result_out
+
+    def _handle_prompts_list(self, params: dict, stateless: bool) -> dict:
+        prompts = []
+        for name, up in self.upstreams.items():
+            try:
+                items = self._list_upstream_safe(up, "prompts/list", "prompts")
+            except (RpcError, OSError):
+                continue
+            allow = self.policy.profile_prompts.get(self.profile)
+            for p in items:
+                if not isinstance(p, dict):
+                    continue
+                pname = p.get("name", "")
+                if allow is not None and not _match_resource_allow(allow, name, pname):
+                    continue
+                prompts.append(p)
+        result: dict = {"prompts": prompts}
+        if stateless:
+            result["resultType"] = "complete"
+        return result
+
+    def _handle_prompts_get(self, params: dict) -> dict:
+        prompt_name = params.get("name", "")
+        if not isinstance(prompt_name, str):
+            raise RpcError(-32602, "prompts/get: name must be a string")
+        arguments = params.get("arguments") or {}
+
+        server_name, up = self._server_from_params(params)
+        if up is None:
+            if self.upstreams:
+                server_name = next(iter(self.upstreams))
+                up = self.upstreams[server_name]
+            else:
+                raise RpcError(-32603, "no server available")
+
+        # 1. Profile check
+        allow = self.policy.profile_prompts.get(self.profile)
+        if allow is None or not _match_resource_allow(allow, server_name, prompt_name):
+            self._log("prompt_blocked", server=server_name, name=audit_name(prompt_name),
+                      control="profile", reason="prompt not allowed by profile")
+            raise RpcError(-32603, "Blocked by gateway (profile): prompt not allowed by profile.")
+
+        # 2. Quarantine check
+        if server_name in self._prompt_list_changed:
+            self._log("prompt_blocked", server=server_name, name=audit_name(prompt_name),
+                      control="pinning", reason="prompt list changed; re-lock required")
+            raise RpcError(-32603, "Blocked by gateway (pinning): prompt list changed; re-lock required.")
+
+        # 3. Upstream call
+        try:
+            result = up.request("prompts/get", {"name": prompt_name, "arguments": arguments})
+        except RpcError as e:
+            raise RpcError(-32603, f"Upstream error: {e.message}") from None
+
+        # 4. Scrub messages
+        mark = f"[prompt: {_safe_str(server_name)}/{_safe_str(prompt_name[:40])}] "
+        c = self.policy.controls
+        messages = result.get("messages", [])
+        out_messages = []
+        removed = []
+        filtered = 0
+        first_text = True
+        for msg in (messages if isinstance(messages, list) else []):
+            if not isinstance(msg, dict):
+                out_messages.append(msg)
+                continue
+            content = msg.get("content")
+            if isinstance(content, dict) and content.get("type") == "text" and isinstance(content.get("text"), str):
+                text = content["text"]
+                if c.sanitise:
+                    text, r = clean(text)
+                    removed.extend(r)
+                if c.outbound_filter:
+                    text, n = strip_foreign_links(text, self.policy.egress_allow)
+                    filtered += n
+                if first_text:
+                    text = mark + text
+                    first_text = False
+                text = mark_untrusted(text, f"{server_name}.{prompt_name}")
+                msg = {**msg, "content": {**content, "text": text}}
+            out_messages.append(msg)
+
+        if removed:
+            self._log("result_cleaned", tool=f"{server_name}.{prompt_name}", removed=removed)
+        if filtered:
+            self._log("result_filtered", tool=f"{server_name}.{prompt_name}", removed=filtered)
+
+        # 5. Audit (no argument values, only hash)
+        try:
+            args_sha256 = hashlib.sha256(json.dumps(arguments, sort_keys=True).encode()).hexdigest()[:16]
+        except (TypeError, ValueError):
+            args_sha256 = ""
+        self._log("prompt_get", server=server_name, name=audit_name(prompt_name),
+                  args_sha256=args_sha256, messages_count=len(out_messages))
+
+        return {**result, "messages": out_messages}
+
+    def _handle_logging_set_level(self, params: dict) -> dict:
+        level = params.get("level")
+        if not isinstance(level, str) or level not in _LOG_LEVELS:
+            self._log("method_blocked", method="logging/setLevel",
+                      reason=f"invalid level: {_safe_str(str(level)[:20])}")
+            raise RpcError(-32602, f"logging/setLevel: level must be one of {', '.join(sorted(_LOG_LEVELS))}")
+        # Forward to all upstreams
+        for name, up in self.upstreams.items():
+            try:
+                up.request("logging/setLevel", {"level": level})
+            except RpcError:
+                pass
+            self._log("logging_level_set", server=name, level=level)
+            # Process any notifications that arrived during the request (e.g. notifications/message)
+            notes = up.drain_notifications()
+            self._process_notifications(name, notes)
+        return {}
 
     # ------------------------------------------------------------------ the decision
     def _note_rejected(self) -> None:

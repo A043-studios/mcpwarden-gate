@@ -46,6 +46,7 @@ class ServerConfig:
     env: dict[str, str] = field(default_factory=dict)
     tools: dict[str, ToolPolicy] = field(default_factory=dict)
     env_passthrough: list[str] = field(default_factory=list)   # gateway env names this server may see
+    egress_allow_resources: list[str] = field(default_factory=list)   # extra schemes for resource URI egress
 
 
 @dataclass
@@ -80,6 +81,9 @@ class Policy:
     state_dir: Path | None = None         # approvals inbox: requests, decisions and key; None: the default (below)
     state_dir_unsafe_ok: bool = False     # start although state_dir is where a server can reach it (docs/inbox-limits.md)
     policy_dir: Path | None = None        # the directory of the policy file
+    forward_server_logs: bool = False     # forward notifications/message from servers to client (default off)
+    profile_resources: dict[str, list[str]] = field(default_factory=dict)   # profile -> allow_resources patterns
+    profile_prompts: dict[str, list[str]] = field(default_factory=dict)     # profile -> allow_prompts patterns
 
     def resolved_state_dir(self) -> Path:
         """The state directory of the inbox: ``state_dir`` of the policy, or by default
@@ -142,13 +146,21 @@ class Policy:
                 raise ValueError(f"{sname}: env must be a table of strings")
             servers[name] = ServerConfig(name=name, command=command, trust=trust, env=dict(env), tools=tools,
                                          env_passthrough=_str_list(s.get("env_passthrough", []),
-                                                                   f"{sname}: env_passthrough"))
+                                                                   f"{sname}: env_passthrough"),
+                                         egress_allow_resources=_str_list(s.get("egress_allow_resources", []),
+                                                                          f"{sname}: egress_allow_resources"))
         controls = _controls(_table(raw.get("controls", {}), "[controls]"))
         profiles = {}
+        profile_resources: dict[str, list[str]] = {}
+        profile_prompts: dict[str, list[str]] = {}
         for pname, v in _table(raw.get("profiles", {}), "[profiles]").items():
             v = _table(v, f"[profiles.{_name(pname)}]")
-            _keys(v, {"allow"}, f"[profiles.{_name(pname)}]")
+            _keys(v, {"allow", "allow_resources", "allow_prompts"}, f"[profiles.{_name(pname)}]")
             profiles[pname] = set(_str_list(v.get("allow", []), f"profile {_name(pname)}: allow"))
+            if "allow_resources" in v:
+                profile_resources[pname] = _str_list(v["allow_resources"], f"profile {_name(pname)}: allow_resources")
+            if "allow_prompts" in v:
+                profile_prompts[pname] = _str_list(v["allow_prompts"], f"profile {_name(pname)}: allow_prompts")
         root = (path.parent / _str(gw.get("root", "."), "root")).resolve()   # where server commands run
         audit_log = _str(gw["audit_log"], "audit_log") if gw.get("audit_log") else None
         lockfile = _str(gw.get("lockfile", "mcp.lock.json"), "lockfile")
@@ -179,12 +191,16 @@ class Policy:
             state_dir=(path.parent / state_dir) if state_dir is not None else None,
             state_dir_unsafe_ok=state_dir_unsafe_ok,
             policy_dir=path.parent,
+            forward_server_logs=_bool(gw.get("forward_server_logs", False), "forward_server_logs"),
+            profile_resources=profile_resources,
+            profile_prompts=profile_prompts,
         )
 
 
 _GATEWAY_KEYS = {"root", "egress_allow", "owner", "lockfile", "audit_log", "max_calls", "max_calls_per_tool",
-                 "max_rejected", "approval_timeout", "initial_labels", "state_dir", "state_dir_unsafe_ok"}
-_SERVER_KEYS = {"command", "trust", "env", "tools", "env_passthrough"}
+                 "max_rejected", "approval_timeout", "initial_labels", "state_dir", "state_dir_unsafe_ok",
+                 "forward_server_logs"}
+_SERVER_KEYS = {"command", "trust", "env", "tools", "env_passthrough", "egress_allow_resources"}
 _TOOL_KEYS = {"labels", "effect", "recipient_args", "path_args", "owner_reply_ok"}
 
 
