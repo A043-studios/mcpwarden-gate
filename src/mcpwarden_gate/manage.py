@@ -508,8 +508,8 @@ class Manager:
         finally:
             os.close(fd)
         try:
-            _hook("K1")
             try:
+                _hook("K1")
                 os.link(tmp, "manage.key", src_dir_fd=self.mfd, dst_dir_fd=self.mfd)
             except FileExistsError:
                 return False                                        # someone else was first: read theirs
@@ -605,7 +605,7 @@ class Manager:
                     self._reconcile(rd, data)
                     self._observe(rd, data)
                 self._cleanup(rd)
-        except ManageError:
+        except (ManageError, OSError):
             pass                                    # busy: the next apply does it; a broken chain shows in verify_log
 
     def _wait_for_first_log(self) -> ML.LogRead:
@@ -705,12 +705,18 @@ class Manager:
                     os.unlink(n, dir_fd=self.pdirfd)
 
     def _backup_names(self) -> list[tuple[int, str]]:
+        """(time in ms from the name, name), oldest first; equal times by the file time (a fixed clock in tests)."""
         out = []
         for n in os.listdir(self.bakfd):
             m = BACKUP_RE.fullmatch(n)
             if m:
-                out.append((int(m.group(1)), n))
-        return sorted(out)
+                try:
+                    mt = os.stat(n, dir_fd=self.bakfd, follow_symlinks=False).st_mtime_ns
+                except OSError:
+                    continue
+                out.append((int(m.group(1)), mt, n))
+        out.sort()
+        return [(ms, n) for ms, _, n in out]
 
     def _referenced_backups(self, rd: ML.LogRead) -> tuple[set[str], set[str]]:
         """(every backup a log line names, those named by a widening line)."""
@@ -752,7 +758,8 @@ class Manager:
                 with contextlib.suppress(OSError):
                     os.unlink(n, dir_fd=self.bakfd)
 
-    def _used_files(self) -> list[tuple[float, str, int, int]]:
+    def _used_files(self) -> list[tuple[float, str, int, bool]]:
+        """(expiry, name, size, applied) of the files in ``used/``; ``applied``: spent by ``apply`` (mode 0400)."""
         out = []
         for n in os.listdir(self.usedfd):
             if not n.endswith(".prop.json"):
@@ -762,7 +769,7 @@ class Manager:
             except OSError:
                 continue
             exp = self._expiry_of(self.usedfd, n, st)
-            out.append((exp, n, st.st_size, int(st.st_mtime)))
+            out.append((exp, n, st.st_size, stat.S_IMODE(st.st_mode) == 0o400))
         return sorted(out)
 
     def _expiry_of(self, dirfd: int, name: str, st) -> float:
@@ -1268,29 +1275,30 @@ class Manager:
         return self._make_proposal_view(rec, built, policy, self._now())
 
     def _make_room_used(self, widening: bool) -> None:
+        """4.1: ``used/`` is only tidying-up stock (a missing file is ``not_found`` as well). Over the limit: the
+        oldest expired files go first; then, spared until now only for being unexpired, the files of proposals that
+        ``apply`` spent (mode 0400: they are harmless); then, for a proposal that is NOT widening, the oldest of the
+        rest. A widening proposal is refused (``used_full``) only if discarded, unexpired files alone fill it."""
+        def over(files):
+            return len(files) > MAX_USED_FILES or sum(f[2] for f in files) > MAX_USED_BYTES
+
         files = self._used_files()
-        total = sum(sz for _, _, sz, _ in files)
-        if len(files) <= MAX_USED_FILES and total <= MAX_USED_BYTES:
+        if not over(files):
             return
         now = self.clock()
-        for exp, n, sz, _ in files:                      # the oldest expired first
-            if exp > now:
-                continue
-            with contextlib.suppress(OSError):
-                os.unlink(n, dir_fd=self.usedfd)
-            total -= sz
-            files = [f for f in files if f[1] != n]
-            if len(files) <= MAX_USED_FILES and total <= MAX_USED_BYTES:
-                return
-        if widening:
+        stages = [lambda f: f[0] <= now, lambda f: f[3]]
+        if not widening:
+            stages.append(lambda f: True)
+        for pick in stages:
+            for f in list(files):
+                if not over(files):
+                    return
+                if pick(f):
+                    with contextlib.suppress(OSError):
+                        os.unlink(f[1], dir_fd=self.usedfd)
+                    files.remove(f)
+        if over(files):
             raise ManageError("too_many", "used_full")
-        for exp, n, sz, _ in sorted(files):
-            with contextlib.suppress(OSError):
-                os.unlink(n, dir_fd=self.usedfd)
-            total -= sz
-            files = [f for f in files if f[1] != n]
-            if len(files) <= MAX_USED_FILES and total <= MAX_USED_BYTES:
-                return
 
     def _backups_full(self) -> bool:
         names = self._backup_names()
@@ -1425,6 +1433,8 @@ class Manager:
                       dst_dir_fd=self.usedfd)
         except OSError:
             raise ManageError("not_found") from None
+        with contextlib.suppress(OSError):                  # marks it as spent by apply (see _make_room_used)
+            os.chmod(f"{proposal_id}.prop.json", 0o400, dir_fd=self.usedfd)
         # from here on the proposal is spent
         undo = built.restore is not None
         widening = built.widening

@@ -227,3 +227,28 @@ def test_path_dotted_without_masking(tmp_path):
     neu = policydiff.side_from_bytes(p, new.encode())
     assert {c.path for c in policydiff.compare(alt, neu, manage=True)} == {f"profiles.{long_name}.allow"}
     assert "***" in {c.path for c in policydiff.compare(alt, neu)}.pop()
+
+
+def test_remove_server_cleans_resource_and_prompt_patterns(env):
+    text = env.read_text().replace(
+        '[profiles.assistant]', '[profiles.assistant]  # all\nallow_resources = ["weather.*", "*.docs", "files.x"]\nallow_prompts = ["weather.hi"]', 1)
+    env.write_text(text)
+    m = open_manage(env)
+    p = m.propose(m.policy_sha256, [{"op": "remove_server", "server": "weather"}])
+    kinds = {(c["kind"], c["path"]) for c in p.changes}
+    assert ("profile_resource_removed", "profiles.assistant.allow_resources") in kinds
+    assert ("profile_prompt_removed", "profiles.assistant.allow_prompts") in kinds
+    assert {n["kind"] for n in p.notes} >= {"pattern_removed", "pattern_remains", "lock_entry_remains"}
+    m.apply(p.id, p.display_sha256)
+    after = tomllib.loads(env.read_text())["profiles"]["assistant"]
+    assert after["allow_resources"] == ["*.docs", "files.x"] and after["allow_prompts"] == []
+
+
+def test_hostile_file_stays_within_the_budget():
+    from mcpwarden_gate.manage_lexer import lex
+    heavy = "".join(f"[t{i}]\nx = 1\n" for i in range(20000))
+    lex(heavy.encode()[:256 * 1024])
+    deep = b"x = " + b"[" * 5000 + b"]" * 5000 + b"\n"
+    with pytest.raises(ManageError) as exc:
+        lex(deep)
+    assert exc.value.code == "cannot_edit_safely"
