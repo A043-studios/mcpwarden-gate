@@ -68,13 +68,17 @@ def prune_empty(d):
 
 
 def changed_paths(old: dict, new: dict, prefix: tuple = ()) -> set[tuple]:
-    """The paths at which two raw documents differ: a changed value or list, the top of a removed table, the
-    leaves of an added table."""
+    """The paths at which two raw documents differ: a changed value or list, the leaves of a removed or an added
+    table."""
     out: set[tuple] = set()
     for k in set(old) | set(new):
         p = prefix + (k,)
         if k not in new:
-            out.add(p)
+            v = old[k]
+            if isinstance(v, dict) and v:
+                out |= changed_paths(v, {}, p)          # the leaves of a removed table
+            else:
+                out.add(p)
         elif k not in old:
             v = new[k]
             if isinstance(v, dict) and v:
