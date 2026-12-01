@@ -129,6 +129,9 @@ class Upstream:
         self._lock = threading.Lock()
         self._dead = ""
         self.notifications: queue.Queue = queue.Queue(maxsize=MAX_NOTIFICATIONS)
+        # B8: callback for server-to-client requests (sampling, roots).
+        # Signature: (server_name, method, params) -> dict | tuple[int, str] | None
+        self._server_request_callback = None
         self.proc = subprocess.Popen(
             resolve_argv(argv), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=sys.stderr,
             text=True, encoding="utf-8", errors="replace", bufsize=1, cwd=cwd,
@@ -180,13 +183,25 @@ class Upstream:
                         self.notifications.put_nowait(msg)
                     except queue.Full:
                         pass
-                # Server-to-client requests (sampling, roots) are not forwarded: the
-                # gateway answers them with an error so an upstream server cannot
-                # drive the model or read the client's roots through the gateway.
+                # Server-to-client requests (sampling, roots): B8 applies policy.
+                # The callback (set by the gateway) returns a result dict, an (int, str)
+                # error tuple, or None for the default blocked response.
                 elif "method" in msg and valid_id:
+                    method_sr = msg.get("method", "")
+                    params_sr = msg.get("params") or {}
+                    cb = self._server_request_callback
+                    resp = cb(self.name, method_sr, params_sr) if cb is not None else None
                     try:
-                        self._send({"jsonrpc": "2.0", "id": rid,
-                                    "error": {"code": -32601, "message": "not available through the gateway"}})
+                        if isinstance(resp, dict):
+                            self._send({"jsonrpc": "2.0", "id": rid, "result": resp})
+                        elif isinstance(resp, tuple) and len(resp) == 2:
+                            code_sr, msg_sr = resp
+                            self._send({"jsonrpc": "2.0", "id": rid,
+                                        "error": {"code": code_sr, "message": msg_sr}})
+                        else:
+                            self._send({"jsonrpc": "2.0", "id": rid,
+                                        "error": {"code": -32601,
+                                                  "message": "not available through the gateway"}})
                     except OSError:
                         pass
         except Exception:                 # the stream broke: nothing more will come
