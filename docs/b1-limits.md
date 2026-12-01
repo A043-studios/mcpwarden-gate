@@ -43,6 +43,16 @@ DNS change, the egress check will not catch it. Mitigations:
 - Do not add domain names that point to any private IP range.
 - Use network-level egress filtering as a defence-in-depth layer.
 
+### No proxy support
+
+The implementation uses Python's stdlib `http.client`, which connects directly
+to the target host and does not read proxy environment variables (`http_proxy`,
+`https_proxy`, `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`).
+No HTTP proxy will be used for upstream connections, regardless of the
+environment. If proxy traversal is required, it must be handled at the network
+level (e.g., transparent proxy, `iptables` redirect) rather than via
+environment variables.
+
 ### No HTTP/2 or HTTP/3
 
 The implementation uses Python's stdlib `http.client` which is HTTP/1.1 only.
