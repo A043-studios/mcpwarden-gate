@@ -153,6 +153,9 @@ export function SessionPage({ d, sid, anchor }: { d: Dashboard; sid: string; anc
                     <TableCell className="min-w-[14ch] [overflow-wrap:anywhere]">{e.tool ? <ToolName name={e.tool} /> : <Dash />}</TableCell>
                     <TableCell className="[overflow-wrap:anywhere]"><OutcomeCell outcome={e.outcome} /></TableCell>
                     <TableCell className="min-w-56"><WhyCell e={e} /></TableCell>
+                    <TableCell className="whitespace-nowrap tabular-nums text-muted-foreground">
+                      {e.duration_ms != null ? (e.duration_ms < 1000 ? `${e.duration_ms} ms` : `${(e.duration_ms / 1000).toFixed(1).replace(".", ",")} s`) : null}
+                    </TableCell>
                     <TableCell className="whitespace-nowrap"><LabelsCell e={e} /></TableCell>
                   </TableRow>
                 ))}

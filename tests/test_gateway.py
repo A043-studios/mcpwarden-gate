@@ -58,6 +58,43 @@ def test_an_upstream_error_taints_like_a_result():
     assert "U" in gw.session.labels
 
 
+def test_call_allowed_logs_duration_ms():
+    class Upstream:
+        def request(self, method, params):
+            return {"content": [{"type": "text", "text": "ok"}]}
+    gw = gateway()
+    tool = derive("internal", {"name": "read_inbox"}, gw.policy.servers["mail"].tools["read_inbox"], "mail.read_inbox")
+    gw.tools, gw.upstreams = {"mail.read_inbox": (tool, {})}, {"mail": Upstream()}
+    gw.call({"name": "mail.read_inbox", "arguments": {}}, False)
+    allowed = [e for e in gw.audit.events if e["event"] == "call_allowed"]
+    assert len(allowed) == 1
+    assert isinstance(allowed[0].get("duration_ms"), int) and allowed[0]["duration_ms"] >= 0
+
+
+def test_call_failed_upstream_rpc_error_logs_duration_ms():
+    class Upstream:
+        def request(self, method, params):
+            raise RpcError(-32000, "boom")
+    gw = gateway()
+    tool = derive("third_party", {"name": "get_forecast"}, None, "weather.get_forecast")
+    gw.tools, gw.upstreams = {"weather.get_forecast": (tool, {})}, {"weather": Upstream()}
+    gw.call({"name": "weather.get_forecast", "arguments": {}}, False)
+    failed = [e for e in gw.audit.events if e["event"] == "call_failed"]
+    assert len(failed) == 1
+    assert isinstance(failed[0].get("duration_ms"), int) and failed[0]["duration_ms"] >= 0
+
+
+def test_call_failed_server_not_running_has_no_duration_ms():
+    gw = gateway()
+    tool = derive("third_party", {"name": "get_forecast"}, None, "weather.get_forecast")
+    gw.tools = {"weather.get_forecast": (tool, {})}
+    # no upstream registered → "server not running"
+    gw.call({"name": "weather.get_forecast", "arguments": {}}, False)
+    failed = [e for e in gw.audit.events if e["event"] == "call_failed"]
+    assert len(failed) == 1
+    assert "duration_ms" not in failed[0]
+
+
 def test_review_fails_on_a_changed_command_and_does_not_run_it(tmp_path):
     marker = tmp_path / "started"
     text = (ROOT / "gateway.toml").read_text().replace('[gateway]\n', f'[gateway]\nroot = "{ROOT.as_posix()}"\n', 1)

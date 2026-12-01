@@ -10,6 +10,9 @@ const str = (v: unknown): string => (typeof v === "string" ? v : v === null || v
 const labels = (v: unknown): string[] | null => (Array.isArray(v) ? v.map(str) : null);
 const fin = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
+const durMs = (v: unknown): number | null =>
+  typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 1e9 ? v : null;
+
 export function cleanEvent(raw: unknown): EventRow {
   const x = raw !== null && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   return {
@@ -27,6 +30,7 @@ export function cleanEvent(raw: unknown): EventRow {
     labels: labels(x.labels),
     labels_before: labels(x.labels_before),
     mode: str(x.mode),
+    duration_ms: durMs(x.duration_ms),
   };
 }
 
