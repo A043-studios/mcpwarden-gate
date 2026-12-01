@@ -48,6 +48,8 @@ COMMANDS: dict[str, tuple[str, str, str, tuple[str, ...]]] = {
              ("mcpwarden-gate test --traces traces.json --policy gateway.toml",)),
     "export": ("Policy tools", "Export the policy in a plain, readable form", "[--policy PATH] [--out FILE]",
                ("mcpwarden-gate export --policy gateway.toml --out -",)),
+    "hook": ("Hooks", "Claude Code PreToolUse hook — reads a hook event from stdin and writes allow/block to stdout", "[--policy PATH] [--print-config]",
+             ("mcpwarden-gate hook --policy gateway.toml", "mcpwarden-gate hook --print-config")),
 }
 
 _ALL = list(COMMANDS)
