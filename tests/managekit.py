@@ -422,7 +422,6 @@ def run_cli_pty(args: list[str], *, answer: bytes | None = None, prompt: bytes =
         sin = sout = slave
     proc = subprocess.Popen([PY, "-I", "-c", CLI_CODE, *args], stdin=sin, stdout=sout, stderr=subprocess.PIPE,
                             preexec_fn=_ctty(slave), close_fds=True, env=cli_env(), cwd=str(cwd) if cwd else None)
-    os.close(slave)
     if q_slave is not None:
         os.close(q_slave)
     err_chunks: list[bytes] = []
@@ -475,7 +474,7 @@ def run_cli_pty(args: list[str], *, answer: bytes | None = None, prompt: bytes =
         got += b"\n<<timeout>>"
     for th in threads:
         th.join(5)
-    for fd in (master, q_master):
+    for fd in (master, q_master, slave):                    # the slave stayed open here so that input to it never fails
         if fd is not None:
             with contextlib.suppress(OSError):
                 os.close(fd)
