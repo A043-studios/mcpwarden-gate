@@ -62,6 +62,12 @@ COMMANDS: dict[str, tuple[str, str, str, tuple[str, ...]]] = {
                 "mcpwarden-gate client --client-subcommand revoke --name alice --policy gateway.toml")),
 }
 
+# commands that ``manage_cli`` parses itself (their own ``--help`` page comes from there)
+EXTERNAL_COMMANDS: tuple[tuple[str, str], ...] = (
+    ("apply-change", "Apply a proposed policy change after showing it in this terminal"),
+    ("manage-log", "Check (--verify) or repair (--repair) the change log of the settings page"),
+)
+
 _ALL = list(COMMANDS)
 # options without a "command:" prefix in their help text
 COMMON: dict[str, list[str]] = {
@@ -123,6 +129,8 @@ def overview() -> str:
             lines += ([""] if group else []) + [grp + ":"]
             group = grp
         lines.append(f"  {name.ljust(width)}{one}")
+    # the settings page (docs/SPEC-manage.md): parsed by manage_cli, so not in COMMANDS and not in the main parser
+    lines += ["", "Settings page:"] + [f"  {n.ljust(width)}{one}" for n, one in EXTERNAL_COMMANDS]
     lines += ["", "Options differ per command: run 'mcpwarden-gate <command> --help' for the page of one command.",
               "First time? Start with 'mcpwarden-gate init'."]
     return "\n".join(lines) + "\n"
