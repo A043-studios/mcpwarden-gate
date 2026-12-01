@@ -221,15 +221,44 @@ class Gateway:
             if not self.lock.command_ok(name, fp):
                 self._log("server_quarantined", server=name, reason="start command differs from lock file")
                 return
+        # B5: sandbox wrapper
+        cmd = list(srv.command)
+        sandbox_mode = getattr(srv, "sandbox", "none")
+        sb_type = "none"
+        _profile = None
+        if sandbox_mode != "none":
+            from .sandbox import SandboxError, sandbox_command, sandbox_profile_path, sandbox_type
+            state_dir = self.policy.resolved_state_dir()
+            sb_type = sandbox_type(cmd, srv, state_dir)
+            try:
+                cmd = sandbox_command(cmd, srv, state_dir)
+            except SandboxError as exc:
+                self._log("sandbox_failed", server=name, reason=str(exc))
+                return
+            # Capture the profile path so we can delete it after the process
+            # starts (sandbox-exec reads the profile once at launch).
+            _profile = sandbox_profile_path(cmd)
         try:
-            up = Upstream(name, srv.command, env=srv.env, cwd=str(self.policy.base_dir),
+            up = Upstream(name, cmd, env=srv.env, cwd=str(self.policy.base_dir),
                           env_passthrough=srv.env_passthrough)
+            # Log sandbox_started after Popen succeeds, not before: the event
+            # is now accurate — the sandboxed process is actually running.
+            if sandbox_mode != "none":
+                self._log("sandbox_started", server=name, sandbox_type=sb_type or "none")
             up.initialize()
             self.upstreams[name] = up
             self._log("upstream_connected", server=name, transport="stdio",
                       url_fingerprint="", protocol_version=PROTOCOL_VERSION)
         except Exception as exc:
             self._log("server_failed", server=name, reason=f"start_failed ({type(exc).__name__})")
+        finally:
+            # Remove the sandbox profile; sandbox-exec has already read and
+            # applied it. Keeping it only accumulates stale files.
+            if _profile is not None:
+                try:
+                    _profile.unlink(missing_ok=True)
+                except Exception:
+                    pass
 
     def _start_http_upstream(self, name: str, srv) -> None:
         """Start an HTTP upstream. Fail-closed: any error ends the session (raises)."""
