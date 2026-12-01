@@ -165,3 +165,14 @@ jobs:
           else
             echo "gateway.toml does not exist on the base branch: nothing to compare"
           fi
+
+  docker:
+    name: container image (build, run hardened, check promises)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: build Dockerfile.ui on the pinned base image and run ops/docker-smoke.sh
+        run: ./ops/docker-smoke.sh
