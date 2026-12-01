@@ -6,13 +6,13 @@ Stand: 01.12.2026 (Europe/Berlin), vormittags. Wer hier weiterarbeitet (ein ande
 `mcpwarden-gate`: ein Policy-Gateway für das Model Context Protocol (stdio), Fork von `A043-studios/mcp-policy-gateway` (Basis: Tag `paper-2026-05`, siehe `BASE.md`) mit Audit v2 (Hash-Kette), `report`, `scan`, `diff`, `explain`, lokaler Approvals-Inbox und einem lokalen, nur lesenden Dashboard (`mcpwarden-ui`, Paket in `ui/`). Python 3.11+, im Kern ohne Abhängigkeiten. Repo (privat): https://github.com/A043-studios/mcpwarden-gate. Der Auftraggeber (Tim, A+43 Studios) arbeitet auf Deutsch; Doku und Spec sind deutsch, Programmausgaben englisch.
 
 ## 2. Stand der Stufen (Details in `PLAN.md`)
-Stand: 01.12.2026, vormittags. `main` ist `b65266b` (Pull Requests 1 bis 6 und 8 bis 11 gemergt; 7 geschlossen). **Die GitHub-CI läuft derzeit nicht** (Konto: Zahlung/Spending-Limit, Jobs brechen nach Sekunden ab): alles Neuere ist lokal geprüft, nicht in der CI.
+Stand: 01.12.2026, vormittags. `main`: aktueller Stand mit `git log origin/main` (Pull Requests 1 bis 6, 8 bis 13 gemergt; 7 geschlossen). **GitHub Actions ist bewusst aus** (Entscheidung des Auftraggebers vom 01.12.2026: wird nicht bezahlt). Das Merge-Gate ist **`ops/check-local.sh`** (alle CI-Prüfungen lokal; `--quick` für Zwischenstände). Ein PR wird gemergt, wenn der volle Lauf ohne `--quick` grün ist; der PR-Text sagt das und nennt übersprungene Prüfungen.
 
 | Stufe | Inhalt | Stand |
 |---|---|---|
 | 1–3b | Audit v2, `report`, `scan`, Härtung der Upstream-Basis | fertig, mehrfach adversarial geprüft |
 | 4, 5a, 5b | Datenschicht, erstes Dashboard, `diff`, `explain`, Approvals-Inbox | fertig, E2E mit echtem Fremdserver (`docs/e2e/`) |
-| CI | Tests Linux 3.11–3.13 und macOS, Frontend, Paket-Check, Policy-Diff-Gate, Docker-Job, Pfadfilter, wöchentlicher SDK-Kompatibilitätslauf, Dependabot | fertig (läuft erst wieder, wenn das Billing geklärt ist) |
+| CI | Tests Linux 3.11–3.13 und macOS, Frontend, Paket-Check, Policy-Diff-Gate, Docker-Job, Pfadfilter, wöchentlicher SDK-Kompatibilitätslauf, Dependabot | Workflows liegen als Vorlage unter `.github/` (nie auf einem Runner gelaufen); **gilt: `ops/check-local.sh`** |
 | Dashboard 2 | neue Oberfläche (shadcn/ui, Recharts, A+43), Statistik-API, Reviews, Politur, Standardzeitraum „Alles“ bei alten Logs | fertig, auf `main` |
 | G: Docker und Gemeinschaft | `Dockerfile.ui` (Digest-Pin in `ops/base-images.env`, Auffrischen mit `ops/refresh-base-images.sh`), Compose-Demo, `ops/docker-smoke.sh`, `SECURITY.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `ops/backup-audit.sh` | fertig, auf `main`, lokal mit Colima geprüft |
 | B9: Onboarding | `init`, `add`, `update` | fertig, auf `main` |
@@ -23,7 +23,7 @@ Stand: 01.12.2026, vormittags. `main` ist `b65266b` (Pull Requests 1 bis 6 und 8
 | B2/B3 HTTP-Server mit OAuth, D2 | geplant | geplant; der Auftraggeber hat am 01.12.2026 entschieden, das externe Security-Review vor B2/B3 zu überspringen (Risiko bewusst getragen) |
 
 ## 3. Was als Nächstes zu tun ist (offene Schritte, in dieser Reihenfolge)
-1. **GitHub-Billing klären** (Auftraggeber). Danach einen Lauf auf `main` anstoßen (`gh workflow run ci`) und die Fehler beheben: der Docker-Job, der Pfadfilter und der SDK-Lauf sind nie auf einem Runner gelaufen.
+1. **Mit `ops/check-local.sh` arbeiten** (siehe oben). Die GitHub-Workflows bleiben aus; sie zu aktivieren hieße zahlen und zuerst die Fehler beheben, die nie jemand gesehen hat (Docker-Job, Pfadfilter, SDK-Lauf).
 2. **Branches `b5-builder`, `b8-builder`, `b10-builder`** prüfen: je Spec-Tester (nur aus der Spec) und adversarial Review, dann mergen. Sie ändern `__main__.py` und `gateway.py`; vorher auf `main` rebasen (die CLI-Hilfe sortiert neue Optionen anhand ihres Hilfetexts: `docs`-Präfix wie `scan:` setzen oder `COMMON`/`EXTRA` in `cli_help.py` ergänzen, sonst erscheint die Option unter „Other options“ auf jeder Seite).
 3. **B1-Spec-Tests** (`b1-spec-tests`) gegen `main` laufen lassen, **B4-Review** (`b4-review`) einarbeiten (Fixer, erst rote Tests).
 4. **Fahrplan 2 Rest:** B2/B3 (HTTP-Server, OAuth), D2.
