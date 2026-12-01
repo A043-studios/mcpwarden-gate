@@ -28,3 +28,73 @@ Stand: 01.12.2026, Rolle Builder. Jede Zeile: Abschnitt der Spec, Frage, vorläu
 | 22 | 3.4 C2 | Eine leere Operationsliste und `empty_diff` bei nicht leerer Liste können nicht unterschieden werden: bei geprüften Einzeloperationen ist der Diff nie leer. | Leere Liste → `bad_request`/`empty_diff`; ein leerer Diff trotz geprüfter Operationen (nur bei fehlerhaftem Editor) → `selfcheck_c2` bzw. `empty_diff`. |
 | 23 | 4.1 gegen T-18, T-46 | `used_full` (200 Dateien in `used/`, alle unabgelaufen) verweigert erweiternde Vorschläge; T-18 und T-46 verlangen aber 250 bis 300 aufeinanderfolgende erweiternde Änderungen mit fester Uhr, die 4.1 nach 200 abwürde. | `used/` ist nur Aufräumbestand (eine fehlende Datei ist ebenfalls `not_found`). Über der Grenze fallen zuerst abgelaufene, dann die von `apply` verbrauchten Dateien (Modus 0400, dadurch markiert) weg; `used_full` kommt nur, wenn verworfene, unabgelaufene Dateien allein die Grenze füllen. |
 | 24 | 4.4 / 5 | `apply.lock` und Start: Start-Routine (Abgleich, `policy_observed`, Aufräumen) bei gebrochener Kette. | Der Start schreibt dann nichts; `verify_log` zeigt den Bruch, jedes `apply` und `propose` scheitert mit `log_broken`. |
+
+---
+
+# Auflösung bei der Integration (Fassung 4.1, 02.12.2026, Rolle Fixer)
+
+Zu jeder Frage aus dieser Liste (Builder, Nr. 1 bis 24) und aus `docs/m2a-test-fragen.md` (Tester, Nr. T1 bis T29 nach deren Gliederung A bis C) das Ergebnis. **Spec angepasst** = der Text steht jetzt in `docs/SPEC-manage.md` Fassung 4.1 (Änderungsliste am Anfang). **Annahme bestätigt** = Spec und Bau stimmen mit der Annahme überein, der Spec-Text nennt sie jetzt (wo nötig) oder sie ist ohnehin durch grüne Tests gedeckt. **Offen** = braucht eine Entscheidung der Person oder fehlt ein Test.
+
+## Builder (Nr. 1 bis 24)
+
+| # | Ergebnis | Wo / Begründung |
+|---|---|---|
+| 1 | Spec angepasst | 3.1: `P(H)` enthält auch die Präfixe der Pfade aus `A`. |
+| 2 | Annahme bestätigt, Spec angepasst | 3.2 (B): Zeilenumbruch am Dateiende wird ergänzt, Leerzeile vor dem Kopf außer bei leerer Datei. |
+| 3 | Spec angepasst | 4.2: Namen und Form der `notes` festgelegt (`tables_created`, `tenant_domain`, `lock_entry_remains`; `lines_changed`/`arrays_rewritten` entfallen). |
+| 4 | Annahme bestätigt | Die gebauten `reason`-Werte sind die Liste; 6.2 und 10.3 nennen `display_locked`, `symlink`/`key_missing` für Schlüsseldateien. Vollständige Aufzählung bleibt im Code (`manage_types.py`); ein Test, der Spec und Code vergleicht, fehlt (offen, klein). |
+| 5 | Spec angepasst | 2.3 Nr. 3: `not_in_lock` ist `bad_request` (6.2), unbekannt ist `not_found`. |
+| 6 | Spec angepasst | 4.5 gilt (stdout als Pipe: Exit 3); T-21 stellt nur noch stderr als Pipe. |
+| 7 | Spec angepasst | 4.5: Prüfung ohne `st_rdev`; auf macOS gemessen (`tcgetpgrp` auf fremder Pty: `ENOTTY`); Linux und `TIOCSTI` nicht belegt (im Text benannt). |
+| 8 | Annahme bestätigt, Spec angepasst | 4.4: Ausnahme in `H8`, `H10`. |
+| 9 | Spec angepasst | 4.3: `get_proposal` wirft `stale`, `list_proposals` lässt den Vorschlag aus. |
+| 10 | Spec angepasst | 4.1/4.7: `used_full`/`backups_full` auch für `unrated`, nie für reine Verengungen und Rückgängig. |
+| 11 | Spec angepasst | 4.7: keine `comments_removed`-Hinweise beim Rückgängig. |
+| 12 | Spec angepasst | 5: `seq` setzt nach `log_reset` fort, `reset: true`. |
+| 13 | Spec angepasst | 5: `policy_observed.sha256`. |
+| 14 | Spec angepasst | 4.4: Signale in M2a durch `Manager.apply`. |
+| 15 | Annahme bestätigt | A0: `terminal_only` vor der Kettenprüfung (A2); T-21 grün. |
+| 16 | **Offen** | `_is_mountpoint(path, text)` ist intern; der `mountinfo`-Teil von T-24 hat keinen Test. Entscheidung: öffentlicher Name in 10.3 oder Test im Bau-Repo (in M2c nachholen). |
+| 17 | **Offen für die Person** | `public_suffixes.txt` ist ein Handauszug (277 Zeilen). Die amtliche Liste braucht Netz und eine Freigabe zum Herunterladen. |
+| 18 | Annahme bestätigt | 10.1 verlangt vor M2a nur die Punkte 1, 2, 6, 7, 9; 3 bis 5 kommen mit M4/M5. |
+| 19 | Spec angepasst | 4.6: 200 Zeichen gelten für die ganze Zeile (strenger als der Test). |
+| 20 | Spec angepasst | 5: `late`-Zeile (`via: "startup"`, `kind` aus `intent`, beim Rückgängig `undo`). |
+| 21 | Spec angepasst, **ungetestet** | 5: der Verlierer des Schlüsselrennens wartet bis zu 2 s. Ein Test mit zwei gleichzeitigen Erststarts fehlt (gehört zu T-33 in M2c). |
+| 22 | Annahme bestätigt | Leere Liste: `bad_request`/`empty_diff`; bei geprüften Operationen kommt ein leerer Diff nur bei fehlerhaftem Editor vor (`selfcheck_c2`). |
+| 23 | Spec angepasst (Bau geändert) | 4.1: die Sonderregel „verbrauchte Dateien zuerst, Modus 0400“ ist gestrichen; T-46 stellt die Uhr vor. |
+| 24 | Spec angepasst | 5: bei gebrochener Kette schreibt der Start nichts. |
+
+## Tester (Gliederung A bis C, in Klammern die Nummer der Liste)
+
+| Nr. | Ergebnis | Wo / Begründung |
+|---|---|---|
+| A1 (1) | Spec angepasst | siehe Builder 7. |
+| A2 (2) | Spec angepasst | siehe Builder 6. |
+| A3 (3) | Spec angepasst | T-46: die Uhr rückt je Änderung um 1000 s vor (4.1, wörtliche Lesart). |
+| A4 (4) | Spec angepasst | T-46: Rückgängig nimmt nur die **letzte** Änderung zurück (4.7). |
+| A5 (5) | Spec angepasst | siehe Builder 5; der Test akzeptiert beide Codes, der Bau liefert `bad_request`. |
+| A6 (6) | Annahme bestätigt | unbekannter Parameter einer bekannten Operation (`bad_request`) kommt vor `not_enabled`. Nicht in der Spec nachgetragen (Kandidat für Fassung 5). |
+| A7 (7) | Annahme bestätigt | Reihenfolge der Selbstprüfungen offen gelassen, T-8 deckt die Einzelauslösung. |
+| A8 (8) | **Offen** | Kein öffentlicher Einhängepunkt für `mountinfo` und Lexer (`lexer=`). Entscheidung der Person: 10.3 um `lexer=` ergänzen oder die zwei Abnahmen streichen. |
+| B9 (9) | Spec angepasst | 5: `prev`, `mac` als Hex-Strings. |
+| B10 (10) | Spec angepasst | 4.1: MAC als Hex; `test_T13_mac_matches_the_spec_formula` ist grün. |
+| B11 (11) | Spec angepasst | 5: `changes_truncated` = Anzahl der weggelassenen Einträge. |
+| B12 (12) | Annahme bestätigt | `Policy.manage_confirm`, `Policy.manage_escalate_after`. |
+| B13 (13) | Spec angepasst | 4.2: Namen der `notes`. |
+| B14 (14) | Annahme bestätigt | 3.2 (B), siehe Builder 2. |
+| B15 (15) | Annahme bestätigt | Zeilennummern wie 3.1. |
+| B16 (16) | Spec angepasst | 10.3: `reason`-Werte der Schlüsseldatei (`symlink`, `key_missing`). |
+| B17 (17) | Annahme bestätigt | `K1` und `link`-Fehler wie getestet. |
+| C18 (18) | Annahme bestätigt | `propose` verhält sich bei `policy_read_only` wie `apply` A3. |
+| C19 (19) | Annahme bestätigt, **Rest offen** | irgendeine `ManageError`; der Text der Rückfrage bei `manage-log --repair` steht nicht in der Spec (Kleinigkeit). |
+| C20 (20) | Annahme bestätigt | Rückgängig-Vorschlag bei gebrochener Kette ist lesbar (4.7), `apply` verweigert. |
+| C21 (21) | Spec angepasst | siehe Builder 14. |
+| C22 (22) | Annahme bestätigt | siehe Builder 8. |
+| C23 (23) | Annahme bestätigt | Grenzen: „über 200“ bei `used/`, „Erreichen von 300“ bei Sicherungen; die 40-MB-Grenze von `used/` ist **ungetestet**. |
+| C24 (24) | Annahme bestätigt | fremder Vorschlag: `bad_request`/`mac` oder `not_found`. |
+| C25 (25) | Annahme bestätigt | Meldung „seen in log“ bei jedem `apply` und `GET state`. |
+| C26 (26) | Spec angepasst | siehe Builder 19. |
+| C27 (27) | Spec angepasst | 2.2: `remove_egress`-Parameter 1 bis 10 000 Zeichen. |
+| C28 (28) | Annahme bestätigt | Hinweis auf `--manage-dir` nur beim Arbeitsverzeichnis (und `/` im Container). |
+| C29 (29) | Spec angepasst | 4.4: Alter nach Änderungszeit der Datei. |
+| D | **Offen** | Nicht ausgeführt (kein Root, kein Windows): fremder Besitzer von Policy, Schlüssel, `manage_dir` (drei Tests übersprungen), Windows-Exit 2; `[M2b]`/`[M2c]`-Anteile erst mit den Stufen. |
