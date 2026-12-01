@@ -272,6 +272,7 @@ class Manager:
         self._closed = False
         self._l1 = threading.Lock()
         self._own_seqs: set[int] = set()
+        self._seen_seq = 0                      # lines up to this seq were seen (4.5: foreign widening lines are reported)
         self.created_key = False
         self._fds: list[int] = []
         self.mfd = self.pdirfd = self.propfd = self.usedfd = self.bakfd = -1
@@ -322,6 +323,8 @@ class Manager:
         self.bakfd = self._subdir("backups")
         if not repair:
             self._start_routine()
+            with contextlib.suppress(Exception):
+                self._seen_seq = self._read_log().seq              # what is there at the start counts as seen
 
     def _open_dir(self, path: str, dir_fd: int | None = None) -> int:
         fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0),
@@ -585,6 +588,33 @@ class Manager:
         if not rd.valid:
             raise ManageError("write_failed", "log_broken")
 
+    def _announce_foreign(self, rd: ML.LogRead) -> None:
+        """4.5: report every widening ``policy_changed`` line this process did not write (the CLI, another dashboard
+        on the same ``manage_dir``). Only the dashboard (``via="ui"``) does; the line goes to ``stderr``."""
+        if self.via != "ui":
+            return
+        try:
+            for rec in rd.entries:
+                if rec["seq"] <= self._seen_seq:
+                    continue
+                if (rec["event"] == "policy_changed" and rec.get("widening") and rec["seq"] not in self._own_seqs):
+                    self._say_foreign(rec)
+            if rd.seq > self._seen_seq:
+                self._seen_seq = rd.seq
+        except Exception:
+            pass                                           # a message never fails the caller
+
+    def _say_foreign(self, rec: dict) -> None:
+        wide = [c for c in rec.get("changes", []) if c.get("severity") == "widening"]
+        items = "; ".join(self._item(c) for c in wide[:8]) or "?"
+        if len(wide) > 8:
+            items += f"; +{len(wide) - 8} more"
+        line = (f"mcpwarden-ui: POLICY WIDENED via {rec.get('via', '?')} (seen in log): {items}; "
+                f"new sha256 {str(rec.get('new_sha256', ''))[:12]}")
+        out = self._stderr if self._stderr is not None else sys.stderr
+        out.write(line[:MESSAGE_MAX + 40] + "\n")
+        out.flush()
+
     def verify_log(self) -> LogStatus:
         rd = self._read_log()
         if not self.key:
@@ -683,7 +713,8 @@ class Manager:
     def _cleanup(self, rd: ML.LogRead) -> None:
         now = self.clock()
         self._cleanup_temp(now)
-        self._cleanup_backups(rd, now)
+        if rd.valid:                       # on a broken chain the lines that name backups are not known: keep them all
+            self._cleanup_backups(rd, now)
         with contextlib.suppress(Exception):
             self._sweep_used(now)
 
@@ -737,6 +768,12 @@ class Manager:
     def _cleanup_backups(self, rd: ML.LogRead, now: float) -> None:
         every, wide = self._referenced_backups(rd)
         names = self._backup_names()
+        if rd.entries:                      # backups from before this log (an archived one): kept like widening ones
+            first_ms = int(rd.entries[0].get("ts", 0)) * 1000
+            for ms, n in names:
+                if ms < first_ms and n not in every:
+                    every.add(n)
+                    wide.add(n)
         protect = {self._last_changed_backup(rd)}
         keep = {n for _, n in names[-BACKUPS_KEEP:]}
         for ms, n in names:
@@ -1063,6 +1100,7 @@ class Manager:
 
     def escalation_state(self) -> Escalation:
         rd = self._read_log()
+        self._announce_foreign(rd)
         data = self._peek_policy()
         try:
             policy = Policy.from_bytes(self.policy_path, data)
@@ -1329,6 +1367,7 @@ class Manager:
     def list_proposals(self) -> list[Proposal]:
         out = []
         with self._locks():
+            self._announce_foreign(self._read_log())
             self._sweep_expired()
             for n in sorted(self._open_proposal_names()):
                 try:
@@ -1387,6 +1426,7 @@ class Manager:
         rec = self._load_proposal(proposal_id)
         rd = self._read_log()
         self._check_chain(rd)
+        self._announce_foreign(rd)
         # A3
         _hook("H1")
         try:
