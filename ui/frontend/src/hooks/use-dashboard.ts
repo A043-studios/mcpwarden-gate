@@ -3,7 +3,7 @@
 // without /api/v1/stats still shows the chain status and the sessions.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BAD, NetError, hasToken, realTransport, redeemCode, takeCredential, type Transport } from "@/lib/api";
-import { defaultBucket, fitBucket, resolveRange, type RangeChoice, type Resolved } from "@/lib/range";
+import { defaultBucket, defaultPreset, fitBucket, resolveRange, type RangeChoice, type Resolved } from "@/lib/range";
 import { startStream } from "@/lib/stream";
 import { stableSig } from "@/lib/own";
 import type { Bucket, ConnState, Health, InboxState, Model, Stats } from "@/lib/types";
@@ -65,7 +65,9 @@ export function useDashboard(transport: Transport = realTransport, mock = false,
   // show up as an error line in the browser console)
   const inboxOn = useRef(false);
   const [dataEpoch, setDataEpoch] = useState(0);
-  const [range, setRange] = useState<RangeChoice>({ kind: "preset", preset: "7d" });
+  const [range, setRangeState] = useState<RangeChoice>({ kind: "preset", preset: "7d" });
+  const rangeSettled = useRef(false); // true once the person chose a range or the default was judged against the log
+  const setRange = useCallback((r: RangeChoice) => { rangeSettled.current = true; setRangeState(r); }, []);
   const [bucketPref, setBucketPref] = useState<Bucket | null>(null);
   const [profile, setProfile] = useState("");
   const [ready, setReady] = useState(mock);
@@ -73,6 +75,14 @@ export function useDashboard(transport: Transport = realTransport, mock = false,
   const [nonce, setNonce] = useState(0); // bumped by every stream hint and by reload()
 
   const firstTs = typeof model?.summary.first_ts === "number" ? model.summary.first_ts : null;
+  // the first model decides the default range once: a log whose newest record is old would open on an empty overview
+  const lastTs = typeof model?.summary.last_ts === "number" ? model.summary.last_ts : null;
+  useEffect(() => {
+    if (rangeSettled.current || !model) return;
+    rangeSettled.current = true;
+    const preset = defaultPreset(lastTs, Date.now() / 1000);
+    if (preset !== "7d") setRangeState({ kind: "preset", preset });
+  }, [model, lastTs]);
   const effBucket = (r: Resolved) => fitBucket(r.from, r.to, bucketPref ?? defaultBucket(r.from, r.to));
   const [resolved, setResolved] = useState<Resolved>(() => resolveRange(range, Date.now() / 1000, null));
   const [bucket, setBucketEff] = useState<Bucket>(() => effBucket(resolved));

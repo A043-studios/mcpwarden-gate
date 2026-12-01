@@ -27,6 +27,12 @@ export function dayStart(day: string): number {
   return Number.isNaN(d.getTime()) ? NaN : Math.floor(d.getTime() / 1000);
 }
 
+/** Range shown before the person chose one: the last 7 days, but "all" when the log's newest record is older than that
+ *  (a copied or demo log would otherwise open on an empty overview). */
+export function defaultPreset(lastTs: number | null | undefined, nowS: number): RangePreset {
+  return typeof lastTs === "number" && Number.isFinite(lastTs) && nowS - lastTs > SPAN["7d"] ? "all" : "7d";
+}
+
 /** `firstTs`: first timestamp in the log, for "Alles". */
 export function resolveRange(choice: RangeChoice, nowS: number, firstTs: number | null): Resolved {
   const now = ceilMinute(nowS);
