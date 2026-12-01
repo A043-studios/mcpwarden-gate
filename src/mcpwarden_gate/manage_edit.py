@@ -8,12 +8,11 @@ Three primitives only: (A) replace or add the value of a key in a simply written
 from __future__ import annotations
 
 import re
-import time
 import tomllib
 from pathlib import Path
 
 from . import manage_grammar as G
-from .manage_lexer import (TIME_BUDGET_S, Arr, Lexed, check_consistency, lex, line_kinds, parse_array_span,
+from .manage_lexer import (Arr, Lexed, check_consistency, lex, line_kinds, parse_array_span,
                            related, unsafe, under_array)
 from .manage_types import EditResult, ManageError
 
@@ -187,20 +186,74 @@ def _apply_one(text: bytes, action: tuple, eol: bytes, base_line: int) -> bytes:
     return out
 
 
+def _remove_all(text: bytes, action: tuple, base_line: int) -> bytes:
+    """Remove EVERY element that matches, in one pass over one parse (linear). The result is byte-identical to cutting
+    the matches one at a time from the back (3.2 "Arrays im Einzelnen"; ``_remove_all_slow``, kept as the reference of
+    the differential test): a run of neighbours that are cut together is one cut, as the sequence of single cuts would
+    leave it."""
+    try:
+        arr = parse_array_span(text)
+    except ManageError as exc:
+        raise unsafe((exc.line or 1) + base_line - 1) from None
+    cls = _classify(text, arr, base_line)
+    elems = arr.elems
+    idx = [i for i, e in enumerate(elems) if _matches(action, e.value or "")]
+    if not idx:
+        return text
+    if len(idx) == len(elems):
+        return b"[]"
+    runs: list[tuple[int, int]] = []
+    for i in idx:
+        if runs and runs[-1][1] == i - 1:
+            runs[-1] = (runs[-1][0], i)
+        else:
+            runs.append((i, i))
+    cuts: list[tuple[int, int]] = []
+    n = len(elems)
+    for a, z in runs:
+        if cls == "single":
+            if z + 1 < n:
+                cuts.append((elems[a].start, elems[z + 1].start))
+            else:
+                cuts.append((elems[a - 1].end, elems[z].end))
+            continue
+        for k in range(a, z + 1):
+            e = elems[k]
+            cuts.append((_line_start(text, e.start), _line_end(text, e.start)))
+        if z == n - 1:
+            e = elems[z]
+            le = _line_end(text, e.start)
+            if b"," not in text[e.end:le]:             # the last line had no comma: the line before the run loses its own
+                p = elems[a - 1]
+                comma = text.find(b",", p.end, _line_end(text, p.start))
+                if comma >= 0:
+                    cuts.append((comma, comma + 1))
+    cuts.sort()
+    out = bytearray()
+    pos = 0
+    for s_, e_ in cuts:
+        out += text[pos:s_]
+        pos = max(pos, e_)
+    out += text[pos:]
+    return bytes(out)
+
+
+def _remove_all_slow(text: bytes, action: tuple, eol: bytes, base_line: int) -> bytes:
+    """The reference: one cut at a time, each time from a new parse (quadratic). Only the differential test uses it."""
+    while True:
+        new = _apply_one(text, action, eol, base_line)
+        if new == text:
+            return text
+        text = new
+
+
 def transform_array(text: bytes, actions: list[tuple], eol: bytes, base_line: int) -> bytes:
     """Apply ``actions`` one after the other to the text of one array (``[`` to ``]``)."""
-    deadline = time.monotonic() + TIME_BUDGET_S
     for action in actions:
         if action[0] == "add":
             text = _apply_one(text, action, eol, base_line)
         else:
-            while True:
-                new = _apply_one(text, action, eol, base_line)
-                if new == text:
-                    break
-                text = new
-                if time.monotonic() > deadline:         # a hostile array of many equal entries: one cut at a time
-                    raise unsafe(base_line)
+            text = _remove_all(text, action, base_line)
     return text
 
 
@@ -243,11 +296,24 @@ def _spans(lx: Lexed, kinds: dict[int, str], table: tuple[str, ...]) -> list[tup
     return out
 
 
-def _check_touched(lx: Lexed, touched: list[tuple[str, ...]]) -> None:
+def _check_touched(lx: Lexed, touched: list[tuple[str, ...]], deletes: list[tuple[str, ...]] | None = None) -> None:
+    """3.1 rule (3): an element of ``D`` in a prefix relation with a touched path refuses the change. Exception (3.1.1,
+    Fassung 4.1): a table that is DELETED whole takes the inline tables (``key = {...}`` as a value) written inside
+    its own spans with it, so those do not refuse (a server with ``http_headers = {...}`` is removable). A table that
+    a dotted KEY defines, one defined from outside the spans, and the table itself or above it, still refuse."""
+    spans: dict[tuple[str, ...], list[tuple[int, int]]] = {}
+    for t in deletes or []:
+        try:
+            spans[t] = _spans(lx, line_kinds(lx), t)
+        except ManageError:
+            pass
     for t in touched:
         for p, ln in lx.dotted.items():
-            if not under_array(lx, p) and related(t, p):
-                raise unsafe(ln)
+            if under_array(lx, p) or not related(t, p):
+                continue
+            if len(p) > len(t) and p not in lx.keyed and t in spans and any(s <= lx.line_start(ln) < e for s, e in spans[t]):
+                continue
+            raise unsafe(ln)
         for p, ln in lx.array_tables.items():
             if related(t, p):
                 raise unsafe(ln)
@@ -270,7 +336,7 @@ def edit(old: bytes, ops: list, policy_path: Path) -> EditResult:
         raise unsafe(1) from None
     check_consistency(lx, raw)
     targets, deletes, touched = plan(raw, ops)
-    _check_touched(lx, touched)
+    _check_touched(lx, touched, deletes)
     kinds = line_kinds(lx)
     eol = lx.eol
     edits: list[tuple[int, int, bytes]] = []
