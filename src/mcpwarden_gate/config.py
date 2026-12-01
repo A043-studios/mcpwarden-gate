@@ -99,6 +99,8 @@ class ServerConfig:
     http_headers: dict[str, str] = field(default_factory=dict)   # extra headers; may contain ${VAR}
     tls_verify: bool = True              # False only for loopback (http_tls_insecure = true in TOML)
     http_timeout: int = 30               # connect+read timeout in seconds (1–300)
+    # B5: sandbox
+    sandbox: str = "none"                # none | auto | strict
 
 
 @dataclass
@@ -202,11 +204,15 @@ class Policy:
                 raise ValueError(f"{sname}: env must be a table of strings")
             env_passthrough = _str_list(s.get("env_passthrough", []), f"{sname}: env_passthrough")
             egress_allow_resources = _str_list(s.get("egress_allow_resources", []), f"{sname}: egress_allow_resources")
+            sandbox_raw = s.get("sandbox", "none")
+            if not isinstance(sandbox_raw, str) or sandbox_raw not in ("none", "auto", "strict"):
+                raise ValueError(f"{sname}: sandbox must be 'none', 'auto' or 'strict' (got {sandbox_raw!r})")
             if has_command:
                 command = _str_list(s["command"], f"{sname}: command")
                 servers[name] = ServerConfig(name=name, command=command, trust=trust, env=dict(env), tools=tools,
                                              env_passthrough=env_passthrough,
-                                             egress_allow_resources=egress_allow_resources)
+                                             egress_allow_resources=egress_allow_resources,
+                                             sandbox=sandbox_raw)
             else:
                 # HTTP upstream
                 url = _str(s["url"], f"{sname}: url")
@@ -304,7 +310,7 @@ _GATEWAY_KEYS = {"root", "egress_allow", "owner", "lockfile", "audit_log", "max_
                  "max_rejected", "approval_timeout", "initial_labels", "state_dir", "state_dir_unsafe_ok",
                  "forward_server_logs", "http_private_allow"}
 _SERVER_KEYS = {"command", "trust", "env", "tools", "env_passthrough", "egress_allow_resources",
-                "url", "http_headers", "http_timeout", "http_tls_insecure"}
+                "url", "http_headers", "http_timeout", "http_tls_insecure", "sandbox"}
 _TOOL_KEYS = {"labels", "effect", "recipient_args", "path_args", "owner_reply_ok"}
 
 
