@@ -37,9 +37,10 @@ from pathlib import Path
 
 from .audit import Audit
 from .config import Policy, policy_warnings
+from .http_upstream import HttpUpstream, resolve_headers
 from .inbox import InboxError
-from .pinning import (LockFile, LockFileError, command_fingerprint, screen_description, tool_fingerprint,
-                      resource_fingerprint, resource_template_fingerprint, prompt_fingerprint)
+from .pinning import (LockFile, LockFileError, command_fingerprint, url_fingerprint, screen_description,
+                      tool_fingerprint, resource_fingerprint, resource_template_fingerprint, prompt_fingerprint)
 from .policy import derive, recipient_fields
 from .stdio import Upstream
 
@@ -61,31 +62,106 @@ def _list_safe(up, method: str, key: str) -> list:
         return []
 
 
-def _collect(policy: Policy, skip: set[str] = frozenset()) -> dict[str, tuple[list[str], dict, list[dict], list[dict], list[dict], list[dict]]]:
+def _collect(policy: Policy, skip: set[str] = frozenset(),
+             audit: "Audit | None" = None) -> dict[str, tuple[list[str], dict, list[dict], list[dict], list[dict], list[dict]]]:
     out = {}
     for name, srv in policy.servers.items():
         if name in skip:
             continue
-        up = Upstream(name, srv.command, env=srv.env, cwd=str(policy.base_dir), env_passthrough=srv.env_passthrough)
-        try:
-            up.initialize()
-            tools = up.list_tools()
-            resources = _list_safe(up, "resources/list", "resources")
-            templates = _list_safe(up, "resources/templates/list", "resourceTemplates")
-            prompts = _list_safe(up, "prompts/list", "prompts")
-            out[name] = (srv.command, srv.env, tools, resources, templates, prompts)
-        finally:
-            up.close()
+        if srv.transport == "http":
+            result = _collect_http(policy, name, srv, audit=audit)
+            if result is not None:
+                out[name] = result
+        else:
+            up = Upstream(name, srv.command, env=srv.env, cwd=str(policy.base_dir),
+                          env_passthrough=srv.env_passthrough)
+            try:
+                up.initialize()
+                tools = up.list_tools()
+                resources = _list_safe(up, "resources/list", "resources")
+                templates = _list_safe(up, "resources/templates/list", "resourceTemplates")
+                prompts = _list_safe(up, "prompts/list", "prompts")
+                out[name] = (srv.command, srv.env, tools, resources, templates, prompts)
+                if audit:
+                    from .stdio import PROTOCOL_VERSION
+                    audit.log("upstream_connected", server=name, transport="stdio",
+                              url_fingerprint="", protocol_version=PROTOCOL_VERSION)
+            finally:
+                up.close()
     return out
 
 
+def _collect_http(policy: Policy, name: str, srv, audit: "Audit | None" = None):
+    """Connect to one HTTP upstream, probe it, return collected data or None on error.
+    Writes upstream_connected / upstream_error to audit if provided."""
+    from .sanitize import host_allowed
+    from urllib.parse import urlparse as _urlparse
+
+    assert srv.url is not None
+    url_fp = url_fingerprint(srv.url)
+
+    # Egress check
+    parsed = _urlparse(srv.url)
+    host = (parsed.hostname or "").lower()
+    if not host_allowed(host, policy.egress_allow):
+        if audit:
+            audit.log("upstream_error", server=name, transport="http",
+                      reason="host_not_allowed", url_fingerprint=url_fp)
+        print(f"[mcpwarden-gate] error: server '{_safe(name)}': host {host!r} not in egress_allow",
+              file=__import__("sys").stderr)
+        return None
+
+    # Resolve env headers
+    try:
+        resolved_headers = resolve_headers(srv.http_headers, srv.env_passthrough, server_name=name)
+    except ValueError as exc:
+        if audit:
+            audit.log("upstream_error", server=name, transport="http",
+                      reason="missing_env_var", url_fingerprint=url_fp)
+        print(f"[mcpwarden-gate] error: {_safe(str(exc))}", file=__import__("sys").stderr)
+        return None
+
+    up = HttpUpstream(name, srv.url, resolved_headers,
+                      tls_verify=srv.tls_verify, timeout=float(srv.http_timeout))
+    try:
+        up.initialize()
+        tools = up.list_tools()
+        resources = _list_safe(up, "resources/list", "resources")
+        templates = _list_safe(up, "resources/templates/list", "resourceTemplates")
+        prompts = _list_safe(up, "prompts/list", "prompts")
+        if audit:
+            from .stdio import PROTOCOL_VERSION
+            pv = up.server_info.get("version", "") or PROTOCOL_VERSION
+            audit.log("upstream_connected", server=name, transport="http",
+                      url_fingerprint=url_fp, protocol_version=pv,
+                      **({"tls_insecure": True} if not srv.tls_verify else {}))
+        return ([], srv.env, tools, resources, templates, prompts)
+    except Exception as exc:
+        reason = str(exc)
+        for prefix in ("redirect_blocked", "redirect_loop", "tls_error",
+                       "connection_refused", "http_error", "protocol_error"):
+            if reason.startswith(prefix):
+                reason = prefix
+                break
+        if audit:
+            audit.log("upstream_error", server=name, transport="http",
+                      reason=reason, url_fingerprint=url_fp)
+        print(f"[mcpwarden-gate] error: server '{_safe(name)}': {_safe(str(exc))}", file=__import__("sys").stderr)
+        return None
+    finally:
+        up.close()
+
+
 def _cmd_state(policy: Policy, lock: LockFile | None, name: str) -> str:
-    """'-' (no lock file), 'NEW', 'CHANGED' or 'ok': the start command of a server against the lock."""
+    """'-' (no lock file), 'NEW', 'CHANGED' or 'ok': the start command/url of a server against the lock."""
     if not lock:
         return "-"
     if name not in lock.servers:
         return "NEW"
     srv = policy.servers[name]
+    if srv.transport == "http":
+        assert srv.url is not None
+        return "ok" if lock.url_ok(name, url_fingerprint(srv.url)) else "CHANGED"
     return "ok" if lock.command_ok(name, command_fingerprint(srv.command, srv.env, srv.env_passthrough)) else "CHANGED"
 
 
@@ -116,7 +192,10 @@ def review(policy: Policy, start_changed: bool = False) -> int:
     for name, srv in policy.servers.items():
         state = cmd_state(name)
         drift += state in ("NEW", "CHANGED")
-        print(f"\n{name}  ({srv.trust})  command: {' '.join(srv.command)}  [{state}]")
+        if srv.transport == "http":
+            print(f"\n{name}  ({srv.trust})  url: [http-upstream]  [{state}]")
+        else:
+            print(f"\n{name}  ({srv.trust})  command: {' '.join(srv.command)}  [{state}]")
         if name in held:
             print("           not started. Check the command, then run: " + ("lock" if not lock else "review --start-changed"))
             continue
@@ -798,34 +877,62 @@ def test_cmd(policy: Policy, profile: str) -> int:
 
 
 def lock(policy: Policy, start_changed: bool = False) -> int:
-    """Pin the tool definitions and start commands of the servers. With a lock file, a server whose
-    command is new or differs from it is neither started nor pinned unless ``start_changed`` says
-    the command was checked. The first lock (no lock file) has nothing to compare with: it starts
-    every server, after naming the commands, because pinning is what that run is for."""
+    """Pin the tool definitions and start commands/URLs of the servers."""
     old = LockFile.load(policy.lockfile)
     held = set() if (old is None or start_changed) else \
         {n for n in policy.servers if _cmd_state(policy, old, n) != "ok"}
     for name, srv in policy.servers.items():
         if name not in held:
-            print(f"starting {name}: {' '.join(srv.command)}")
-    servers = _collect(policy, skip=held)
+            if srv.transport == "http":
+                print(f"connecting {name}: [http-upstream]")
+            else:
+                print(f"starting {name}: {' '.join(srv.command)}")
+
+    # Create audit so upstream_connected/upstream_error events are written
+    audit = Audit.for_policy(policy) if policy.audit_log else None
+
+    servers = _collect(policy, skip=held, audit=audit)
+
+    # Check if any HTTP server failed (host_not_allowed → exit 2)
+    # _collect_http writes to audit and prints stderr; for mandatory egress failures we exit 2
+    failed_http: list[str] = []
+    for name, srv in policy.servers.items():
+        if srv.transport == "http" and name not in held and name not in servers:
+            failed_http.append(name)
+
     data = {name: old.servers[name] for name in policy.servers if old and name in held and name in old.servers}
-    data.update({name: {"command": command_fingerprint(argv, env, policy.servers[name].env_passthrough),
-                        "tools": {t["name"]: tool_fingerprint(t) for t in tools},
-                        "resources": {r["uri"]: resource_fingerprint(r) for r in resources
-                                      if isinstance(r, dict) and isinstance(r.get("uri"), str)},
-                        "resource_templates": {t2["uriTemplate"]: resource_template_fingerprint(t2) for t2 in templates
-                                               if isinstance(t2, dict) and isinstance(t2.get("uriTemplate"), str)},
-                        "prompts": {p["name"]: prompt_fingerprint(p) for p in prompts
-                                    if isinstance(p, dict) and isinstance(p.get("name"), str)}}
-                 for name, (argv, env, tools, resources, templates, prompts) in servers.items()})
+    for name, (argv, env, tools, resources, templates, prompts) in servers.items():
+        srv = policy.servers[name]
+        if srv.transport == "http":
+            assert srv.url is not None
+            entry: dict = {
+                "transport": "http",
+                "url_fingerprint": url_fingerprint(srv.url),
+                "tools": {t["name"]: tool_fingerprint(t) for t in tools},
+            }
+        else:
+            entry = {
+                "command": command_fingerprint(argv, env, policy.servers[name].env_passthrough),
+                "tools": {t["name"]: tool_fingerprint(t) for t in tools},
+            }
+        entry["resources"] = {r["uri"]: resource_fingerprint(r) for r in resources
+                               if isinstance(r, dict) and isinstance(r.get("uri"), str)}
+        entry["resource_templates"] = {t2["uriTemplate"]: resource_template_fingerprint(t2) for t2 in templates
+                                        if isinstance(t2, dict) and isinstance(t2.get("uriTemplate"), str)}
+        entry["prompts"] = {p["name"]: prompt_fingerprint(p) for p in prompts
+                            if isinstance(p, dict) and isinstance(p.get("name"), str)}
+        data[name] = entry
+
     data = {n: data[n] for n in policy.servers if n in data}
     if servers or not held:
         LockFile(data).save(policy.lockfile)
         print(f"Pinned {sum(len(v['tools']) for v in data.values())} tools from {len(data)} servers in {policy.lockfile.name}")
+    if failed_http:
+        print("Failed to connect (exit 2): " + ", ".join(_safe(n) for n in sorted(failed_http)), file=__import__("sys").stderr)
+        return 2
     if held:
-        print("Not started and not pinned (command is new or differs from the lock file): " + ", ".join(sorted(held))
-              + ". Check the command, then run: lock --start-changed")
+        print("Not started and not pinned (command/url is new or differs from the lock file): " + ", ".join(sorted(held))
+              + ". Check the command/url, then run: lock --start-changed")
         return 1
     return 0
 

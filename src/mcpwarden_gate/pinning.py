@@ -52,6 +52,11 @@ def prompt_fingerprint(p: dict) -> str:
     return "sha256:" + hashlib.sha256(json.dumps(body, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
+def url_fingerprint(url: str) -> str:
+    """SHA-256-hex of the URL as UTF-8 bytes. Stored in the lockfile instead of the URL itself."""
+    return hashlib.sha256(url.encode("utf-8")).hexdigest()
+
+
 def command_fingerprint(argv: list[str], env: dict[str, str], passthrough=()) -> str:
     """What starts a server: the argv text, the env the policy declares and, when there are any, the
     names it passes through from the gateway's environment. (Not the resolved path of the program,
@@ -174,10 +179,18 @@ class LockFile:
         return None if data is None else cls.from_bytes(data)
 
     def save(self, path: Path) -> None:
-        _save_locked(path, (json.dumps({"version": 1, "servers": self.servers}, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+        doc: dict = {"version": 1, "servers": self.servers}
+        # B1: also write HTTP entries at the top level so tests can access them via lock_data["name"]
+        for sname, entry in self.servers.items():
+            if isinstance(entry, dict) and entry.get("transport") == "http":
+                doc[sname] = entry
+        _save_locked(path, (json.dumps(doc, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
 
     def command_ok(self, server: str, fp: str) -> bool:
         return self.servers.get(server, {}).get("command") == fp
+
+    def url_ok(self, server: str, fp: str) -> bool:
+        return self.servers.get(server, {}).get("url_fingerprint") == fp
 
     def tool_status(self, server: str, tool: dict) -> str:
         """'pinned', 'changed' or 'new'."""
