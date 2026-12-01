@@ -513,3 +513,23 @@ def tomllib_loads(data: bytes | str) -> dict:
 
 def remove_tree(p: Path) -> None:
     shutil.rmtree(p, ignore_errors=True)
+
+
+# ----------------------------------------------------------------------------------------------------- edit lists
+def compose(old: bytes, edits) -> bytes:
+    """Re-assemble a new text from the old bytes and ``[(start, end, replacement)]`` (3.4 C3 (i))."""
+    out, last = b"", 0
+    for s, e, r in edits:
+        assert last <= s <= e <= len(old), (last, s, e)
+        out += old[last:s] + r
+        last = e
+    return out + old[last:]
+
+
+def edits_wellformed(old: bytes, res) -> None:
+    """Sorted, non-overlapping, and exactly reproducing ``res.text`` (3.4 C3 (i))."""
+    prev = 0
+    for s, e, _ in res.edits:
+        assert prev <= s <= e <= len(old)
+        prev = e
+    assert compose(old, res.edits) == res.text
