@@ -2,9 +2,8 @@
 # mcpwarden-ui – local, read-only dashboard for the mcpwarden-gate audit log.
 #
 # Pin to a digest for reproducible production builds:
-#   docker pull python:3.12-slim
-#   docker inspect python:3.12-slim --format '{{index .RepoDigests 0}}'
-#   # then set PYTHON_DIGEST in ops/base-images.env and re-run the build
+#   docker buildx imagetools inspect python:3.12-slim      # the index digest (multi-architecture)
+#   # then set PYTHON_REF in ops/base-images.env and build with --build-arg PYTHON_REF="$PYTHON_REF"
 #
 # Build (from repo root):
 #   docker build -f Dockerfile.ui -t mcpwarden-ui .
@@ -17,13 +16,13 @@
 #
 # See docker-compose.demo.yml for the full demo.
 
-ARG PYTHON_IMAGE=python:3.12-slim
-# Leave PYTHON_DIGEST empty to use the tag only; set it to pin by digest, e.g.:
-#   --build-arg PYTHON_DIGEST=sha256:abc123...
-ARG PYTHON_DIGEST=
+# The whole base reference is one build argument, so a digest pin is part of it:
+#   --build-arg PYTHON_REF=python:3.12-slim@sha256:<digest>      (ops/base-images.env holds the value)
+# Without the argument the tag alone is used (local development).
+ARG PYTHON_REF=python:3.12-slim
 
 # ── stage 1: install ──────────────────────────────────────────────────────────
-FROM python:3.12-slim AS builder
+FROM ${PYTHON_REF} AS builder
 
 WORKDIR /build
 
@@ -33,13 +32,13 @@ COPY src/ src/
 RUN pip install --no-cache-dir --no-deps --prefix=/install .
 
 # Install mcpwarden-ui (depends on the kernel installed above)
-COPY ui/pyproject.toml ui/README.md ui/
+COPY ui/pyproject.toml ui/
 COPY ui/src/ ui/src/
 RUN PYTHONPATH=/install/lib/python$(python3 -c 'import sys; print(".".join(map(str, sys.version_info[:2])))')/site-packages \
     pip install --no-cache-dir --no-deps --prefix=/install ./ui
 
 # ── stage 2: final ────────────────────────────────────────────────────────────
-FROM python:3.12-slim
+FROM ${PYTHON_REF}
 
 LABEL org.opencontainers.image.title="mcpwarden-ui" \
       org.opencontainers.image.description="Local, read-only dashboard for the mcpwarden-gate audit log" \
