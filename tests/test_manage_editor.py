@@ -154,9 +154,9 @@ FIXTURES = {
     "weird_header_far_away": (mk.BASE.replace("[servers.x]", '[ servers . "x" ]'), mk.add_egress("b.example"),
                               mk.BASE.replace("[servers.x]", '[ servers . "x" ]').replace(
                                   'egress_allow = ["a.example"]', 'egress_allow = ["a.example", "b.example"]')),
-    "header_like_text_in_comments": (mk.BASE.replace("[profiles.p1]", "# [profiles.p1]\n# x \x85 [profiles.p1]\n# y   [servers.evil]\n[profiles.p1]"),
+    "header_like_text_in_comments": (mk.BASE.replace("[profiles.p1]", "# [profiles.p1]\n# x \x85 [profiles.p1]\n# y \u2028 [servers.evil]\n[profiles.p1]"),
                                      mk.disallow_tool("p1", "x.a"),
-                                     mk.BASE.replace("[profiles.p1]", "# [profiles.p1]\n# x \x85 [profiles.p1]\n# y   [servers.evil]\n[profiles.p1]").replace(
+                                     mk.BASE.replace("[profiles.p1]", "# [profiles.p1]\n# x \x85 [profiles.p1]\n# y \u2028 [servers.evil]\n[profiles.p1]").replace(
                                          _P1, 'allow = ["y.b"]')),
     "header_like_text_in_array_string": (mk.BASE.replace(_P1, 'allow = ["x.a", "[servers.evil]", "y.b"]'), mk.disallow_tool("p1", "x.a"),
                                          mk.BASE.replace(_P1, 'allow = ["[servers.evil]", "y.b"]')),
@@ -309,9 +309,9 @@ def test_T07_edge_case_triple_quote_followed_by_two_quotes():
 
 
 def test_T07_unicode_separators_do_not_split_lines():
-    base = mk.BASE.replace('owner = "o@example.org"', 'owner = "o @example.org"')
-    text = base.replace("[controls]", "# x \x85 [servers.evil]\n# y   [profiles.p1]\n[controls]")
-    assert tomllib.loads(text)["gateway"]["owner"] == "o @example.org"
+    base = mk.BASE.replace('owner = "o@example.org"', 'owner = "o\u2028@example.org"')
+    text = base.replace("[controls]", "# x \x85 [servers.evil]\n# y \u2028 [profiles.p1]\n[controls]")
+    assert tomllib.loads(text)["gateway"]["owner"] == "o\u2028@example.org"
     res = call_edit(text.encode(), [mk.add_egress("b.example")])
     assert res.text.decode() == text.replace('egress_allow = ["a.example"]', 'egress_allow = ["a.example", "b.example"]')
 
@@ -531,7 +531,7 @@ def test_T08_independence_of_model_and_oracle_at_runtime():
 
 
 # ------------------------------------------------------------------------------------------ T-9 fuzz
-COMMENTS = ["# plain", "# [servers.evil]", "# x \x85 [servers.evil]", "# y   [profiles.p1]", "#\t[profiles.p2]",
+COMMENTS = ["# plain", "# [servers.evil]", "# x \x85 [servers.evil]", "# y \u2028 [profiles.p1]", "#\t[profiles.p2]",
             "# ''' [gateway]", '# """ [gateway]', "# allow = [\"x.zz\"]", "# egress_allow = [\"evil.example\"]"]
 
 
@@ -575,7 +575,7 @@ def gen_policy(rng: random.Random):
         if style == "weird":
             flags["gateway"] = False
         lines.append("[gateway]" if style == "normal" else '[ "gateway" ]')
-        lines.append('owner = "o @example.org"' if rng.random() < 0.3 else 'owner = "o@example.org"')
+        lines.append('owner = "o\u2028@example.org"' if rng.random() < 0.3 else 'owner = "o@example.org"')
         lines.append("egress_allow = " + ee + rng.choice(["", "  # t", ""]))
         if plain and plain[-1] is False:
             flags["gateway"] = False
@@ -718,7 +718,7 @@ def test_T09_fuzz_negative_names_never_reach_the_file(tmp_path, monkeypatch):
     before = env.policy.read_bytes()
     rng = random.Random(9)
     invalid_chars = set("\"\\][#=\n\r \t\x85\u2028\x00\u202e\u0430'\ud800")
-    atoms = ['"', "\\", "]", "[", "#", "=", "\n", "\r", " ", "\t", "\x85", " ", "\x00", "‮", "а", "'", "\ud800",
+    atoms = ['"', "\\", "]", "[", "#", "=", "\n", "\r", " ", "\t", "\x85", "\u2028", "\x00", "\u202e", "\u0430", "'", "\ud800",
              "x]\n[servers.evil", "a\"\n[servers.evil]\ncommand = [\"sh\"]\n#"]
     for _ in range(400):
         bad = "".join(rng.choice(atoms + ["a", "b", "."]) for _ in range(rng.randrange(1, 6)))
