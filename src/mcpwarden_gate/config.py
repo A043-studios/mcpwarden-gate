@@ -13,10 +13,56 @@ from __future__ import annotations
 import difflib
 import hashlib
 import os
+import re as _re
 import stat
 import tomllib
 from dataclasses import dataclass, field, fields
 from pathlib import Path
+
+_ENV_VAR_RE = _re.compile(r'\$\{([^}]+)\}')
+
+
+def _is_loopback_host(host: str) -> bool:
+    """True if host is a loopback address (127.x, ::1, localhost)."""
+    import ipaddress
+    h = host.lower().strip("[]")
+    if h in ("localhost", ""):
+        return True
+    try:
+        ip = ipaddress.ip_address(h)
+    except ValueError:
+        return False
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return ip.is_loopback
+
+
+def _is_private_host(host: str) -> bool:
+    """True if host is a private (non-loopback) IP literal.
+
+    Checks RFC-1918 (10/8, 172.16/12, 192.168/16), link-local (169.254/16),
+    and IPv6 ULA (fc00::/7). Loopback is not considered private here.
+    Returns False for hostnames (not IP literals) — DNS-based checks are not done
+    at load time (see docs/b1-limits.md § DNS rebinding residual risk).
+    """
+    import ipaddress
+    h = host.lower().strip("[]")
+    try:
+        ip = ipaddress.ip_address(h)
+    except ValueError:
+        return False  # not an IP literal
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    if ip.is_loopback:
+        return False
+    _private_nets = [
+        ipaddress.ip_network("10.0.0.0/8"),
+        ipaddress.ip_network("172.16.0.0/12"),
+        ipaddress.ip_network("192.168.0.0/16"),
+        ipaddress.ip_network("169.254.0.0/16"),
+        ipaddress.ip_network("fc00::/7"),
+    ]
+    return any(ip in net for net in _private_nets)
 
 EFFECTS = ("none", "communication", "state", "destructive")
 TRUSTS = ("internal", "third_party")
@@ -41,12 +87,18 @@ class ToolPolicy:
 @dataclass
 class ServerConfig:
     name: str
-    command: list[str]
+    command: list[str] = field(default_factory=list)
     trust: str = "third_party"            # internal | third_party
     env: dict[str, str] = field(default_factory=dict)
     tools: dict[str, ToolPolicy] = field(default_factory=dict)
     env_passthrough: list[str] = field(default_factory=list)   # gateway env names this server may see
     egress_allow_resources: list[str] = field(default_factory=list)   # extra schemes for resource URI egress
+    # B1: HTTP upstream transport
+    transport: str = "stdio"              # stdio | http
+    url: str | None = None               # required when transport=http
+    http_headers: dict[str, str] = field(default_factory=dict)   # extra headers; may contain ${VAR}
+    tls_verify: bool = True              # False only for loopback (http_tls_insecure = true in TOML)
+    http_timeout: int = 30               # connect+read timeout in seconds (1–300)
 
 
 @dataclass
@@ -107,6 +159,7 @@ class Policy:
         _keys(raw, {"gateway", "servers", "profiles", "controls"}, "policy file", "section")
         gw = _table(raw.get("gateway", {}), "[gateway]")
         _keys(gw, _GATEWAY_KEYS, "[gateway]")
+        http_private_allow = _bool(gw.get("http_private_allow", False), "http_private_allow")
         servers = {}
         for name, s in _table(raw.get("servers", {}), "[servers]").items():
             if "." in name:
@@ -114,8 +167,12 @@ class Policy:
             sname = _name(name)
             s = _table(s, f"[servers.{sname}]")
             _keys(s, _SERVER_KEYS, f"[servers.{sname}]")
-            if "command" not in s:
-                raise ValueError(f"[servers.{sname}]: command is missing")
+            has_command = "command" in s
+            has_url = "url" in s
+            if has_command and has_url:
+                raise ValueError(f"[servers.{sname}]: url and command are mutually exclusive; set one or the other")
+            if not has_command and not has_url:
+                raise ValueError(f"[servers.{sname}]: either command or url must be set")
             tools = {}
             for tname, t in _table(s.get("tools", {}), f"[servers.{sname}.tools]").items():
                 where = f"{sname}.{_name(tname)}"
@@ -140,15 +197,61 @@ class Policy:
             trust = s.get("trust", "third_party")
             if not isinstance(trust, str) or trust not in TRUSTS:
                 raise ValueError(f"{sname}: trust must be one of {', '.join(TRUSTS)} (got a {_type(trust)})")
-            command = _str_list(s["command"], f"{sname}: command")
             env = s.get("env", {})
             if not isinstance(env, dict) or not all(isinstance(v, str) for v in env.values()):
                 raise ValueError(f"{sname}: env must be a table of strings")
-            servers[name] = ServerConfig(name=name, command=command, trust=trust, env=dict(env), tools=tools,
-                                         env_passthrough=_str_list(s.get("env_passthrough", []),
-                                                                   f"{sname}: env_passthrough"),
-                                         egress_allow_resources=_str_list(s.get("egress_allow_resources", []),
-                                                                          f"{sname}: egress_allow_resources"))
+            env_passthrough = _str_list(s.get("env_passthrough", []), f"{sname}: env_passthrough")
+            egress_allow_resources = _str_list(s.get("egress_allow_resources", []), f"{sname}: egress_allow_resources")
+            if has_command:
+                command = _str_list(s["command"], f"{sname}: command")
+                servers[name] = ServerConfig(name=name, command=command, trust=trust, env=dict(env), tools=tools,
+                                             env_passthrough=env_passthrough,
+                                             egress_allow_resources=egress_allow_resources)
+            else:
+                # HTTP upstream
+                url = _str(s["url"], f"{sname}: url")
+                if not url.startswith("https://") and not url.startswith("http://"):
+                    raise ValueError(f"{sname}: url must start with https:// or http:// (got {url[:40]!r})")
+                if url.startswith("http://"):
+                    from urllib.parse import urlparse as _urlparse
+                    _parsed = _urlparse(url)
+                    _host = (_parsed.hostname or "").lower()
+                    if not _is_loopback_host(_host):
+                        raise ValueError(
+                            f"{sname}: http:// is only allowed for loopback addresses "
+                            f"(127.0.0.1, ::1, localhost); use https:// for remote servers")
+                # Private IP check (§2.5): block private IPs unless http_private_allow = true
+                from urllib.parse import urlparse as _urlparse
+                _priv_host = (_urlparse(url).hostname or "").lower()
+                if _is_private_host(_priv_host) and not http_private_allow:
+                    raise ValueError(
+                        f"{sname}: url points to a private IP address ({_priv_host!r}); "
+                        f"set http_private_allow = true in [gateway] to allow (§2.5)")
+                http_timeout_raw = s.get("http_timeout", 30)
+                if not isinstance(http_timeout_raw, int) or isinstance(http_timeout_raw, bool) \
+                        or http_timeout_raw < 1 or http_timeout_raw > 300:
+                    raise ValueError(f"{sname}: http_timeout must be an integer between 1 and 300")
+                http_tls_insecure = _bool(s.get("http_tls_insecure", False), f"{sname}: http_tls_insecure")
+                http_headers_raw = s.get("http_headers", {})
+                if not isinstance(http_headers_raw, dict) or not all(
+                        isinstance(k, str) and isinstance(v, str) for k, v in http_headers_raw.items()):
+                    raise ValueError(f"{sname}: http_headers must be a table of strings")
+                # Validate that all ${VAR} references in header values are in env_passthrough
+                _allowed_vars = set(env_passthrough)
+                for _hk, _hv in http_headers_raw.items():
+                    for _m in _ENV_VAR_RE.finditer(_hv):
+                        _var = _m.group(1)
+                        if _var not in _allowed_vars:
+                            raise ValueError(
+                                f"{sname}: http_headers[{_hk!r}]: "
+                                f"${{{_var}}} is not in env_passthrough (env_passthrough allowlist: "
+                                f"{sorted(_allowed_vars) or 'empty'})")
+                servers[name] = ServerConfig(
+                    name=name, command=[], trust=trust, env=dict(env), tools=tools,
+                    env_passthrough=env_passthrough, egress_allow_resources=egress_allow_resources,
+                    transport="http", url=url, http_headers=dict(http_headers_raw),
+                    tls_verify=not http_tls_insecure, http_timeout=http_timeout_raw,
+                )
         controls = _controls(_table(raw.get("controls", {}), "[controls]"))
         profiles = {}
         profile_resources: dict[str, list[str]] = {}
@@ -199,8 +302,9 @@ class Policy:
 
 _GATEWAY_KEYS = {"root", "egress_allow", "owner", "lockfile", "audit_log", "max_calls", "max_calls_per_tool",
                  "max_rejected", "approval_timeout", "initial_labels", "state_dir", "state_dir_unsafe_ok",
-                 "forward_server_logs"}
-_SERVER_KEYS = {"command", "trust", "env", "tools", "env_passthrough", "egress_allow_resources"}
+                 "forward_server_logs", "http_private_allow"}
+_SERVER_KEYS = {"command", "trust", "env", "tools", "env_passthrough", "egress_allow_resources",
+                "url", "http_headers", "http_timeout", "http_tls_insecure"}
 _TOOL_KEYS = {"labels", "effect", "recipient_args", "path_args", "owner_reply_ok"}
 
 

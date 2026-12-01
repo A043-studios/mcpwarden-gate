@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import json
 import queue
+import ssl
 import sys
 import threading
 import time
@@ -26,13 +27,15 @@ from urllib.parse import urlparse
 from . import approval, approve as readable
 from .audit import Audit, args_digest, audit_name
 from .config import Policy
+from .http_upstream import HttpUpstream, resolve_headers
 from .inbox import POLL_INTERVAL, Inbox, InboxError, Outcome, unsafe_location
-from .pinning import (VISIBLE_FIELDS, LockFile, command_fingerprint, read_lock_bytes,
+from .pinning import (VISIBLE_FIELDS, LockFile, command_fingerprint, url_fingerprint, read_lock_bytes,
                       resource_fingerprint, resource_template_fingerprint, prompt_fingerprint)
 from .policy import Decision, Session, ToolInfo, decide, derive, is_owner_reply, recipient_fields, record, _match_resource_allow
 from .sanitize import clean, destinations as audit_destinations, mark_untrusted, strip_foreign_links
 from .stdio import (MAX_ARG_CHARS, MAX_ARG_DEPTH, MAX_MESSAGE_CHARS, MAX_RESULT_CHARS, PROTOCOL_VERSION,
-                    STATELESS_VERSION, SUPPORTED_VERSIONS, RpcError, Upstream, read_message, write_message)
+                    STATELESS_VERSION, SUPPORTED_VERSIONS, RpcError, Upstream, UpstreamDisconnected,
+                    read_message, write_message)
 
 VERSION_KEY = "io.modelcontextprotocol/protocolVersion"
 CAPS_KEY = "io.modelcontextprotocol/clientCapabilities"
@@ -201,25 +204,107 @@ class Gateway:
                        gateway_version=SERVER_INFO["version"], protocol_version=self.protocol_version)
         self._started = True
         for name, srv in self.policy.servers.items():
-            if self.policy.controls.pinning:
-                if self.lock is None:
-                    # Starting a server is running its command, and nobody has pinned any: not without a lock.
-                    self._log("server_quarantined", server=name,
-                              reason="no lock file: review the commands, then run `mcpwarden-gate lock`")
-                    continue
-                fp = command_fingerprint(srv.command, srv.env, srv.env_passthrough)
-                if not self.lock.command_ok(name, fp):
-                    self._log("server_quarantined", server=name, reason="start command differs from lock file")
-                    continue
-            try:
-                up = Upstream(name, srv.command, env=srv.env, cwd=str(self.policy.base_dir),
-                              env_passthrough=srv.env_passthrough)
-                up.initialize()
-                self.upstreams[name] = up
-            except Exception as exc:   # a broken server must not take the gateway down
-                self._log("server_failed", server=name, reason=f"start_failed ({type(exc).__name__})")
+            if srv.transport == "http":
+                self._start_http_upstream(name, srv)
+            else:
+                self._start_stdio_upstream(name, srv)
         self.refresh_tools()
         self._startup_check_resources_prompts()
+
+    def _start_stdio_upstream(self, name: str, srv) -> None:
+        if self.policy.controls.pinning:
+            if self.lock is None:
+                self._log("server_quarantined", server=name,
+                          reason="no lock file: review the commands, then run `mcpwarden-gate lock`")
+                return
+            fp = command_fingerprint(srv.command, srv.env, srv.env_passthrough)
+            if not self.lock.command_ok(name, fp):
+                self._log("server_quarantined", server=name, reason="start command differs from lock file")
+                return
+        try:
+            up = Upstream(name, srv.command, env=srv.env, cwd=str(self.policy.base_dir),
+                          env_passthrough=srv.env_passthrough)
+            up.initialize()
+            self.upstreams[name] = up
+            self._log("upstream_connected", server=name, transport="stdio",
+                      url_fingerprint="", protocol_version=PROTOCOL_VERSION)
+        except Exception as exc:
+            self._log("server_failed", server=name, reason=f"start_failed ({type(exc).__name__})")
+
+    def _start_http_upstream(self, name: str, srv) -> None:
+        """Start an HTTP upstream. Fail-closed: any error ends the session (raises)."""
+        from .sanitize import host_allowed
+        from urllib.parse import urlparse as _urlparse
+
+        assert srv.url is not None
+        url_fp = url_fingerprint(srv.url)
+
+        # Pinning check: url_fingerprint must match the lock file
+        if self.policy.controls.pinning:
+            if self.lock is None:
+                self._log("server_quarantined", server=name,
+                          reason="no lock file: review the URL, then run `mcpwarden-gate lock`")
+                self._log("upstream_error", server=name, transport="http", reason="no_lock_file",
+                          url_fingerprint=url_fp)
+                raise RuntimeError(f"server '{name}': no lock file (pinning is on)")
+            if not self.lock.url_ok(name, url_fp):
+                self._log("server_quarantined", server=name, reason="URL fingerprint differs from lock file")
+                self._log("upstream_error", server=name, transport="http", reason="url_fingerprint_mismatch",
+                          url_fingerprint=url_fp)
+                raise RuntimeError(f"server '{name}': URL fingerprint differs from lock file")
+
+        # Egress check: URL host must be in egress_allow
+        parsed = _urlparse(srv.url)
+        host = (parsed.hostname or "").lower()
+        if not host_allowed(host, self.policy.egress_allow):
+            self._log("upstream_error", server=name, transport="http",
+                      reason="host_not_allowed", url_fingerprint=url_fp)
+            raise RuntimeError(f"server '{name}': host {host!r} not in egress_allow (host_not_allowed)")
+
+        # Warn about insecure TLS
+        if not srv.tls_verify:
+            print(f"[mcpwarden-gate] WARNING: server '{name}': http_tls_insecure=true "
+                  f"— TLS verification is disabled; use only in test environments", file=__import__("sys").stderr)
+
+        # Resolve env-var substitution in http_headers
+        try:
+            resolved_headers = resolve_headers(srv.http_headers, srv.env_passthrough, server_name=name)
+        except ValueError as exc:
+            self._log("upstream_error", server=name, transport="http",
+                      reason="missing_env_var", url_fingerprint=url_fp)
+            raise RuntimeError(str(exc)) from None
+
+        # Connect
+        try:
+            up = HttpUpstream(name, srv.url, resolved_headers,
+                              tls_verify=srv.tls_verify, timeout=float(srv.http_timeout))
+            up.initialize()
+        except RpcError as exc:
+            reason = exc.message
+            # Extract structured reason from message prefix
+            for prefix in ("redirect_blocked", "redirect_loop", "tls_error",
+                           "connection_refused", "http_error", "protocol_error",
+                           "initialize_rejected"):
+                if exc.message.startswith(prefix):
+                    reason = prefix
+                    break
+            self._log("upstream_error", server=name, transport="http",
+                      reason=reason, url_fingerprint=url_fp)
+            raise RuntimeError(f"server '{name}': {exc.message}") from None
+        except ssl.SSLError as exc:
+            self._log("upstream_error", server=name, transport="http",
+                      reason="tls_error", url_fingerprint=url_fp)
+            raise RuntimeError(f"server '{name}': TLS error: {exc}") from None
+        except OSError as exc:
+            self._log("upstream_error", server=name, transport="http",
+                      reason="connection_refused", url_fingerprint=url_fp)
+            raise RuntimeError(f"server '{name}': connection error: {exc}") from None
+
+        self.upstreams[name] = up
+        pv = up.server_info.get("version", "") or PROTOCOL_VERSION
+        self._log("upstream_connected", server=name, transport="http",
+                  url_fingerprint=url_fp, protocol_version=pv,
+                  **({"tls_insecure": True} if not srv.tls_verify else {}))
 
     def _startup_check_resources_prompts(self) -> None:
         """Check resources/list, resources/templates/list and prompts/list at startup vs. lockfile."""
@@ -516,8 +601,15 @@ class Gateway:
     def close(self) -> None:
         if self.inbox is not None:
             self.inbox.close()                  # the requests that are still open go with the gateway
-        for up in self.upstreams.values():
-            up.close()
+        for name, up in self.upstreams.items():
+            srv = self.policy.servers.get(name)
+            transport = getattr(srv, "transport", "stdio") if srv else "stdio"
+            try:
+                up.close()
+            except Exception:
+                pass
+            if transport == "http":
+                self._log("upstream_disconnected", server=name, transport="http", reason="session_ended")
 
     # ------------------------------------------------------------------ methods
     def handle(self, method: str, params: dict) -> dict:
@@ -978,6 +1070,16 @@ class Gateway:
             return _error_result(f"Server {info.server!r} is not running.")
         try:
             result = up.request("tools/call", {"name": info.name, "arguments": args})
+        except UpstreamDisconnected as exc:
+            # HTTP upstream dropped the connection: fail-closed, end the session
+            srv = self.policy.servers.get(info.server)
+            url_fp = ""
+            if srv and srv.transport == "http" and srv.url:
+                from .pinning import url_fingerprint as _url_fp
+                url_fp = _url_fp(srv.url)
+            self._log("upstream_disconnected", server=info.server, transport="http",
+                      reason=exc.reason, url_fingerprint=url_fp)
+            raise  # propagates through _dispatch (not caught by except Exception) → session ends
         except RpcError as e:
             # The server spoke: its error text reaches the model like a result, so it taints like one.
             record(info, self.session)
