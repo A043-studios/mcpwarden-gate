@@ -437,6 +437,7 @@ def run_cli_pty(args: list[str], *, answer: bytes | None = None, prompt: bytes =
     got = b""
     answered = False
     deadline = time.monotonic() + timeout
+    last_activity = time.monotonic()
     while time.monotonic() < deadline:
         r, _, _ = select.select([master], [], [], 0.2)
         if r:
@@ -447,9 +448,14 @@ def run_cli_pty(args: list[str], *, answer: bytes | None = None, prompt: bytes =
             if not chunk:
                 break
             got += chunk
+            last_activity = time.monotonic()
             if answer is not None and not answered and prompt in got:
                 os.write(master, answer)
                 answered = True
+        elif answer is not None and not answered and proc.poll() is None \
+                and time.monotonic() - last_activity > (2.5 if got else 6.0):
+            os.write(master, answer)                  # the prompt text is the builder's: answer when the terminal went quiet
+            answered = True
         elif proc.poll() is not None:
             # drain whatever is left, then stop
             try:

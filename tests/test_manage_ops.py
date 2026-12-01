@@ -139,8 +139,8 @@ def test_T04_editor_that_touches_manage_confirm_is_rejected(tmp_path, monkeypatc
 
 
 # ------------------------------------------------------------------------------------------ T-5 grammar
-BAD_CHARS = ['a"b', "a\\b", "a]b", "a[b", "a#b", "a=b", "ab\n", "ab\r", "a\nb", "a b", "a\tb", "a\x85b", "a b",
-             "a\x00b", "a‮b", "a⁦b", "a\ud800b", "reаd", "", "a" * 65, "a" * 10000, "a/b", "ä"]
+BAD_CHARS = ['a"b', "a\\b", "a]b", "a[b", "a#b", "a=b", "ab\n", "ab\r", "a\nb", "a b", "a\tb", "a\x85b", "a\u2028b",
+             "a\x00b", "a\u202eb", "a\u2066b", "a\ud800b", "re\u0430d", "", "a" * 65, "a" * 10000, "a/b", "\u00e4"]
 
 
 @pytest.mark.parametrize("bad", BAD_CHARS)
