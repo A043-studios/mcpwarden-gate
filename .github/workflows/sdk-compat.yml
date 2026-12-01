@@ -1,0 +1,51 @@
+name: sdk-compat
+
+# The interop tests drive the gateway with the official MCP Python SDK. The main CI uses whatever "mcp>=2" resolves to
+# on the day; this job runs them weekly (and on demand) against the OLDEST version we claim to support (the floor of
+# `mcp>=2` in pyproject.toml) and the NEWEST one, so that a SDK release that breaks the gateway shows up within a week,
+# and a raised floor is a visible decision. Pattern taken from docs/yavio-vergleich.md.
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"        # Mondays, 05:17 UTC
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/sdk-compat.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sdk-compat-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
+
+jobs:
+  interop:
+    name: interop tests, ${{ matrix.label }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: "mcp floor (2.0.0)"
+            spec: "mcp==2.0.0"
+          - label: "mcp latest"
+            spec: "mcp"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: install pytest and the SDK version under test
+        run: python -m pip install pytest "${{ matrix.spec }}"
+      - name: show the resolved SDK version
+        run: python -m pip show mcp | sed -n '1,2p'
+      - name: tests that use the SDK
+        run: python -m pytest -q -p no:cacheprovider tests/test_sdk_interop.py tests/test_path_args.py tests/test_base_review.py tests/test_review4b_core.py tests/test_rename.py

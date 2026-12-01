@@ -27,7 +27,10 @@ Siehe `AGENTS.md`. Kurz: Jede Stufe hat eine Spec in `docs/`. Ein Builder setzt 
 | 5a | Policy-Diff (`diff`), `explain`, Flow-Marke im Dashboard | `docs/SPEC-diff-explain.md` | fertig (Review und Fixer durch, 3585 Tests) |
 | 5b | Lokale Approvals-Inbox (`approval = "inbox"`, `approve`, `mcpwarden-ui --inbox`) | `docs/SPEC-inbox.md` | fertig (Review und Fixer durch, 3998 Tests; E2E in `docs/e2e/`; Grenze: kein Schutz gegen Prozesse desselben Benutzers) |
 | 5c | Dashboard 2: Oberfläche in React (`ui/frontend/`, Build eingecheckt, Server liefert nach `manifest.json`), alle Seiten portiert, `source` im Modell | `docs/SPEC-ui2.md`, `docs/ui2-frontend.md` | P1–P4 fertig (P5 Review, P6 Bilder offen) |
-| 6+ | B1–B7, D2, F1, UI-4b/5 laut Roadmap | – | später |
+| 6a | B9 Onboarding (`init`, `add`, `update`), Docker, CLI-Hilfe pro Befehl | `docs/SPEC-onboarding.md` | fertig |
+| 6b | B4 Resources/Prompts/Logging, B1 HTTP/SSE-Upstream | `docs/SPEC-b4.md`, `docs/SPEC-b1.md` | fertig (Review B4 und Spec-Tests B1 stehen aus) |
+| 6c | B5 Sandbox, B8 Sampling/Roots, B10 Client-Hook | – | Builder-Branches liegen vor, ungeprüft |
+| 7+ | B2/B3 HTTP-Server mit OAuth, D2, F1 laut Roadmap | – | später |
 
 ## Abnahme jeder Stufe
 1. Alle bisherigen 60 Tests laufen weiter.
