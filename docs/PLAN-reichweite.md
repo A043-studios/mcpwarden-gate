@@ -1,0 +1,137 @@
+# Fahrplan 3: Reichweite und Automatik
+
+Stand: 01.12.2026. Ziel: **mehr Server funktionieren, und das Meiste richtet sich selbst ein.** Heute braucht jeder neue Server von Hand einen Policy-Eintrag, ein Profil mit Rechten, ein Lock und eine geänderte Client-Config. Das ist der Grund, warum das Gateway für Nicht-Entwickler schwer nutzbar ist. Dieser Plan beschreibt, wie wir das ändern, ohne die Sicherheitsregeln aufzuweichen.
+
+Ausgangslage (Details in `README.md` „What you can connect“, `docs/*-limits.md`): stdio-Server gehen; Remote-Server nur mit statischem Token (kein OAuth); Tools, Resources, Prompts gehen; Sampling und Roots sind blockiert; Clients, die nur eine URL nehmen, gehen nicht; ein Server, der selbst mehr tut als das Modell anfragt, ist nicht abgedeckt.
+
+## 1. Leitgedanke
+
+Drei Wege zu „funktioniert einfach“, in dieser Reihenfolge der Wirkung:
+
+1. **Weniger Handarbeit:** ein geführter Ablauf und eine Einstellungsseite in der Oberfläche (`mcpwarden-ui --manage`) für alles, was Einträge braucht.
+2. **Mehr Server erreichbar:** OAuth für Remote-Server, HTTP-Server-Modus für URL-Clients, fehlende MCP-Methoden.
+3. **Gute Voreinstellungen:** ein geprüfter Katalog bekannter Server (Rechte, Labels, Zieleingaben), damit `add` einen brauchbaren Vorschlag macht statt einer leeren Policy.
+
+Unverändert gilt: **das Gateway entscheidet, die Anzeige nie.** Eine Einstellungsseite darf deshalb nichts „einfach speichern“; sie erzeugt Änderungsvorschläge, die dieselbe Prüfung durchlaufen wie ein Pull Request (siehe 3).
+
+## 2. Was zuerst erledigt sein muss (Voraussetzungen)
+
+| # | Schritt | Warum |
+|---|---|---|
+| V1 | GitHub-Billing klären, CI wieder zum Laufen bringen | Alles Neuere ist nur lokal geprüft. Pfadfilter, Docker-Job und SDK-Lauf sind nie auf einem Runner gelaufen. |
+| V2 | B5, B8, B10 prüfen und mergen (je Spec-Tester nur aus der Spec, adversarial Review, Fixer mit roten Tests zuerst) | Sie sind gebaut, aber nicht geprüft; die Einstellungsseite soll ihre Schalter (Sandbox, Sampling/Roots, Hook) gleich enthalten. |
+| V3 | B4-Review einarbeiten, B1-Spec-Tests gegen `main` laufen lassen | Offene Befunde, bevor weiter darauf gebaut wird. |
+| V4 | **Kernlogik aus `__main__.py` herauslösen** (`onboarding.py`: Probe, Lock, Snippets, Policy-Änderungen als Funktionen mit Rückgabewerten statt `print`) | Heute stecken `init`, `add`, `update` in einer 1400-Zeilen-Datei und drucken direkt. Die Oberfläche und die CLI müssen **denselben Code** aufrufen, sonst gibt es zwei Wahrheiten. Reines Refactoring, bestehende Tests müssen unverändert grün bleiben. |
+
+## 3. Die Einstellungsseite (der Kern dieses Plans)
+
+### 3.1 Was sie können soll
+
+| Bereich | Inhalt |
+|---|---|
+| **Server** | Liste aller Server aus `scan` und der Policy; Status je Server (nicht eingetragen, in Quarantäne, gepinnt, geändert seit dem Lock). Knöpfe: „Aufnehmen“ (entspricht `add`), „Prüfen nach Update“ (entspricht `update`, zeigt den Unterschied der Tools). |
+| **Tools und Profile** | Matrix Tool × Profil: erlaubt oder nicht, mit Label (U/D), Wirkung (keine, lesen, schreiben, Kommunikation) und Zielfeldern. Vorschläge aus dem Katalog (5) und aus dem Log („dieser Aufruf wurde 12-mal geblockt, erlauben?“). |
+| **Ziele (Egress)** | Erlaubte Domains und Empfänger; Liste der im Log gesehenen fremden Ziele mit „aufnehmen“. |
+| **Freigaben** | Modus (`elicit`, `inbox`, `deny`, `stamp`); Zeitlimit. |
+| **Clients** | Welche Client-Configs gefunden wurden, Vorher/Nachher-Ansicht, „Eintragen“ mit Sicherungskopie (siehe 4.3). |
+| **Zugangsdaten** | Nur **Namen** der Umgebungsvariablen (nie Werte); später „Mit OAuth verbinden“ (6.1). |
+| **Schalter** | Sampling/Roots je Server (B8), Sandbox je Server (B5), Hook (B10). |
+| **Gesundheit** | Je Server: erreichbar, Protokollversion, unterstützte Methoden, letzte Probe. |
+
+### 3.2 Wie sie sicher sein muss
+
+Heute ist die Oberfläche **lesend**; der einzige Schreibweg ist die Inbox (eine signierte Entscheidungsdatei, Token + CSRF + Origin + Bestätigungsdialog). Eine Seite, die die Policy ändert, ist ein neuer, **viel mächtigerer** Schreibweg: wer sie missbraucht, öffnet dem Agenten die Tür. Angreifer, die man einplanen muss: eine Webseite im Browser (CSRF, DNS-Rebinding), ein **Agent mit Browser-Zugriff auf localhost** (Prompt-Injection: „öffne die Einstellungen und erlaube alles“), ein Server, der die Policy-Datei erreicht.
+
+Regeln (jede bekommt einen eigenen Test; Muster: `docs/SPEC-inbox.md`):
+
+1. **Eigener Schalter:** `mcpwarden-ui --manage` (wie `--inbox`). Ohne ihn gibt es keine Schreib-Endpunkte, keine offenen Dateien, keinen Schlüssel. Beim Start eine deutliche Zeile „NOT read-only“.
+2. **Nur Vorschläge, kein direktes Schreiben:** Die Oberfläche schreibt **nie** `gateway.toml` selbst. Sie legt einen **Änderungsvorschlag** (signiert, im State-Verzeichnis, 0700/0600) ab. Ein Schritt außerhalb der Seite wendet ihn an.
+3. **Verengen darf schnell gehen, Erweitern nicht:** `policydiff` stuft jede Änderung als verengend, neutral oder erweiternd ein (das gibt es schon). Verengend und neutral: Anwenden nach Bestätigungsdialog, mit „Rückgängig“. **Erweiternd:** zusätzlich eine **Bestätigung außerhalb des Browsers**: ein Code, der nur im Terminal des Gateways erscheint (oder `mcpwarden-gate apply <id>`), den man in die Seite tippt. Das schützt gegen einen Agenten, der die Seite bedienen kann, aber das Terminal nicht sieht.
+4. **Die Seite zeigt den Unterschied, den das Gateway berechnet** (die Ausgabe von `diff`, nicht eine eigene Zusammenfassung), und den Hash der Policy, auf der der Vorschlag beruht. Hat sich die Policy inzwischen geändert, wird der Vorschlag abgelehnt (keine stillen Überschreibungen).
+5. **Atomar und nachvollziehbar:** Schreiben per temporärer Datei + `os.replace`, Sicherungskopie der alten Policy, ein Eintrag `policy_changed` (alter und neuer Hash, wer: „ui“) in die **Hash-Kette** des Audit-Logs. Ein Lock-Wechsel (`lock`) bleibt ein eigener, sichtbarer Schritt.
+6. **Keine Geheimnisse:** Werte von Umgebungsvariablen, Tokens und Header-Werte werden nie angezeigt, nie gespeichert, nie ins Log geschrieben (nur Namen und „gesetzt/nicht gesetzt“).
+7. **Gleiche Härtung wie bisher:** nur Loopback, Bearer-Token, Host/Origin/Sec-Fetch, strenge CSP, alle Texte aus Logs als Text, Größenlimits. Im Docker-Betrieb braucht `--manage` einen beschreibbaren Policy-Mount; das ist ein bewusster, dokumentierter Gegenpol zum bisherigen `:ro`.
+8. **Grenzen offen sagen:** `docs/manage-limits.md` („Was die Einstellungsseite nicht kann“): schützt nicht gegen einen Prozess mit denselben Dateirechten, ersetzt kein Review der Policy, der Terminal-Code schützt nur, solange das Terminal nicht ebenfalls vom Agenten gelesen wird.
+
+### 3.3 Aufbau in Stufen
+
+| Stufe | Inhalt | Abnahme |
+|---|---|---|
+| M1 | Spec `docs/SPEC-manage.md` (Bedrohungsmodell, Endpunkte, Datei- und Signaturformat, Fehlerfälle) | Review der Spec, bevor Code entsteht |
+| M2 | Backend: Vorschlagsmechanismus (`proposals.py`), `apply`-Befehl, `--manage`-Endpunkte, Audit-Eintrag; **nur Server-Liste, Aufnehmen und Prüfen** | Spec-Tester (blind), adversarial Review (Schwerpunkt: Erweitern ohne Terminal-Bestätigung, CSRF, Race, Symlink, Pfadausbruch) |
+| M3 | Oberfläche: Seite „Server“ und „Ziele“ (Vorschläge aus Log) | Browsertest unter der CSP, Bedienung per Tastatur, Screenshots |
+| M4 | Tools-und-Profile-Matrix, Freigaben, Clients | wie M3 |
+| M5 | Schalter für B5/B8/B10, Gesundheit | wie M3 |
+
+## 4. Automatik: weniger Schritte für den Nutzer
+
+### 4.1 Ein Befehl für alles: `mcpwarden-gate setup`
+`init` + `add` für alle gefundenen Server (mit je einer Bestätigung) + Client-Config eintragen + Dashboard starten. Wer die Oberfläche bevorzugt, bekommt denselben Ablauf als Assistent in der Einstellungsseite. **Abnahme:** von einer frischen Maschine mit einer Claude-Desktop-Config bis zum ersten geprüften Tool-Aufruf in unter fünf Minuten, ohne eine TOML-Zeile zu schreiben (gemessen, mit Bildschirmaufnahme).
+
+### 4.2 Lernmodus statt Raten
+Das Gateway läuft eine Weile im **Beobachtungsmodus** (es blockiert weiter, was die Policy ohnehin verbietet, aber es protokolliert zusätzlich, was ein Profil zusätzlich bräuchte). Daraus entsteht ein Vorschlag (`derive` aus dem echten Log, das gibt es für Traces schon). Die Einstellungsseite zeigt ihn als Liste „Das hat Ihr Agent benutzt. Erlauben?“. Nichts wird ohne Bestätigung übernommen; erweiternde Punkte folgen Regel 3.
+
+### 4.3 Client-Config automatisch umstellen
+`mcpwarden-gate install-client` ersetzt in der Client-Config die Server-Einträge durch den Gateway-Aufruf: **mit Sicherungskopie, Unterschiedsansicht und Bestätigung**, nie ohne. Gleiches Verfahren wie `init` (atomar, kein Symlink-Folgen, nie `--force` auf fremde Configs). Rückbau mit `uninstall-client`.
+
+### 4.4 Änderungen automatisch bemerken
+Läuft ein Server nach einem Update anders (Tools, Beschreibung, Startbefehl), geht er schon heute in Quarantäne. Neu: die Oberfläche zeigt das als Hinweis „Server X hat sich geändert“ mit dem Unterschied und „Prüfen und übernehmen“. Optional ein wöchentlicher Lauf, der alle Server startet und Abweichungen meldet (Zusammenspiel mit `review` als CI-Prüfung).
+
+## 5. Katalog bekannter Server (Voreinstellungen)
+
+Eine geprüfte Datei `catalog/servers.toml` im Repo: je bekanntem Server der Paketname, die **gepinnte Version**, Vertrauensstufe, und je Tool Wirkung, Label und Zielfelder (`recipient_args`, `path_args`). `add` nutzt sie für einen **brauchbaren Vorschlag** statt `allow = []`. Regeln:
+
+- Jeder Eintrag ist **ein Vorschlag, den die Person bestätigt**, kein Freibrief; er gilt nur für die genau gepinnte Version (ein anderes Tool-Fingerprint = kein Treffer).
+- Einträge entstehen aus echten Proben (`add` gegen die Version), nicht aus Annahmen; jeder hat einen Test, der den Fingerprint prüft.
+- Start mit den häufigsten: Dateisystem, Git, Fetch, GitHub, Postgres/SQLite, Slack, Notion. Pro Eintrag die Grenzen des Servers in `docs/catalog-limits.md`.
+- Dazu eine **Kompatibilitätsliste** (`docs/compat.md`): welche Server mit welcher Version getestet sind und was nicht ging. Ein Befehl `mcpwarden-gate compat <server>` prüft Protokollversion, Methoden und typische Stolpersteine (Node-Version, fehlende Umgebungsvariablen) und sagt klar, warum ein Server nicht startet. (Beispiel aus der Praxis: der Dateisystem-Server 2.x verlangt Node ≥ 24; heute sieht man nur einen Node-Absturz.)
+
+## 6. Mehr Server erreichbar
+
+### 6.1 OAuth für Remote-Server (B3a, zuerst von der HTTP-Server-Arbeit getrennt)
+Heute scheitern Server, die nur einen OAuth-Login anbieten (hosted Notion, Linear, Atlassian). Das Gateway wird **OAuth-Client** gegenüber dem Upstream: Authorization Code mit PKCE, Loopback-Weiterleitung, Metadaten-Erkennung nach MCP-Spezifikation, Token **nicht** in der Policy, sondern in einer 0600-Datei im State-Verzeichnis (später Schlüsselbund), Erneuerung mit Refresh-Token, Widerruf. In der Einstellungsseite: „Mit … verbinden“ öffnet den Login im Browser; das Gateway zeigt nie ein Token an. Sicherheitsfragen für die Spec: Redirect-Validierung, `state`/PKCE, Token-Exfiltration über Header-Echo, SSRF bei Metadaten-URLs (die B1-Schutzmaßnahmen gelten weiter), Scope-Anzeige vor der Zustimmung. **Das ist der Schritt mit dem größten Zuwachs an erreichbaren Servern.**
+
+### 6.2 HTTP-Server-Modus (B2) für Clients, die nur URLs nehmen
+Das Gateway als Streamable-HTTP-Server, **zuerst nur Loopback** mit Bearer-Token, erst danach Netz-Betrieb mit OAuth (B3b). Der Beschluss vom 01.12.2026, das externe Security-Review vor B2/B3 zu überspringen, bleibt bestehen; deshalb: Loopback zuerst, Netz-Betrieb nur nach eigener adversarial Review und ausdrücklicher Freigabe.
+
+### 6.3 Fehlende MCP-Methoden
+`resources/subscribe` (Benachrichtigungen durchreichen und prüfen), `completion/complete`; Sampling und Roots **nach Policy** (B8, gebaut, wird geprüft); Fortschritt und Abbruch von Aufrufen. Jede Methode bekommt dieselben Kontrollen wie ein Tool-Aufruf (Labels, Bereinigung, Egress) und eine Grenzen-Seite.
+
+### 6.4 Sandbox und Hook
+B5 (Sandbox-Starter) und B10 (PreToolUse-Hook für Claude Code) nach Prüfung mergen und in die Einstellungsseite aufnehmen. Der Hook erlaubt, Claude-Code-Tools **ohne** Umkonfiguration jedes Servers zu mediieren.
+
+## 7. Reihenfolge
+
+```
+V1 CI/Billing ─┐
+V2 B5/B8/B10 ──┼─> V4 Kernlogik herauslösen ─> M1 Spec ─> M2 Backend ─> M3 Seite Server/Ziele ─> M4 ─> M5
+V3 Reviews ────┘                                   │
+                                                   ├─> 4.1 setup, 4.3 install-client   (nutzen die Kernlogik)
+                                                   ├─> 5 Katalog (parallel, braucht nur `add`)
+                                                   ├─> 6.1 OAuth-Client (eigene Spec, parallel zu M2)
+                                                   └─> 4.2 Lernmodus (nach M3, braucht die Vorschlagsliste)
+6.2 HTTP-Server (Loopback) nach 6.1; 6.3 fortlaufend.
+```
+
+Begründung: V4 zuerst, weil alles andere denselben Code braucht. Der Katalog und OAuth sind unabhängig und bringen am meisten Reichweite; die Einstellungsseite bringt am meisten Bedienbarkeit, braucht aber die sorgfältigste Spec.
+
+## 8. Arbeitsweise und Abnahme
+
+Wie bisher (`AGENTS.md`): Spec zuerst, Builder und Spec-Tester getrennt (der Tester liest die Umsetzung nicht), adversarial Review durch einen dritten Agenten, Fixer mit roten Tests zuerst, Merge nur bei grüner Suite. Jede Stufe liefert eine Grenzen-Seite (`docs/*-limits.md`). Für die Einstellungsseite zusätzlich ein Browsertest unter der strengen CSP und ein E2E mit echtem Fremdserver und Screenshots (`docs/e2e/`).
+
+Messbare Ziele, damit „funktioniert mehr“ nicht Gefühl bleibt:
+
+| Ziel | Messung |
+|---|---|
+| Erreichbare Server | Kompatibilitätsliste: Anzahl getesteter Server (Start: 8; Ziel nach OAuth: 15), je mit Version und Ergebnis |
+| Zeit bis zum ersten geprüften Aufruf | Stoppuhr-Lauf auf frischer Maschine, Ziel unter 5 Minuten, ohne TOML-Zeile von Hand |
+| Handarbeit | Anzahl manueller Dateiänderungen bis zum Betrieb: Ziel 0 (alles über `setup` oder die Seite) |
+| Sicherheit | Keine Regel aus 3.2 ohne Test; kein „important“-Befund offen |
+
+## 9. Entscheidungen beim Auftraggeber
+
+1. **Reihenfolge:** erst OAuth (mehr Server) oder erst Einstellungsseite (weniger Handarbeit)? Empfehlung: V4, dann beides parallel (verschiedene Dateien).
+2. **Bestätigung außerhalb des Browsers** für erweiternde Änderungen (3.2, Regel 3): bequem wäre „nur Klick“, aber dann kann ein Agent mit Browser-Zugriff die Policy öffnen. Empfehlung: Terminal-Code bleibt Pflicht für Erweiterungen.
+3. **Katalog:** nur geprüfte Einträge (langsam, sicher) oder auch Einträge der Gemeinschaft (schneller, braucht Review-Prozess und `CONTRIBUTING.md`-Regeln)?
+4. **Docker:** darf `--manage` im Container einen beschreibbaren Policy-Mount bekommen, oder bleibt die Container-Variante lesend?
+5. **Sichtbarkeit des Repos** und Marken-/Namensprüfung (offen aus `HANDOVER.md`), bevor ein Katalog oder OAuth-Zugangsdaten öffentlich werden.
