@@ -1274,7 +1274,7 @@ def main(argv: list[str] | None = None) -> int:
                                 usage="mcpwarden-gate <command> [options]   (options per command: mcpwarden-gate <command> --help)")
     p.add_argument("command", choices=["run", "review", "lock", "probe", "approve",
                                         "derive", "test", "export", "evidence", "report", "scan", "diff", "explain",
-                                        "init", "add", "update"])
+                                        "init", "add", "update", "hook"])
     p.add_argument("files", nargs="*", help="diff: OLD NEW (two policy files; or use --old and --new)")
     p.add_argument("--policy", default=None, help="policy file (default gateway.toml); report: the allowlist is only used when given")
     p.add_argument("--profile", default="default")
@@ -1328,6 +1328,8 @@ def main(argv: list[str] | None = None) -> int:
                    help="add, update: seconds to wait for the server to respond (default 15)")
     p.add_argument("--policy-out", default=None, dest="policy_out",
                    help="init: path for the generated gateway.toml (default gateway.toml)")
+    p.add_argument("--print-config", action="store_true",
+                   help="hook: print a Claude Code settings.json snippet for registering this hook, then exit")
     from .cli_help import maybe_help
     shown = maybe_help(argv, p)              # -h/--help: the overview or the page of one command; no command: the overview
     if shown is not None:
@@ -1349,6 +1351,9 @@ def main(argv: list[str] | None = None) -> int:
         return derive_cmd(a.traces, a.meta, a.out or "-")
     if a.command == "evidence" and a.verify:
         return evidence_cmd(None, a.seal, a.verify)   # verify needs only the sealed file
+    if a.command == "hook":
+        from . import hook as _hook
+        return _hook.run(a.policy, print_config=a.print_config)
     if a.command == "scan":
         return scan_cmd(a, policy_given)
     if a.command == "diff":
