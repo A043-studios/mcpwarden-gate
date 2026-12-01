@@ -1,0 +1,12 @@
+# Only what Dockerfile.ui copies goes into the build context (everything else, including .git, worktrees,
+# node_modules, papers and screenshots, stays out). The built interface is part of ui/src (checked in).
+*
+!pyproject.toml
+!README.md
+!LICENSE
+!src
+!ui/pyproject.toml
+!ui/src
+**/__pycache__
+**/*.pyc
+**/.pytest_cache

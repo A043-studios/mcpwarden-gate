@@ -1,6 +1,7 @@
 # mcpwarden-gate – demo environment
 #
-# Shows the dashboard against the sample audit log that ships with the repo.
+# Shows the dashboard against the sample audit log in ops/demo/audit (two synthetic sessions, made by
+# docs/examples/make_report_demo.py: Rule of Two, a declined and an approved request, an egress block, a changed tool).
 # No gateway or MCP server is started; the log is static (read-only mount).
 # For a live gateway run, follow docs/e2e/README.md.
 #
@@ -15,6 +16,9 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.ui
+      args:
+        # a digest pin goes here: docker compose --env-file ops/base-images.env -f docker-compose.demo.yml up --build
+        PYTHON_REF: ${PYTHON_REF:-python:3.12-slim}
     # Host mapping: 127.0.0.1 only – the dashboard is never reachable from
     # outside the local machine.  The container binds to 0.0.0.0 (required so
     # Docker's port mapping works); Host and Origin checks inside the server
@@ -26,14 +30,14 @@ services:
       #   - /path/to/your/audit.jsonl:/data/audit.jsonl:ro
       # For a directory log:
       #   - /path/to/your/audit/:/data/audit/:ro
-      - ./audit.jsonl:/data/audit.jsonl:ro
+      - ./ops/demo/audit:/data/audit:ro
       # Optional: mount your policy so the dashboard shows the policy view.
       # Uncomment and adjust the path if you have a gateway.toml:
       # - ./gateway.toml:/data/gateway.toml:ro
     # CMD arg passed after the ENTRYPOINT:
-    command: ["--log", "/data/audit.jsonl"]
+    command: ["--log", "/data/audit"]
     # Uncomment to also load a policy:
-    # command: ["--log", "/data/audit.jsonl", "--policy", "/data/gateway.toml"]
+    # command: ["--log", "/data/audit", "--policy", "/data/gateway.toml"]
     read_only: true
     tmpfs:
       - /tmp
