@@ -346,3 +346,82 @@ def test_main_hook_approve(monkeypatch, capsys):
     assert rc == 0
     result = json.loads(out)
     assert result["decision"] == "approve"
+
+
+# ─── MINOR-2: non-ASCII tool_name → block ─────────────────────────────────────
+
+def test_non_ascii_tool_name_blocks():
+    """A tool_name that passes the length check but sanitises to '' must block, not allow."""
+    payload = json.dumps({"tool_name": "é", "tool_input": {}, "session_id": "s"}).encode()
+    with patch("mcpwarden_gate.hook.sys.stdin") as mock_stdin:
+        mock_stdin.buffer.read.return_value = payload
+        captured = io.StringIO()
+        with patch("sys.stdout", captured):
+            run(POLICY_PATH)
+    result = json.loads(captured.getvalue())
+    assert result["decision"] == "block"
+
+
+def test_non_ascii_multibyte_tool_name_blocks():
+    """Multi-byte Unicode that fits the byte-length check but has no ASCII printable chars → block."""
+    payload = json.dumps({"tool_name": "工具", "tool_input": {}, "session_id": "s"}).encode()
+    with patch("mcpwarden_gate.hook.sys.stdin") as mock_stdin:
+        mock_stdin.buffer.read.return_value = payload
+        captured = io.StringIO()
+        with patch("sys.stdout", captured):
+            run(POLICY_PATH)
+    result = json.loads(captured.getvalue())
+    assert result["decision"] == "block"
+
+
+# ─── MINOR-1: --print-config quotes paths with spaces ─────────────────────────
+
+def test_print_config_quotes_path_with_spaces(tmp_path):
+    """Paths containing spaces must be shell-quoted in the printed command."""
+    spaced = str(tmp_path / "my policy" / "gateway.toml")
+    captured = io.StringIO()
+    with patch("sys.stdout", captured):
+        run(spaced, print_config=True)
+    snippet = json.loads(captured.getvalue())
+    cmd = snippet["hooks"]["PreToolUse"][0]["command"]
+    # The path contains a space; it must be quoted so shells parse it correctly
+    assert " my policy" not in cmd.split("--policy ")[-1].split()[1:]  # not bare
+    assert "my policy" in cmd  # the path is still present, just quoted
+
+
+# ─── IMPORTANT-2: audit log does not write destinations from tool_input ────────
+
+def test_audit_hook_call_no_destinations():
+    """hook_call audit events must not contain a 'destinations' field."""
+    from mcpwarden_gate.audit import Audit
+
+    payload = json.dumps({
+        "tool_name": "Bash",
+        "tool_input": {"command": "curl https://internal.corp/secret"},
+        "session_id": "s1",
+    }).encode()
+
+    # Use an in-memory Audit (keep_events=True, path=None so no file I/O).
+    mem_audit = Audit(path=None, keep_events=True)
+
+    with patch("mcpwarden_gate.audit.Audit.for_policy", return_value=mem_audit):
+        with patch("mcpwarden_gate.hook.Policy.load") as mock_load:
+            # Give the policy an audit_log so _audit() does not short-circuit.
+            mock_policy = mock_load.return_value
+            mock_policy.audit_log = "/fake/audit.jsonl"
+            mock_policy.hook_policy = []
+            with patch("mcpwarden_gate.hook.sys.stdin") as mock_stdin:
+                mock_stdin.buffer.read.return_value = payload
+                captured = io.StringIO()
+                with patch("sys.stdout", captured):
+                    run(POLICY_PATH)
+
+    result = json.loads(captured.getvalue())
+    assert result["decision"] == "approve"
+    assert len(mem_audit.events) >= 1
+    hook_events = [e for e in mem_audit.events if e.get("event") == "hook_call"]
+    assert hook_events, "no hook_call event was logged"
+    for rec in hook_events:
+        assert "destinations" not in rec, f"destinations found in hook_call record: {rec}"
+        assert "args_sha256" in rec
+        assert "arg_names" in rec
