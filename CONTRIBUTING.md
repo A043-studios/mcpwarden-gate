@@ -65,7 +65,7 @@ Each feature or fix follows the same cycle (see `AGENTS.md` for details):
 - Keep one logical change per PR.
 - The PR description should say what the spec says the change does and
   reference the relevant `docs/SPEC-*.md` section.
-- All CI checks must be green before merge.
+- `ops/check-local.sh` must pass before merge (GitHub Actions is switched off on purpose; the script runs the same checks locally).
 - Security-relevant changes (policy logic, audit log, dashboard auth) need an
   adversarial review comment before merge.
 

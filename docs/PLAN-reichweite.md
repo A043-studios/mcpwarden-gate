@@ -18,7 +18,7 @@ Unverändert gilt: **das Gateway entscheidet, die Anzeige nie.** Eine Einstellun
 
 | # | Schritt | Warum |
 |---|---|---|
-| V1 | GitHub-Billing klären, CI wieder zum Laufen bringen | Alles Neuere ist nur lokal geprüft. Pfadfilter, Docker-Job und SDK-Lauf sind nie auf einem Runner gelaufen. |
+| V1 | ~~GitHub-CI~~ **entfällt (Entscheidung 01.12.2026)**; Ersatz: `ops/check-local.sh` als Merge-Gate | Die Workflows unter `.github/` bleiben Vorlage, nie auf einem Runner gelaufen. |
 | V2 | B5, B8, B10 prüfen und mergen (je Spec-Tester nur aus der Spec, adversarial Review, Fixer mit roten Tests zuerst) | Sie sind gebaut, aber nicht geprüft; die Einstellungsseite soll ihre Schalter (Sandbox, Sampling/Roots, Hook) gleich enthalten. |
 | V3 | B4-Review einarbeiten, B1-Spec-Tests gegen `main` laufen lassen | Offene Befunde, bevor weiter darauf gebaut wird. |
 | V4 | **Kernlogik aus `__main__.py` herauslösen** (`onboarding.py`: Probe, Lock, Snippets, Policy-Änderungen als Funktionen mit Rückgabewerten statt `print`) | Heute stecken `init`, `add`, `update` in einer 1400-Zeilen-Datei und drucken direkt. Die Oberfläche und die CLI müssen **denselben Code** aufrufen, sonst gibt es zwei Wahrheiten. Reines Refactoring, bestehende Tests müssen unverändert grün bleiben. |
@@ -46,7 +46,7 @@ Regeln (jede bekommt einen eigenen Test; Muster: `docs/SPEC-inbox.md`):
 
 1. **Eigener Schalter:** `mcpwarden-ui --manage` (wie `--inbox`). Ohne ihn gibt es keine Schreib-Endpunkte, keine offenen Dateien, keinen Schlüssel. Beim Start eine deutliche Zeile „NOT read-only“.
 2. **Nur Vorschläge, kein direktes Schreiben:** Die Oberfläche schreibt **nie** `gateway.toml` selbst. Sie legt einen **Änderungsvorschlag** (signiert, im State-Verzeichnis, 0700/0600) ab. Ein Schritt außerhalb der Seite wendet ihn an.
-3. **Verengen und Erweitern werden unterschieden und beides bestätigt:** `policydiff` stuft jede Änderung als verengend, neutral oder erweiternd ein (das gibt es schon). **Entschieden (01.12.2026): auch erweiternde Änderungen gehen mit Klick im Bestätigungsdialog.** Der Dialog zeigt bei Erweiterungen den `diff` des Gateways deutlich hervorgehoben (rot, „erlaubt mehr“), der Fokus liegt auf „Abbrechen“, und jede Änderung hat „Rückgängig“ (Sicherungskopie). **Bekanntes Restrisiko:** Ein Agent, der die Seite im Browser bedienen kann (Prompt-Injection), kann damit die Policy erweitern; ein Code aus dem Terminal würde das verhindern. Deshalb: (a) die Bestätigungsart ist ein Policy-Schalter `manage_confirm = "click" | "terminal"`, Standard `click`, umstellbar ohne Codeänderung; (b) jede Änderung steht mit altem und neuem Hash in der Hash-Kette des Audit-Logs und ist im Dashboard als „Policy geändert (UI)“ sichtbar; (c) das Risiko steht in `docs/manage-limits.md` an erster Stelle; (d) die Oberfläche zeigt bei `click` dauerhaft einen Hinweis „Erweiterungen ohne Terminal-Bestätigung“.
+3. **Verengen und Erweitern werden unterschieden und beides bestätigt:** `policydiff` stuft jede Änderung als verengend, neutral oder erweiternd ein (das gibt es schon). **Entschieden (01.12.2026): auch erweiternde Änderungen gehen mit Klick im Bestätigungsdialog.** Der Dialog zeigt bei Erweiterungen den `diff` des Gateways deutlich hervorgehoben (rot, „erlaubt mehr“), der Fokus liegt auf „Abbrechen“, und jede Änderung hat „Rückgängig“ (Sicherungskopie). **Bekanntes Restrisiko:** Ein Agent, der die Seite im Browser bedienen kann (Prompt-Injection), kann damit die Policy erweitern; ein Code aus dem Terminal würde das verhindern. Deshalb: (a) die Bestätigungsart ist ein Policy-Schalter `manage_confirm = "click" | "terminal"`, Standard `click`, umstellbar ohne Codeänderung; (b) jede Änderung steht mit altem und neuem Hash in einem eigenen, gekoppelten Änderungsprotokoll (Spec `SPEC-manage.md` 6: die Session-Dateien des Gateways sind ein anderer Prozess, die Verbindung läuft über `policy_sha256`) und ist im Dashboard als „Policy geändert (UI)“ sichtbar; (c) das Risiko steht in `docs/manage-limits.md` an erster Stelle; (d) die Oberfläche zeigt bei `click` dauerhaft einen Hinweis „Erweiterungen ohne Terminal-Bestätigung“.
 4. **Die Seite zeigt den Unterschied, den das Gateway berechnet** (die Ausgabe von `diff`, nicht eine eigene Zusammenfassung), und den Hash der Policy, auf der der Vorschlag beruht. Hat sich die Policy inzwischen geändert, wird der Vorschlag abgelehnt (keine stillen Überschreibungen).
 5. **Atomar und nachvollziehbar:** Schreiben per temporärer Datei + `os.replace`, Sicherungskopie der alten Policy, ein Eintrag `policy_changed` (alter und neuer Hash, wer: „ui“) in die **Hash-Kette** des Audit-Logs. Ein Lock-Wechsel (`lock`) bleibt ein eigener, sichtbarer Schritt.
 6. **Keine Geheimnisse:** Werte von Umgebungsvariablen, Tokens und Header-Werte werden nie angezeigt, nie gespeichert, nie ins Log geschrieben (nur Namen und „gesetzt/nicht gesetzt“).
@@ -103,7 +103,7 @@ B5 (Sandbox-Starter) und B10 (PreToolUse-Hook für Claude Code) nach Prüfung me
 ## 7. Reihenfolge
 
 ```
-V1 CI/Billing ─┐
+V1 lokales Gate ┐
 V2 B5/B8/B10 ──┼─> V4 Kernlogik herauslösen ─> M1 Spec ─> M2 Backend ─> M3 Seite Server/Ziele ─> M4 ─> M5
 V3 Reviews ────┘                                   │
                                                    ├─> 4.1 setup, 4.3 install-client   (nutzen die Kernlogik)
