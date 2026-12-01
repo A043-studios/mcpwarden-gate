@@ -39,10 +39,19 @@ The `aud` claim is compared to a single configured string.  Multi-audience token
 (where `aud` is a list) are supported (the configured audience must appear in the
 list), but it is not possible to allow multiple audiences.
 
-## `nbf` is required
+## `nbf` is optional
 
-The spec makes `nbf` optional; B3 treats it as mandatory.  Tokens without `nbf`
-are rejected.  This is a deliberate stricter policy.
+The spec makes `nbf` optional; B3 follows the spec.  Tokens without `nbf` are
+accepted.  When `nbf` is present, it is validated (token must not be used before
+the not-before time, with clock-skew tolerance applied).
+
+## JWKS over HTTP (loopback only)
+
+When `oauth_jwks_url` uses `http://`, the JWKS is fetched without TLS.  This is
+permitted **only** for loopback addresses (`127.x.x.x`, `::1`, `localhost`) and
+is intended for local development and testing only.  Any `http://` URL pointing
+at a non-loopback host is rejected at fetch time with an error.  Production
+deployments must use `https://`.
 
 ## Mutual exclusivity with static token
 
