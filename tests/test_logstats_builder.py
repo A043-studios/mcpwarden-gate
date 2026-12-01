@@ -124,6 +124,64 @@ def test_many_rows_are_fast():
     assert s["totals"]["calls"] == 300_000
 
 
+def test_duration_p50_and_p95_present_when_calls_carry_duration_ms():
+    recs = [
+        row(SID1, 0, "session_start", T0, profile="assistant"),
+        row(SID1, 1, "call_allowed", T0 + 1, tool="a.b", duration_ms=10),
+        row(SID1, 2, "call_allowed", T0 + 2, tool="a.b", duration_ms=20),
+        row(SID1, 3, "call_allowed", T0 + 3, tool="a.b", duration_ms=100),
+        row(SID1, 4, "call_failed",  T0 + 4, tool="a.b", duration_ms=5),
+    ]
+    s = logstats.build_stats(recs)
+    tools = {e["tool"]: e for e in s["tools"]}
+    assert "a.b" in tools
+    t = tools["a.b"]
+    assert "duration_p50_ms" in t and "duration_p95_ms" in t
+    assert isinstance(t["duration_p50_ms"], int) and isinstance(t["duration_p95_ms"], int)
+    # p50 of [5, 10, 20, 100] = 10 (nearest rank: ceil(0.5*4)=2 -> index 1 -> 10)
+    assert t["duration_p50_ms"] == 10
+    assert t["duration_p95_ms"] == 100
+
+
+def test_duration_percentiles_absent_when_no_duration_ms_in_calls():
+    recs = [
+        row(SID1, 0, "session_start", T0, profile="assistant"),
+        row(SID1, 1, "call_allowed", T0 + 1, tool="a.b"),
+        row(SID1, 2, "call_blocked", T0 + 2, tool="a.b", control="egress"),
+    ]
+    s = logstats.build_stats(recs)
+    tools = {e["tool"]: e for e in s["tools"]}
+    assert "a.b" in tools
+    assert "duration_p50_ms" not in tools["a.b"]
+    assert "duration_p95_ms" not in tools["a.b"]
+
+
+def test_duration_percentiles_absent_for_blocked_only_calls():
+    # blocked calls don't carry duration_ms (no upstream call happens for allowed decisions)
+    recs = [
+        row(SID1, 0, "session_start", T0, profile="assistant"),
+        row(SID1, 1, "call_blocked", T0 + 1, tool="a.b", control="egress", duration_ms=5),
+    ]
+    s = logstats.build_stats(recs)
+    # blocked calls are not tracked for duration (only allowed/failed reach upstream)
+    tools = {e["tool"]: e for e in s["tools"]}
+    if "a.b" in tools:
+        assert "duration_p50_ms" not in tools["a.b"]
+
+
+def test_duration_ms_field_ignored_if_not_int():
+    recs = [
+        row(SID1, 0, "session_start", T0, profile="assistant"),
+        row(SID1, 1, "call_allowed", T0 + 1, tool="a.b", duration_ms="fast"),
+        row(SID1, 2, "call_allowed", T0 + 2, tool="a.b", duration_ms=None),
+        row(SID1, 3, "call_allowed", T0 + 3, tool="a.b", duration_ms=-1),
+    ]
+    s = logstats.build_stats(recs)
+    tools = {e["tool"]: e for e in s["tools"]}
+    if "a.b" in tools:
+        assert "duration_p50_ms" not in tools["a.b"]
+
+
 def _write(path, recs):
     path.write_text("".join(json.dumps(r) + "\n" for r in recs))
 

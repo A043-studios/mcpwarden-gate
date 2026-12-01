@@ -147,6 +147,50 @@ def test_v1_log_has_a_pseudo_session_and_no_labels():
     assert m["events"]["n1"][0]["labels"] is None and m["events"]["n1"][0]["labels_before"] is None
 
 
+def test_timeline_event_carries_duration_ms_when_log_row_has_it():
+    sid = "0123456789abcdef"
+    rows, prev = [], "mcpgate-evidence-v1"
+    for seq, (event, extra) in enumerate([
+        ("session_start", {"policy_sha256": "a" * 64, "lock_sha256": "", "gateway_version": "1.0"}),
+        ("call_allowed", {"tool": "a.b", "control": "policy", "duration_ms": 42}),
+        ("call_failed",  {"tool": "a.b", "reason": "err",    "duration_ms": 7}),
+        ("call_allowed", {"tool": "a.b", "control": "policy"}),     # no duration_ms
+        ("session_end",  {"calls": 2, "blocked": 0, "approvals": 0, "labels": []}),
+    ]):
+        body = {"v": 2, "session_id": sid, "seq": seq, "ts": 1.0 + seq, "event": event, **extra,
+                "profile": "test", "identity": ""}
+        h = ev._digest(prev, ev._canonical(body))
+        rows.append({**body, "prev_hash": prev, "hash": h})
+        prev = h
+    m = logmodel.build_model(rows)
+    evs = {e["seq"]: e for e in m["events"][sid]}
+    assert evs[1]["duration_ms"] == 42
+    assert evs[2]["duration_ms"] == 7
+    assert evs[3]["duration_ms"] is None
+
+
+def test_timeline_event_duration_ms_null_for_invalid_values():
+    sid = "0123456789abcdef"
+    rows, prev = [], "mcpgate-evidence-v1"
+    for seq, (event, extra) in enumerate([
+        ("session_start", {"policy_sha256": "a" * 64, "lock_sha256": "", "gateway_version": "1.0"}),
+        ("call_allowed", {"tool": "a.b", "control": "policy", "duration_ms": "fast"}),
+        ("call_allowed", {"tool": "a.b", "control": "policy", "duration_ms": -1}),
+        ("call_allowed", {"tool": "a.b", "control": "policy", "duration_ms": True}),
+        ("session_end",  {"calls": 3, "blocked": 0, "approvals": 0, "labels": []}),
+    ]):
+        body = {"v": 2, "session_id": sid, "seq": seq, "ts": 1.0 + seq, "event": event, **extra,
+                "profile": "test", "identity": ""}
+        h = ev._digest(prev, ev._canonical(body))
+        rows.append({**body, "prev_hash": prev, "hash": h})
+        prev = h
+    m = logmodel.build_model(rows)
+    evs = {e["seq"]: e for e in m["events"][sid]}
+    assert evs[1]["duration_ms"] is None
+    assert evs[2]["duration_ms"] is None
+    assert evs[3]["duration_ms"] is None
+
+
 def _write_chunks(path: Path, data: bytes, rng: random.Random, tail: LogTail):
     """Append ``data`` in random pieces and poll after each; returns every new record."""
     got, pos = [], 0

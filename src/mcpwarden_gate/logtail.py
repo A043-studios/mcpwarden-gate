@@ -62,7 +62,8 @@ _OPEN_FLAGS = (os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBL
 
 # the fields of a row that the model reads (everything else is checked at reading time and dropped)
 _KEEP = ("v", "session_id", "seq", "ts", "event", "profile", "policy_sha256", "lock_sha256", "gateway_version",
-         "control", "tool", "server", "reason", "status", "mode", "labels", "labels_before", "destinations")
+         "control", "tool", "server", "reason", "status", "mode", "labels", "labels_before", "destinations",
+         "duration_ms")
 
 _WHY = {"midfile": "in der Mitte der Datei verändert", "shorter": "Datei ist kürzer geworden",
         "changed": "Anfang oder Ende der Datei verändert", "replaced": "Datei wurde ersetzt",
