@@ -56,3 +56,7 @@ Heute gilt (siehe README, `docs/threat-model.md`): (1) nur stdio auf beiden Seit
 **Reihenfolge (Vorschlag):** (1) Stufe 4 abschließen (neues Dashboard, in Arbeit), (2) B9 Onboarding und G Verteilung, weil sie die Nutzbarkeit am stärksten erhöhen und wenig Risiko tragen, (3) B4 Resources/Prompts, (4) B5 Sandbox und B10 Client-Hooks, (5) B1 HTTP-Upstream, (6) B8 Sampling/Roots, (7) B2/B3 HTTP-Server und OAuth erst nach externem Review. D2 (externe Verankerung des Audit-Logs) läuft parallel, weil es die Aussagekraft von Report und Dashboard erhöht.
 
 **Nachtrag (Vergleich mit Yavio, `docs/yavio-vergleich.md`):** Yavio wird nicht unsere Basis (anderes Problem, zu schwer, anderes Sicherheitsmodell), liefert aber Muster für Paket G und die CI: wöchentlicher Lauf gegen älteste und neueste MCP-SDK-Version, Pfadfilter in der CI, `SECURITY.md`/`CONTRIBUTING.md`/`CODE_OF_CONDUCT.md`, gehärtetes mehrstufiges Dockerfile und Compose-Demo, Sicherungsskript für das Audit-Log (mit Prüfung der Kette). Das Gateway selbst läuft nicht im Container (stdio); Container dienen als Sandbox für Upstream-Server (B5), für das Dashboard und später für das HTTP-Gateway (B2/B3).
+
+## Fahrplan 4: Sicherheit, Governance und Datenschutz (Stand 01.12.2026)
+
+Siehe `docs/PLAN-governance.md`: Bestandsaufnahme zu Authentifizierung, Schlüsseln, Guardrails, Audit, PII-Maskierung und Zero Data Retention, dazu Stufen G1 bis G6 und offene Entscheidungen.
