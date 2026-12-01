@@ -254,6 +254,7 @@ class Manager:
     """One open settings session on one policy file (create it with ``open_manage``)."""
 
     manage_dir: Path
+    policy_sha256: str           # fresh from the file (a property)
 
     # ------------------------------------------------------------------ start
     def __init__(self, policy_path, *, manage_dir=None, state_dir=None, inbox: bool = False, via: str = "ui",
@@ -392,7 +393,7 @@ class Manager:
             raise ManageError("write_failed", reason)
 
         try:
-            cur = os.stat(self.policy_dirpath)
+            cur = os.lstat(self.policy_dirpath)
         except OSError:
             fail("path_changed")
         if (cur.st_dev, cur.st_ino) != self.policy_dir_id:
