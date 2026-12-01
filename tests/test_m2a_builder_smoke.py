@@ -244,6 +244,23 @@ def test_remove_server_cleans_resource_and_prompt_patterns(env):
     assert after["allow_resources"] == ["*.docs", "files.x"] and after["allow_prompts"] == []
 
 
+def test_two_dashboards_report_each_others_widening(env):
+    import io
+    ea, eb = io.StringIO(), io.StringIO()
+    a = open_manage(env, stderr=ea)
+    b = open_manage(env, stderr=eb)
+    p = b.propose(b.policy_sha256, [ae("b.example")])
+    b.apply(p.id, p.display_sha256)
+    assert "seen in log" not in eb.getvalue() and eb.getvalue().count("POLICY WIDENED") == 1
+    a.escalation_state()
+    assert ea.getvalue().count("seen in log") == 1 and "b.example" in ea.getvalue()
+    a.escalation_state()
+    assert ea.getvalue().count("seen in log") == 1          # reported once
+    q = a.propose(a.policy_sha256, [ae("a.example")])
+    a.apply(q.id, q.display_sha256)
+    assert ea.getvalue().count("seen in log") == 1          # its own line is never reported as foreign
+
+
 def test_hostile_file_stays_within_the_budget():
     from mcpwarden_gate.manage_lexer import lex
     heavy = "".join(f"[t{i}]\nx = 1\n" for i in range(20000))
