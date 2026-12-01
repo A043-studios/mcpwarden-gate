@@ -12,8 +12,8 @@ Usage:
 
 from __future__ import annotations
 
-import hashlib
 import json
+import shlex
 import sys
 from pathlib import Path
 
@@ -72,15 +72,18 @@ def _audit(policy, tool_name: str, action: str, session_id: str, tool_input: dic
     if not policy.audit_log:
         return
     try:
-        from .audit import Audit
+        from .audit import Audit, audit_name, args_digest
         audit = Audit.for_policy(policy)
-        # Pass args= so the audit layer hashes the values and logs only names + sha256.
+        # Compute arg_names and args_sha256 here; do NOT pass args= to avoid
+        # destinations() extracting host values from tool_input into the log.
+        safe_input = tool_input if isinstance(tool_input, dict) else {}
         audit.log(
             "hook_call",
             tool_name=tool_name,
             decision=action,
             session_id=session_id,
-            args=tool_input if isinstance(tool_input, dict) else {},
+            arg_names=sorted(audit_name(n) for n in safe_input),
+            args_sha256=args_digest(safe_input),
         )
     except Exception as exc:
         print(f"[mcpwarden-gate hook] audit error: {exc}", file=sys.stderr)
@@ -90,7 +93,7 @@ def _print_config_snippet(policy_path: str) -> None:
     abs_path = str(Path(policy_path).resolve())
     snippet = {
         "hooks": {
-            "PreToolUse": [{"command": f"mcpwarden-gate hook --policy {abs_path}"}]
+            "PreToolUse": [{"command": f"mcpwarden-gate hook --policy {shlex.quote(abs_path)}"}]
         }
     }
     print(json.dumps(snippet, indent=2))
@@ -136,6 +139,10 @@ def run(policy_path: str, print_config: bool = False) -> int:
         return 0
 
     tool_name = _safe_tool_name(tool_name_raw)
+    if not tool_name:
+        print("[mcpwarden-gate hook] tool_name contains no valid ASCII characters", file=sys.stderr)
+        print(_block_reason("invalid_tool_name"))
+        return 0
     tool_input = payload.get("tool_input") or {}
     if not isinstance(tool_input, dict):
         tool_input = {}
