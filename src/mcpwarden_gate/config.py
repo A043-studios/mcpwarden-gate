@@ -162,6 +162,8 @@ class Policy:
     anchor_backend: str = "file"           # "file" | "webhook"
     anchor_webhook_url: str = ""           # required when anchor_backend="webhook"
     anchor_dir: str = ""                   # where anchor files land (default: state_dir)
+    manage_confirm: str = "click"          # settings page: "click" | "terminal" (the gateway itself does not read it)
+    manage_escalate_after: int = 0         # settings page: 0 off; N widening entries by click, then the terminal
 
     def resolved_state_dir(self) -> Path:
         """The state directory of the inbox: ``state_dir`` of the policy, or by default
@@ -342,6 +344,12 @@ class Policy:
         anchor_dir_raw = gw.get("anchor_dir", "")
         if not isinstance(anchor_dir_raw, str):
             raise ValueError("anchor_dir must be a string")
+        manage_confirm = gw.get("manage_confirm", "click")
+        if not isinstance(manage_confirm, str) or manage_confirm not in ("click", "terminal"):
+            raise ValueError("manage_confirm must be \"click\" or \"terminal\"")
+        manage_escalate_after = _int(gw.get("manage_escalate_after", 0), "manage_escalate_after")
+        if manage_escalate_after > 100:
+            raise ValueError("manage_escalate_after must be a whole number from 0 to 100")
         return cls(
             servers=servers,
             profiles=profiles,
@@ -371,6 +379,8 @@ class Policy:
             anchor_backend=anchor_backend_raw,
             anchor_webhook_url=anchor_webhook_url_raw,
             anchor_dir=str(path.parent / anchor_dir_raw) if anchor_dir_raw else "",
+            manage_confirm=manage_confirm,
+            manage_escalate_after=manage_escalate_after,
         )
 
 
@@ -381,7 +391,9 @@ _GATEWAY_KEYS = {"root", "egress_allow", "owner", "lockfile", "audit_log", "max_
                  "oauth_jwks_url", "oauth_issuer", "oauth_audience", "oauth_required_scope",
                  "clock_skew_seconds", "jwks_cache_seconds",
                  # D2: external anchoring
-                 "anchor_interval_seconds", "anchor_backend", "anchor_webhook_url", "anchor_dir"}
+                 "anchor_interval_seconds", "anchor_backend", "anchor_webhook_url", "anchor_dir",
+                 # settings page (docs/SPEC-manage.md 1.4): read only by mcpwarden-ui --manage and apply-change
+                 "manage_confirm", "manage_escalate_after"}
 _SERVER_KEYS = {"command", "trust", "env", "tools", "env_passthrough", "egress_allow_resources",
                 "url", "http_headers", "http_timeout", "http_tls_insecure", "sandbox",
                 "allow_sampling", "sampling_max_tokens", "sampling_allowed_models",
