@@ -141,6 +141,7 @@ class Policy:
     audit_log: Path | None
     max_calls: int = 50
     max_calls_per_tool: int = 20
+    max_sessions: int = 10            # B2: max concurrent HTTP sessions (serve mode)
     max_rejected: int = DEFAULT_MAX_REJECTED          # refused or unknown calls before the session is locked
     approval_timeout: int = DEFAULT_APPROVAL_TIMEOUT  # seconds to wait for a person; then: denied
     initial_labels: set[str] = field(default_factory=lambda: {"D"})   # the request itself is private
@@ -314,6 +315,9 @@ class Policy:
             raise ValueError("approval = \"inbox\" needs an approval_timeout of at least 1 second "
                              "(the gateway waits that long for a person)")
         hook_policy = _hook_policy(raw.get("hook_policy", []))
+        max_sessions_raw = gw.get("max_sessions", 10)
+        if not isinstance(max_sessions_raw, int) or isinstance(max_sessions_raw, bool) or max_sessions_raw < 1:
+            raise ValueError("max_sessions must be a positive integer")
         return cls(
             servers=servers,
             profiles=profiles,
@@ -323,6 +327,7 @@ class Policy:
             audit_log=(path.parent / audit_log) if audit_log else None,
             max_calls=_int(gw.get("max_calls", 50), "max_calls"),
             max_calls_per_tool=_int(gw.get("max_calls_per_tool", 20), "max_calls_per_tool"),
+            max_sessions=max_sessions_raw,
             max_rejected=_int(gw.get("max_rejected", DEFAULT_MAX_REJECTED), "max_rejected"),
             approval_timeout=approval_timeout,
             initial_labels=set(_labels(gw.get("initial_labels", ["D"]), "initial_labels")),
@@ -342,7 +347,7 @@ class Policy:
 
 _GATEWAY_KEYS = {"root", "egress_allow", "owner", "lockfile", "audit_log", "max_calls", "max_calls_per_tool",
                  "max_rejected", "approval_timeout", "initial_labels", "state_dir", "state_dir_unsafe_ok",
-                 "forward_server_logs", "http_private_allow"}
+                 "forward_server_logs", "http_private_allow", "max_sessions"}
 _SERVER_KEYS = {"command", "trust", "env", "tools", "env_passthrough", "egress_allow_resources",
                 "url", "http_headers", "http_timeout", "http_tls_insecure", "sandbox",
                 "allow_sampling", "sampling_max_tokens", "sampling_allowed_models",

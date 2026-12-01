@@ -50,6 +50,9 @@ COMMANDS: dict[str, tuple[str, str, str, tuple[str, ...]]] = {
                ("mcpwarden-gate export --policy gateway.toml --out -",)),
     "hook": ("Hooks", "Claude Code PreToolUse hook — reads a hook event from stdin and writes allow/block to stdout", "[--policy PATH] [--print-config]",
              ("mcpwarden-gate hook --policy gateway.toml", "mcpwarden-gate hook --print-config")),
+    "serve": ("Run", "Start the gateway as an HTTP MCP server (Streamable HTTP transport)", "[--policy PATH] [--host HOST] [--port PORT] [--token TOKEN]",
+              ("mcpwarden-gate serve --policy gateway.toml --token $MCPWARDEN_TOKEN",
+               "MCPWARDEN_TOKEN=secret mcpwarden-gate serve --policy gateway.toml --port 8080")),
 }
 
 _ALL = list(COMMANDS)
@@ -70,6 +73,9 @@ EXTRA: dict[str, list[str]] = {
     "--format": ["init"],
     "--yes": ["init"],
     "--timeout": ["init"],
+    "--host": ["serve"],
+    "--port": ["serve"],
+    "--token": ["serve"],
 }
 _PREFIX = re.compile(r"(?:^|; )([a-z][a-z ,/\-]*): ")
 
