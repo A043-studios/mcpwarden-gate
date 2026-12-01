@@ -22,6 +22,7 @@ import http.server
 import json
 import os
 import queue
+import signal
 import socketserver
 import sys
 import threading
@@ -37,6 +38,7 @@ _READ_TIMEOUT = 30                   # seconds
 _WRITE_TIMEOUT = 60                  # seconds
 _RATE_LIMIT = 100                    # requests/second per IP
 _RATE_BURST = 100                    # max burst tokens
+_MAX_RATE_BUCKETS = 10_000           # cap on rate-limiter IP map to prevent memory growth
 
 
 # ─── rate limiter ─────────────────────────────────────────────────────────────
@@ -74,6 +76,10 @@ class _RateLimiter:
     def allow(self, ip: str) -> bool:
         with self._lock:
             if ip not in self._buckets:
+                # Evict oldest entry when at capacity to prevent unbounded memory growth
+                if len(self._buckets) >= _MAX_RATE_BUCKETS:
+                    oldest = min(self._buckets, key=lambda k: self._buckets[k]._last)
+                    del self._buckets[oldest]
                 self._buckets[ip] = _TokenBucket(self._rate, self._burst)
             bucket = self._buckets[ip]
         return bucket.consume()
@@ -239,6 +245,11 @@ class _SessionManager:
 class _McpHandler(http.server.BaseHTTPRequestHandler):
     """Handles POST /mcp and GET /health."""
 
+    # Per-connection read timeout: StreamRequestHandler.setup() calls
+    # connection.settimeout(self.timeout) when this is set, preventing
+    # slow-loris attacks where a client dribbles headers byte-by-byte.
+    timeout = _READ_TIMEOUT
+
     # Suppress default Apache-style request log to stderr; we audit instead.
     def log_message(self, fmt: str, *args) -> None:  # noqa: ARG002
         pass
@@ -251,12 +262,17 @@ class _McpHandler(http.server.BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802
         if self.path == "/health":
             self._reply(200, {"status": "ok"})
+        elif self.path == "/mcp":
+            self._reply_405(["POST"])
         else:
             self._reply(404, {"error": "not found"})
 
     def do_POST(self) -> None:  # noqa: N802
         if self.path != "/mcp":
-            self._reply(404, {"error": "not found"})
+            if self.path == "/health":
+                self._reply_405(["GET"])
+            else:
+                self._reply(404, {"error": "not found"})
             return
 
         # Security checks (order matters: auth before reading the body)
@@ -264,12 +280,14 @@ class _McpHandler(http.server.BaseHTTPRequestHandler):
             self._reply(400, {"error": "invalid host header"})
             return
         if not self._check_auth():
+            self.server.server_audit.log("auth_failed", ip=self._client_ip(), path=self.path)
             self._reply(401, {"error": "unauthorized"})
             return
         if not self._check_origin():
             self._reply(403, {"error": "forbidden: browser access not supported"})
             return
         if not self.server.rate_limiter.allow(self._client_ip()):
+            self.server.server_audit.log("rate_limited", ip=self._client_ip(), path=self.path)
             self._reply(429, {"error": "rate limit exceeded"})
             return
 
@@ -293,9 +311,9 @@ class _McpHandler(http.server.BaseHTTPRequestHandler):
         if sid:
             session = self.server.session_manager.get(sid)
             if session is None:
-                # Unknown session ID → start a new session, ignore the bad ID
-                session = self.server.session_manager.create(
-                    self.server.policy, self.server.profile)
+                # Unknown session ID → reject with 404 (do not silently create new session)
+                self._reply(404, {"error": "session not found"})
+                return
         else:
             session = self.server.session_manager.create(
                 self.server.policy, self.server.profile)
@@ -345,16 +363,31 @@ class _McpHandler(http.server.BaseHTTPRequestHandler):
         host = self.headers.get("Host", "")
         if not host:
             return False
-        # Strip port for comparison
-        host_name = host.split(":")[0].lower()
         expected_host = self.server.bind_host.lower()
         expected_port = str(self.server.bind_port)
-        # Accept host:port or just host (when port is default)
+
+        # Handle IPv6 addresses in brackets: "[::1]:8080" or "[::1]"
+        if host.startswith("["):
+            bracket_end = host.find("]")
+            if bracket_end < 0:
+                return False
+            host_part = host[1:bracket_end].lower()  # strip brackets
+            after = host[bracket_end + 1:]
+            if after == "":
+                port_part = "80"   # default HTTP port when no port specified
+            elif after.startswith(":"):
+                port_part = after[1:]
+            else:
+                return False       # malformed
+            return host_part == expected_host and port_part == expected_port
+
+        # Regular hostname or IPv4
         if ":" in host:
             parts = host.rsplit(":", 1)
             return parts[0].lower() == expected_host and parts[1] == expected_port
-        # No port in header: accept only if host matches
-        return host_name == expected_host
+
+        # No port in header: assume default HTTP port 80; must match configured port
+        return host.lower() == expected_host and "80" == expected_port
 
     def _check_auth(self) -> bool:
         auth = self.headers.get("Authorization", "")
@@ -374,26 +407,62 @@ class _McpHandler(http.server.BaseHTTPRequestHandler):
     # ── body reading ──────────────────────────────────────────────────────────
 
     def _read_body(self) -> bytes | None:
-        raw_cl = self.headers.get("Content-Length", "0")
+        raw_cl = self.headers.get("Content-Length")
+
+        if raw_cl is not None:
+            # Content-Length present: validate and read exactly that many bytes
+            try:
+                content_length = int(raw_cl)
+            except ValueError:
+                self._reply(400, {"error": "invalid content-length"})
+                return None
+            if content_length > _MAX_BODY:
+                self._reply(413, {"error": "request body too large"}, close=True)
+                return None
+            try:
+                return self.rfile.read(content_length)
+            except OSError:
+                return None
+
+        # No Content-Length: stream-read in chunks, enforce 1 MB limit
+        chunks: list[bytes] = []
+        total = 0
         try:
-            content_length = int(raw_cl)
-        except ValueError:
-            self._reply(400, {"error": "invalid content-length"})
-            return None
-        if content_length > _MAX_BODY:
-            self._reply(413, {"error": "request body too large"})
-            return None
-        try:
-            return self.rfile.read(content_length)
+            while True:
+                want = min(65536, _MAX_BODY + 1 - total)
+                chunk = self.rfile.read1(want)  # type: ignore[attr-defined]
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > _MAX_BODY:
+                    self._reply(413, {"error": "request body too large"}, close=True)
+                    return None
+                chunks.append(chunk)
         except OSError:
             return None
+        return b"".join(chunks)
 
     # ── response helpers ──────────────────────────────────────────────────────
 
-    def _reply(self, status: int, body: dict) -> None:
+    def _reply(self, status: int, body: dict, *, close: bool = False) -> None:
         data = json.dumps(body).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        if close:
+            self.send_header("Connection", "close")
+            self.close_connection = True
+        self.end_headers()
+        try:
+            self.wfile.write(data)
+        except OSError:
+            pass
+
+    def _reply_405(self, allow: list[str]) -> None:
+        data = json.dumps({"error": "method not allowed"}).encode("utf-8")
+        self.send_response(405)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Allow", ", ".join(allow))
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         try:
@@ -468,7 +537,7 @@ class _McpServer(socketserver.ThreadingTCPServer):
     daemon_threads = True
 
     def __init__(self, server_address: tuple, handler, policy, profile: str,
-                 token: str) -> None:
+                 token: str, max_sessions: int | None = None) -> None:
         super().__init__(server_address, handler)
         self.policy = policy
         self.profile = profile
@@ -476,13 +545,16 @@ class _McpServer(socketserver.ThreadingTCPServer):
         self.bind_host = server_address[0]
         self.bind_port = server_address[1]
         self.rate_limiter = _RateLimiter()
-        self.session_manager = _SessionManager(policy.max_sessions)
+        effective_max = max_sessions if max_sessions is not None else policy.max_sessions
+        self.session_manager = _SessionManager(effective_max)
+        self.server_audit = Audit.for_policy(policy)
         self.timeout = _READ_TIMEOUT
 
 
 # ─── entry point ─────────────────────────────────────────────────────────────
 
-def run_serve(policy, profile: str, host: str, port: int, token: str) -> int:
+def run_serve(policy, profile: str, host: str, port: int, token: str,
+              max_sessions: int | None = None) -> int:
     """Start the HTTP MCP server. Blocks until interrupted.
 
     Returns exit code (0 or 2).
@@ -493,7 +565,19 @@ def run_serve(policy, profile: str, host: str, port: int, token: str) -> int:
               file=sys.stderr)
         return 2
 
-    server = _McpServer((host, port), _McpHandler, policy, profile, token)
+    server = _McpServer((host, port), _McpHandler, policy, profile, token,
+                        max_sessions=max_sessions)
+
+    def _sigterm_handler(signum, frame):
+        # Run shutdown in a background thread to avoid blocking the signal handler
+        threading.Thread(target=server.shutdown, daemon=True).start()
+
+    try:
+        signal.signal(signal.SIGTERM, _sigterm_handler)
+    except (OSError, ValueError):
+        # signal.signal() fails when called from a non-main thread (e.g. tests)
+        pass
+
     try:
         print(f"[mcpwarden-gate serve] listening on http://{host}:{port}/mcp",
               file=sys.stderr)

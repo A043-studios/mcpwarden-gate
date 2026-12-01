@@ -1336,6 +1336,8 @@ def main(argv: list[str] | None = None) -> int:
                    help="serve: bind port (default 8080)")
     p.add_argument("--token", default=None,
                    help="serve: bearer token for authentication (also MCPWARDEN_TOKEN env var)")
+    p.add_argument("--max-sessions", type=int, default=None, dest="max_sessions",
+                   help="serve: override max concurrent sessions (default: from policy, usually 10)")
     from .cli_help import maybe_help
     shown = maybe_help(argv, p)              # -h/--help: the overview or the page of one command; no command: the overview
     if shown is not None:
@@ -1417,7 +1419,7 @@ def main(argv: list[str] | None = None) -> int:
     if a.command == "serve":
         from .http_server import run_serve
         token = a.token or os.environ.get("MCPWARDEN_TOKEN", "")
-        return run_serve(policy, a.profile, a.host, a.port, token)
+        return run_serve(policy, a.profile, a.host, a.port, token, max_sessions=a.max_sessions)
     from .gateway import Gateway
     audit = Audit.for_policy(policy, echo=a.verbose)
     try:
