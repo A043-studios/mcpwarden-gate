@@ -143,7 +143,7 @@ class _NullReader:
 class HttpGatewaySession:
     """One client HTTP session backed by a Gateway instance."""
 
-    def __init__(self, session_id: str, policy, profile: str) -> None:
+    def __init__(self, session_id: str, policy, profile: str, client_id: str = "") -> None:
         from .gateway import Gateway
 
         self.session_id = session_id
@@ -154,6 +154,9 @@ class HttpGatewaySession:
         self._sink = _NotificationSink(self._notifications)
         # Audit: per-session file when audit_log names a directory
         audit = _make_session_audit(policy, session_id)
+        # Write client_id (sub claim) into the audit log session start
+        if client_id:
+            audit.log("session_start", client_id=client_id)
         self.gateway = Gateway(policy, profile,
                                stdin=self._null_reader,   # type: ignore[arg-type]
                                stdout=self._sink,          # type: ignore[arg-type]
@@ -213,13 +216,13 @@ class _SessionManager:
         with self._lock:
             return self._sessions.get(session_id)
 
-    def create(self, policy, profile: str) -> HttpGatewaySession | None:
+    def create(self, policy, profile: str, client_id: str = "") -> HttpGatewaySession | None:
         """Create a new session. Returns None if at capacity."""
         with self._lock:
             if len(self._sessions) >= self._max:
                 return None
             sid = str(uuid.uuid4())
-            session = HttpGatewaySession(sid, policy, profile)
+            session = HttpGatewaySession(sid, policy, profile, client_id=client_id)
             self._sessions[sid] = session
             return session
 
@@ -279,9 +282,13 @@ class _McpHandler(http.server.BaseHTTPRequestHandler):
         if not self._check_host():
             self._reply(400, {"error": "invalid host header"})
             return
-        if not self._check_auth():
+        auth_ok, client_id = self._check_auth()
+        if not auth_ok:
             self.server.server_audit.log("auth_failed", ip=self._client_ip(), path=self.path)
-            self._reply(401, {"error": "unauthorized"})
+            if self.server.jwt_verifier is not None:
+                self._reply_401_bearer()
+            else:
+                self._reply(401, {"error": "unauthorized"})
             return
         if not self._check_origin():
             self._reply(403, {"error": "forbidden: browser access not supported"})
@@ -316,7 +323,7 @@ class _McpHandler(http.server.BaseHTTPRequestHandler):
                 return
         else:
             session = self.server.session_manager.create(
-                self.server.policy, self.server.profile)
+                self.server.policy, self.server.profile, client_id=client_id)
 
         if session is None:
             self._reply(503, {"error": "max sessions reached; try again later"})
@@ -389,16 +396,48 @@ class _McpHandler(http.server.BaseHTTPRequestHandler):
         # No port in header: assume default HTTP port 80; must match configured port
         return host.lower() == expected_host and "80" == expected_port
 
-    def _check_auth(self) -> bool:
+    def _check_auth(self) -> "tuple[bool, str]":
+        """Return (ok, client_id).
+
+        client_id is the ``sub`` claim from a JWT, or ``""`` for static-token mode.
+        On failure returns (False, "").
+        """
         auth = self.headers.get("Authorization", "")
         if not auth.startswith("Bearer "):
-            return False
-        provided = auth[len("Bearer "):].encode("utf-8")
-        expected = self.server.token_bytes
-        return hmac.compare_digest(
-            hashlib.sha256(provided).digest(),
-            hashlib.sha256(expected).digest(),
-        )
+            return False, ""
+
+        if self.server.jwt_verifier is not None:
+            # OAuth mode: validate JWT
+            token_value = auth[len("Bearer "):]
+            from .oauth import AuthError
+            try:
+                claims = self.server.jwt_verifier.verify(token_value)
+                sub = claims.get("sub", "")
+                return True, sub
+            except AuthError:
+                return False, ""
+        else:
+            # Static token mode
+            provided = auth[len("Bearer "):].encode("utf-8")
+            expected = self.server.token_bytes
+            ok = hmac.compare_digest(
+                hashlib.sha256(provided).digest(),
+                hashlib.sha256(expected).digest(),
+            )
+            return ok, ""
+
+    def _reply_401_bearer(self) -> None:
+        """401 with WWW-Authenticate: Bearer error="invalid_token" (OAuth mode)."""
+        data = json.dumps({"error": "unauthorized"}).encode("utf-8")
+        self.send_response(401)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("WWW-Authenticate", 'Bearer error="invalid_token"')
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        try:
+            self.wfile.write(data)
+        except OSError:
+            pass
 
     def _check_origin(self) -> bool:
         """Reject if an Origin header is present (no browser access)."""
@@ -537,11 +576,12 @@ class _McpServer(socketserver.ThreadingTCPServer):
     daemon_threads = True
 
     def __init__(self, server_address: tuple, handler, policy, profile: str,
-                 token: str, max_sessions: int | None = None) -> None:
+                 token: str, max_sessions: int | None = None,
+                 jwt_verifier=None) -> None:
         super().__init__(server_address, handler)
         self.policy = policy
         self.profile = profile
-        self.token_bytes = token.encode("utf-8")
+        self.token_bytes = token.encode("utf-8") if token else b""
         self.bind_host = server_address[0]
         self.bind_port = server_address[1]
         self.rate_limiter = _RateLimiter()
@@ -549,6 +589,7 @@ class _McpServer(socketserver.ThreadingTCPServer):
         self.session_manager = _SessionManager(effective_max)
         self.server_audit = Audit.for_policy(policy)
         self.timeout = _READ_TIMEOUT
+        self.jwt_verifier = jwt_verifier   # None → static token mode; set → OAuth mode
 
 
 # ─── entry point ─────────────────────────────────────────────────────────────
@@ -559,14 +600,34 @@ def run_serve(policy, profile: str, host: str, port: int, token: str,
 
     Returns exit code (0 or 2).
     """
-    if not token:
+    has_oauth = getattr(policy, "oauth", None) is not None
+
+    if has_oauth and token:
+        print("[mcpwarden-gate serve] error: [gateway.oauth] and --token/MCPWARDEN_TOKEN "
+              "are mutually exclusive; remove one of them",
+              file=sys.stderr)
+        return 2
+
+    if not has_oauth and not token:
         print("[mcpwarden-gate serve] error: a bearer token is required "
               "(--token or MCPWARDEN_TOKEN); refusing to start without one",
               file=sys.stderr)
         return 2
 
+    jwt_verifier = None
+    if has_oauth:
+        from .oauth import JwtVerifier
+        jwt_verifier = JwtVerifier(policy.oauth)
+        # Warm-up: attempt to fetch JWKS; failures are warnings only
+        try:
+            jwt_verifier._get_jwks()
+            print("[mcpwarden-gate serve] JWKS fetched successfully", file=sys.stderr)
+        except Exception as exc:
+            print(f"[mcpwarden-gate serve] warning: JWKS prefetch failed: {exc} "
+                  "(will retry on first request)", file=sys.stderr)
+
     server = _McpServer((host, port), _McpHandler, policy, profile, token,
-                        max_sessions=max_sessions)
+                        max_sessions=max_sessions, jwt_verifier=jwt_verifier)
 
     def _sigterm_handler(signum, frame):
         # Run shutdown in a background thread to avoid blocking the signal handler

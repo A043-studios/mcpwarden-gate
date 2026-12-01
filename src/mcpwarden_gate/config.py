@@ -156,6 +156,7 @@ class Policy:
     profile_resources: dict[str, list[str]] = field(default_factory=dict)   # profile -> allow_resources patterns
     profile_prompts: dict[str, list[str]] = field(default_factory=dict)     # profile -> allow_prompts patterns
     hook_policy: list[HookRule] = field(default_factory=list)               # B10: rules for built-in Claude tools
+    oauth: "OAuthConfig | None" = None                                      # B3: OAuth 2.1 JWT verification
 
     def resolved_state_dir(self) -> Path:
         """The state directory of the inbox: ``state_dir`` of the policy, or by default
@@ -318,6 +319,7 @@ class Policy:
         max_sessions_raw = gw.get("max_sessions", 10)
         if not isinstance(max_sessions_raw, int) or isinstance(max_sessions_raw, bool) or max_sessions_raw < 1:
             raise ValueError("max_sessions must be a positive integer")
+        oauth_config = _parse_oauth_flat(gw) if "oauth_jwks_url" in gw or "oauth_issuer" in gw else None
         return cls(
             servers=servers,
             profiles=profiles,
@@ -342,12 +344,16 @@ class Policy:
             profile_resources=profile_resources,
             profile_prompts=profile_prompts,
             hook_policy=hook_policy,
+            oauth=oauth_config,
         )
 
 
 _GATEWAY_KEYS = {"root", "egress_allow", "owner", "lockfile", "audit_log", "max_calls", "max_calls_per_tool",
                  "max_rejected", "approval_timeout", "initial_labels", "state_dir", "state_dir_unsafe_ok",
-                 "forward_server_logs", "http_private_allow", "max_sessions"}
+                 "forward_server_logs", "http_private_allow", "max_sessions",
+                 # B3: OAuth 2.1 JWT verification (flat keys in [gateway])
+                 "oauth_jwks_url", "oauth_issuer", "oauth_audience", "oauth_required_scope",
+                 "clock_skew_seconds", "jwks_cache_seconds"}
 _SERVER_KEYS = {"command", "trust", "env", "tools", "env_passthrough", "egress_allow_resources",
                 "url", "http_headers", "http_timeout", "http_tls_insecure", "sandbox",
                 "allow_sampling", "sampling_max_tokens", "sampling_allowed_models",
@@ -480,6 +486,54 @@ def _hook_policy(raw) -> list[HookRule]:
             raise ValueError(f"{where}: when must be \"*\" in Phase 1 (future versions will support conditions)")
         rules.append(HookRule(tool=tool, action=action, when=when))
     return rules
+
+
+def _parse_oauth_flat(gw: dict) -> "OAuthConfig":
+    """Parse flat oauth_* keys from [gateway] into an OAuthConfig (B3).
+
+    Keys: oauth_jwks_url, oauth_issuer, oauth_audience, oauth_required_scope (optional),
+          clock_skew_seconds (optional, default 0), jwks_cache_seconds (optional, default 300).
+    """
+    from .oauth import OAuthConfig
+    jwks_uri = _str(gw.get("oauth_jwks_url", ""), "oauth_jwks_url")
+    if not jwks_uri:
+        raise ValueError("[gateway]: oauth_jwks_url is required when configuring OAuth")
+    if not jwks_uri.startswith("https://") and not jwks_uri.startswith("http://"):
+        raise ValueError("[gateway]: oauth_jwks_url must start with https:// or http://")
+    if jwks_uri.startswith("http://"):
+        from urllib.parse import urlparse as _up
+        _host = (_up(jwks_uri).hostname or "").lower()
+        if not _is_loopback_host(_host):
+            raise ValueError(
+                "[gateway]: oauth_jwks_url with http:// is only allowed for loopback addresses; "
+                "use https:// for remote JWKS endpoints")
+    issuer = _str(gw.get("oauth_issuer", ""), "oauth_issuer")
+    if not issuer:
+        raise ValueError("[gateway]: oauth_issuer is required when configuring OAuth")
+    if not issuer.startswith("https://"):
+        raise ValueError("[gateway]: oauth_issuer must start with https://")
+    audience = _str(gw.get("oauth_audience", ""), "oauth_audience")
+    if not audience:
+        raise ValueError("[gateway]: oauth_audience is required when configuring OAuth")
+    # Required scope: single string (space-separated); parsed into list
+    scope_raw = gw.get("oauth_required_scope", "")
+    if not isinstance(scope_raw, str):
+        raise ValueError("[gateway]: oauth_required_scope must be a string")
+    required_scopes = scope_raw.split() if scope_raw else []
+    clock_skew = gw.get("clock_skew_seconds", 0)
+    if not isinstance(clock_skew, int) or isinstance(clock_skew, bool) or clock_skew < 0:
+        raise ValueError("[gateway]: clock_skew_seconds must be a non-negative integer")
+    jwks_cache = gw.get("jwks_cache_seconds", 300)
+    if not isinstance(jwks_cache, int) or isinstance(jwks_cache, bool) or jwks_cache < 0:
+        raise ValueError("[gateway]: jwks_cache_seconds must be a non-negative integer")
+    return OAuthConfig(
+        issuer=issuer,
+        jwks_uri=jwks_uri,
+        audience=audience,
+        required_scopes=required_scopes,
+        clock_skew_seconds=clock_skew,
+        jwks_cache_seconds=jwks_cache,
+    )
 
 
 def policy_warnings(policy: Policy, listed: dict[str, list[str]]) -> list[str]:
