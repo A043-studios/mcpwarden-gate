@@ -61,6 +61,22 @@ def _parse_b64url_json(s: str) -> dict:
 
 # ─── JWKS fetch ───────────────────────────────────────────────────────────────
 
+def _is_loopback(host: str) -> bool:
+    """Return True if host is a loopback address (127.0.0.0/8, ::1, localhost)."""
+    h = host.lower()
+    if h in ("localhost", "::1", "127.0.0.1"):
+        return True
+    parts = h.split(".")
+    if len(parts) == 4:
+        try:
+            octets = [int(p) for p in parts]
+            if octets[0] == 127 and all(0 <= o <= 255 for o in octets):
+                return True
+        except ValueError:
+            pass
+    return False
+
+
 def _fetch_jwks(jwks_uri: str) -> dict:
     """Fetch the JWKS JSON from jwks_uri.  TLS-verified for https://, plain for http://.
     No redirects. Timeout 10s. Response capped at 1 MB.
@@ -80,6 +96,11 @@ def _fetch_jwks(jwks_uri: str) -> dict:
             conn = http.client.HTTPSConnection(host, port, timeout=10, context=ctx)
         elif scheme == "http":
             port = port or 80
+            if not _is_loopback(host):
+                raise AuthError(
+                    f"JWKS URI uses http:// with non-loopback host {host!r}; "
+                    "https:// is required for non-loopback addresses"
+                )
             conn = http.client.HTTPConnection(host, port, timeout=10)
         else:
             raise AuthError(f"JWKS URI has unsupported scheme: {scheme!r}")
@@ -242,9 +263,16 @@ class _JwksCache:
 
     def _load_raw(self, raw: dict) -> dict[str, dict]:
         keys = {}
+        nokid_index = 0
         for k in raw.get("keys", []):
-            kid = k.get("kid", "")
-            keys[kid] = k
+            kid = k.get("kid")
+            if kid:
+                keys[kid] = k
+            else:
+                # Use an internal unique key so kid-less entries don't overwrite each other.
+                # The _find_key no-kid path iterates all values, so they remain reachable.
+                keys[f"__nokid_{nokid_index}__"] = k
+                nokid_index += 1
         return keys
 
     def get(self, force: bool = False) -> dict[str, dict]:
@@ -262,11 +290,23 @@ class _JwksCache:
 
         This supports JWKS key rotation: when a JWT uses a key not yet cached,
         the gateway fetches the latest JWKS immediately.
+
+        When multiple threads concurrently see an unknown kid, only one JWKS
+        fetch is performed; subsequent threads re-use the refreshed cache.
         """
         jwks = self.get(force=False)
-        if kid and kid not in jwks:
-            jwks = self.get(force=True)
-        return jwks
+        if not kid or kid in jwks:
+            return jwks
+        # Kid not found — force exactly one re-fetch under the cache lock so that
+        # concurrent threads with the same unknown kid don't each trigger a fetch.
+        with self._lock:
+            if kid in self._keys:
+                # Another thread already refreshed; use its result.
+                return dict(self._keys)
+            raw = _fetch_jwks(self._uri)
+            self._keys = self._load_raw(raw)
+            self._expires = time.monotonic() + self._ttl
+            return dict(self._keys)
 
 
 # ─── verifier ─────────────────────────────────────────────────────────────────
@@ -342,6 +382,8 @@ class JwtVerifier:
             jwk = jwks[kid]
             if jwk.get("kty") != "RSA":
                 raise AuthError(f"JWT: key {kid!r} has type {jwk.get('kty')!r}, expected RSA")
+            if jwk.get("use", "sig") != "sig":
+                raise AuthError(f"JWT: key {kid!r} has use={jwk.get('use')!r}, expected 'sig'")
             return jwk
         else:
             # No kid: try each RSA signing key
@@ -402,9 +444,12 @@ class JwtVerifier:
             scope_claim = claims.get("scope")
             if scope_claim is None:
                 raise AuthError("JWT: missing 'scope' claim")
-            if not isinstance(scope_claim, str):
-                raise AuthError("JWT: 'scope' claim is not a string")
-            provided = set(scope_claim.split())
+            if isinstance(scope_claim, list):
+                provided = set(scope_claim)
+            elif isinstance(scope_claim, str):
+                provided = set(scope_claim.split())
+            else:
+                raise AuthError("JWT: 'scope' claim is not a string or list")
             missing = required - provided
             if missing:
                 raise AuthError(f"JWT: missing required scopes: {', '.join(sorted(missing))}")
