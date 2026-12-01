@@ -60,3 +60,7 @@ Heute gilt (siehe README, `docs/threat-model.md`): (1) nur stdio auf beiden Seit
 ## Fahrplan 4: Sicherheit, Governance und Datenschutz (Stand 01.12.2026)
 
 Siehe `docs/PLAN-governance.md`: Bestandsaufnahme zu Authentifizierung, Schlüsseln, Guardrails, Audit, PII-Maskierung und Zero Data Retention, dazu Stufen G1 bis G6 und offene Entscheidungen.
+
+## Fahrplan 5: Beobachtbarkeit und Mengenkontrolle (Stand 01.12.2026)
+
+Siehe `docs/PLAN-beobachtbarkeit.md`: Dauer je Aufruf, Auswertung nach Client, Budgets als Mengengrenzen, Metrikexport; Modell-Token-Abrechnung ist ausdrücklich kein Ziel.
