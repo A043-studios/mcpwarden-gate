@@ -8,12 +8,13 @@ Three primitives only: (A) replace or add the value of a key in a simply written
 from __future__ import annotations
 
 import re
+import time
 import tomllib
 from pathlib import Path
 
 from . import manage_grammar as G
-from .manage_lexer import (Arr, Lexed, check_consistency, lex, line_kinds, parse_array_span, related, unsafe,
-                           under_array)
+from .manage_lexer import (TIME_BUDGET_S, Arr, Lexed, check_consistency, lex, line_kinds, parse_array_span,
+                           related, unsafe, under_array)
 from .manage_types import EditResult, ManageError
 
 ARRAY_KEYS = ("allow", "allow_resources", "allow_prompts")
@@ -188,18 +189,17 @@ def _apply_one(text: bytes, action: tuple, eol: bytes, base_line: int) -> bytes:
 
 def transform_array(text: bytes, actions: list[tuple], eol: bytes, base_line: int) -> bytes:
     """Apply ``actions`` one after the other to the text of one array (``[`` to ``]``)."""
+    deadline = time.monotonic() + TIME_BUDGET_S
     for action in actions:
         if action[0] == "add":
             text = _apply_one(text, action, eol, base_line)
         else:
-            guard = 0
             while True:
                 new = _apply_one(text, action, eol, base_line)
                 if new == text:
                     break
                 text = new
-                guard += 1
-                if guard > 100_000:
+                if time.monotonic() > deadline:         # a hostile array of many equal entries: one cut at a time
                     raise unsafe(base_line)
     return text
 
