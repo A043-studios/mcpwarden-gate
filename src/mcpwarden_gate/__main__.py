@@ -1270,12 +1270,13 @@ def update_cmd(a, policy: Policy) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(prog="mcpwarden-gate", description="Policy gateway for the Model Context Protocol")
+    p = argparse.ArgumentParser(prog="mcpwarden-gate", description="Policy gateway for the Model Context Protocol",
+                                usage="mcpwarden-gate <command> [options]   (options per command: mcpwarden-gate <command> --help)")
     p.add_argument("command", choices=["run", "review", "lock", "probe", "approve",
                                         "derive", "test", "export", "evidence", "report", "scan", "diff", "explain",
                                         "init", "add", "update"])
     p.add_argument("files", nargs="*", help="diff: OLD NEW (two policy files; or use --old and --new)")
-    p.add_argument("--policy", default=None, help="policy file (default gateway.toml; report: the allowlist is only used when given)")
+    p.add_argument("--policy", default=None, help="policy file (default gateway.toml); report: the allowlist is only used when given")
     p.add_argument("--profile", default="default")
     p.add_argument("--verbose", action="store_true", help="echo audit events to stderr")
     p.add_argument("--start-changed", action="store_true",
@@ -1327,6 +1328,10 @@ def main(argv: list[str] | None = None) -> int:
                    help="add, update: seconds to wait for the server to respond (default 15)")
     p.add_argument("--policy-out", default=None, dest="policy_out",
                    help="init: path for the generated gateway.toml (default gateway.toml)")
+    from .cli_help import maybe_help
+    shown = maybe_help(argv, p)              # -h/--help: the overview or the page of one command; no command: the overview
+    if shown is not None:
+        return shown
     a = p.parse_intermixed_args(argv)
     fail_levels = {"diff": ["widening", "changed", "never"]}.get(
         a.command, ["critical", "high", "medium", "low", "info", "never"])

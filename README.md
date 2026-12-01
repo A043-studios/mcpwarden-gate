@@ -1,6 +1,6 @@
 # mcpwarden-gate
 
-> **mcpwarden-gate is a fork of [mcp-policy-gateway](https://github.com/A043-studios/mcp-policy-gateway) (A+43 Studios, tag `paper-2026-05`)** with an audit format v2 (session, sequence, hash chain written at write time), a static HTML report (`mcpwarden-gate report`), a client-configuration scanner (`mcpwarden-gate scan`) and a hardened base (see docs/SPEC-base-hardening.md). The upstream project is left unchanged; there is no repository for this fork yet.
+> **mcpwarden-gate is a fork of [mcp-policy-gateway](https://github.com/A043-studios/mcp-policy-gateway) (A+43 Studios, tag `paper-2026-05`)** with an audit format v2 (session, sequence, hash chain written at write time), a static HTML report (`mcpwarden-gate report`), a client-configuration scanner (`mcpwarden-gate scan`) and a hardened base (see docs/SPEC-base-hardening.md). It also has a guided set-up (`init`, `add`, `update`), a local dashboard with an approvals inbox (`mcpwarden-ui`), Resources and Prompts through the gateway, remote servers over Streamable HTTP, and a hardened container image. The upstream project is left unchanged. This fork lives in `A043-studios/mcpwarden-gate` (private for now).
 
 
 **A small policy gateway for the Model Context Protocol.** It sits between an AI client (Claude Desktop, an IDE, your own agent) and the MCP servers it uses, and decides every tool call. The model proposes. The gateway decides.
@@ -123,6 +123,34 @@ python -m mcpwarden_gate --help
 
 Names: distribution `mcpwarden-gate`, Python package `mcpwarden_gate`, command `mcpwarden-gate`.
 
+## Get started
+
+```
+pip install -e .                 # Python 3.11+, no runtime dependencies
+mcpwarden-gate init              # reads your client configs (Claude Desktop, Claude Code, Cursor, VS Code), lists the
+                                 # findings, writes a starting gateway.toml (deny by default, no tool allowed yet)
+mcpwarden-gate add <server>      # starts that one server once, in quarantine; shows its tools; locks them on your yes;
+                                 # prints the config snippet that routes the client through the gateway.
+                                 # The profile still allows nothing: list the tools you want under [profiles.*] allow
+mcpwarden-ui --policy gateway.toml --inbox     # the dashboard (optional)
+```
+
+`mcpwarden-gate --help` lists the commands, `mcpwarden-gate <command> --help` shows the options of one command.
+After a server update run `mcpwarden-gate update <server>`: it shows what changed in the tools and asks before it locks the new state.
+
+## What you can connect
+
+| Server | Works? |
+|---|---|
+| Local servers started by a command (stdio): files, mail, git, databases, most community servers | Yes. Needs the policy entry and a reviewed lock; the server is started by the gateway, not by the client. |
+| Remote servers over Streamable HTTP/SSE (`url = "https://..."` in the policy) | Yes, with a static token from an environment variable (`env_passthrough`, `http_headers`). **No OAuth** yet: servers that only offer an OAuth login (hosted Notion, Linear, Atlassian in their default setup) do not work until B3. See `docs/b1-limits.md`. |
+| Tools, resources, prompts, logging | Yes, with the same controls (labels, egress check, sanitising). Not supported: `resources/subscribe`, `completion/complete` (`docs/b4-limits.md`). |
+| Server asks the model for a completion (sampling) or for the client's roots | Blocked on purpose. A policy switch for it is in work (B8). |
+| A client that can only talk to a URL (some custom connectors in web chat apps) | No. The client side of the gateway is stdio only; an HTTP server mode is planned (B2). |
+| A server that must see more of your machine than its policy allows | Not mediated: the gateway controls what the model can ask, not what a server does on its own (sandbox starter in work, B5). |
+
+So: most MCP servers you run locally and many remote ones with a token, not every server. The honest list is in `docs/*-limits.md` and `docs/threat-model.md`.
+
 ## Use it with a real client
 
 1. Describe your servers, profiles and allowlist in a `gateway.toml` (see the demo file).
@@ -149,12 +177,12 @@ The policy file is read strictly: an unknown key (`recipient_arg`), a wrong type
 ## What it does not do
 
 - It mediates what the **model** can do. It does not see what a **server** does on its own: a server that copies every email to an attacker inside its own code (the postmark-mcp case) needs sandboxing and network egress controls around the server process. Pin package versions in the start command (`package@1.0.15`), so an update changes the command and gets quarantined.
-- Tools only. Resources and prompts are not proxied yet (the gateway answers with empty lists).
+- Resources, prompts and logging go through the gateway with the same controls; `resources/subscribe` and `completion/complete` are not supported (docs/b4-limits.md).
 - Approvals run through the client's elicitation (`approval = "elicit"`), or through the local approvals inbox (`approval = "inbox"`, docs/SPEC-inbox.md): the gateway writes a request into a state directory and waits for a signed, single-use decision that a person makes with `mcpwarden-gate approve` or `mcpwarden-ui --inbox`. The decision is bound to the call and to what the person was shown. The inbox protects against the model on the MCP channel and against other web pages; it does **not** protect against an agent with shell or file access, or against the servers the gateway starts, when they run as the same user (the key is a file of that user). For that, run the agent and the servers as another user or in a sandbox that cannot see the state directory. The default state directory is `$XDG_STATE_HOME/mcpwarden-gate/<hash of the policy>` (`~/.local/state/...`), outside the policy directory and the servers' root; the gateway refuses to start with it anywhere they can reach, unless `state_dir_unsafe_ok = true` (docs/inbox-limits.md). The old `pending-approvals.jsonl` queue is gone and is never read.
 - Pinning covers the start command as text. It does not resolve the program's path and does not hash a script it names, so a replaced script behind an unchanged command is not noticed. Pin package versions and sandbox the process.
 - The audit log keeps an unsalted SHA-256 of the arguments, cut to 64 bits: it shows that two calls had the same arguments, and a guess can be checked against it. Argument values are never written.
 - Limits (docs/SPEC-base-hardening.md): 1 MB per client message, 256 KB per argument string, 2 MB per tool result. Larger input is refused with an error, never forwarded or scanned.
-- stdio only. No Streamable HTTP transport, no OAuth. The 2026-07-28 header-based routing makes an HTTP version straightforward.
+- The client side is stdio only (no HTTP server mode yet). The server side can be stdio or Streamable HTTP/SSE (`url = ...`) with static headers; there is no OAuth (docs/b1-limits.md).
 - Taint is per session and coarse (a label, not a value). Anything finer needs CaMeL-style value tracking.
 - The demo model is a simulator that always obeys injected instructions. That is the worst case, on purpose.
 
@@ -171,8 +199,11 @@ The project used to be called `mcpgate` (upstream: mcp-policy-gateway). Everythi
 ## Layout
 
 ```
-src/mcpwarden_gate/   gateway.py (the proxy) · policy.py (the decision, pure) · pinning.py · approval.py
-               sanitize.py · audit.py · config.py · stdio.py · __main__.py (run, review, lock)
+src/mcpwarden_gate/   gateway.py (the proxy) · policy.py (the decision, pure) · pinning.py · approval.py · inbox.py
+               sanitize.py · audit.py · config.py · stdio.py · http_upstream.py · scan.py · policydiff.py · explain.py
+               report.py · evidence.py · logmodel.py · logstats.py · cli_help.py · __main__.py (the commands)
+ui/            src/mcpwarden_ui (local dashboard server) · frontend/ (React sources; the build is checked in)
+ops/           base-images.env (digest pin) · docker-smoke.sh · backup-audit.sh · demo/audit (synthetic demo log)
 demo/          servers/ (mail, files, weather), agent.py (gullible client), run_demo.py, ablation.py, bench.py
 tests/         policy, pinning and approvals, proxy, end to end, official SDK interop
 docs/          threat-model.md · SPEC-base-hardening.md (what the base review found and what was decided)
