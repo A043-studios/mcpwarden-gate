@@ -170,6 +170,48 @@ class TestFileBackend:
         sent = next(e for e in audit_obj.events if e["event"] == "anchor_sent")
         assert len(sent["head_hash"]) == 64
 
+    def test_anchor_once_empty_log_logs_anchor_failed(self, tmp_path):
+        """MINOR-2: anchor_once logs anchor_failed when the log is empty."""
+        from mcpwarden_gate.anchor import anchor_once
+        from mcpwarden_gate.audit import Audit
+
+        log = tmp_path / "audit.jsonl"
+        log.touch()
+        # Use a fresh audit object so keep_events works
+        audit_obj = Audit(log, keep_events=True)
+        policy = _make_policy(tmp_path, audit_log=log)
+
+        ok = anchor_once(policy, audit_obj)
+
+        assert not ok
+        events = [e for e in audit_obj.events if e["event"] == "anchor_failed"]
+        assert events, "anchor_failed must be logged when log is empty"
+
+    def test_anchor_once_does_not_raise_on_anchor_dir_exception(self, tmp_path):
+        """IMPORTANT-3: anchor_once never raises even when _anchor_dir/_anchor_file throws."""
+        from mcpwarden_gate import anchor as _anc
+        from mcpwarden_gate.audit import Audit
+
+        log = _make_audit(tmp_path)
+        audit_obj = Audit(log, keep_events=True)
+        policy = _make_policy(tmp_path, audit_log=log, anchor_dir=str(tmp_path / "anchors"))
+
+        # Patch _anchor_dir to throw an unexpected exception
+        def _exploding_anchor_dir(pol):
+            raise AttributeError("simulated AttributeError in _anchor_dir")
+
+        orig = _anc._anchor_dir
+        _anc._anchor_dir = _exploding_anchor_dir
+        try:
+            ok = _anc.anchor_once(policy, audit_obj)
+        finally:
+            _anc._anchor_dir = orig
+
+        assert not ok, "anchor_once should return False on exception"
+        # Should not have propagated the exception
+        events = [e for e in audit_obj.events if e["event"] == "anchor_failed"]
+        assert events, "anchor_failed must be logged when _anchor_dir raises"
+
     def test_anchor_dir_created_automatically(self, tmp_path):
         from mcpwarden_gate.anchor import anchor_once
         log = _make_audit(tmp_path)
@@ -246,6 +288,30 @@ class TestVerifyAnchor:
         ok, msg = verify_anchor(policy)
 
         assert not ok
+
+    def test_verify_fails_when_middle_rows_deleted(self, tmp_path):
+        """CRITICAL-1: verify_anchor detects tamper when middle rows are deleted but last row kept."""
+        from mcpwarden_gate.anchor import anchor_once, verify_anchor
+
+        # Build a log with 5 entries so we have middle rows to delete
+        log = _make_audit(tmp_path, n_entries=5)
+        adir = tmp_path / "anchors"
+        policy = _make_policy(tmp_path, audit_log=log, anchor_dir=str(adir))
+
+        anchor_once(policy)
+
+        # Read all physical lines
+        lines = log.read_bytes().split(b"\n")
+        lines = [l for l in lines if l.strip()]
+        assert len(lines) == 5, f"expected 5 lines, got {len(lines)}"
+
+        # Delete rows 2 and 3 (0-indexed: index 1 and 2), keep first and last two
+        tampered_lines = [lines[0], lines[3], lines[4]]
+        log.write_bytes(b"\n".join(tampered_lines) + b"\n")
+
+        ok, msg = verify_anchor(policy)
+
+        assert not ok, f"verify_anchor should detect mid-log tamper, got: {msg}"
 
     def test_verify_uses_latest_anchor_file(self, tmp_path):
         """When multiple anchor files exist, the most recent (lexicographically last) is used."""
@@ -498,6 +564,59 @@ class TestWebhookBackend:
         assert not ok
         events = [e for e in audit_obj.events if e["event"] == "anchor_failed"]
         assert events
+
+    def test_webhook_rejects_private_ip(self, tmp_path):
+        """anchor_webhook rejects https URLs pointing to private IP literals (SSRF guard)."""
+        from mcpwarden_gate import anchor as _anc
+        from mcpwarden_gate.audit import Audit
+
+        log = _make_audit(tmp_path)
+        audit_obj = Audit(log, keep_events=True)
+
+        for private_url in [
+            "https://169.254.169.254/latest/meta-data/",
+            "https://10.0.0.1/admin",
+            "https://192.168.1.1/api",
+        ]:
+            audit_obj.events.clear()
+            policy = _make_policy(tmp_path, audit_log=log, anchor_backend="webhook",
+                                  anchor_webhook_url=private_url)
+            ok = _anc._anchor_webhook(policy, audit_obj, _head_hash(log), 3)
+            assert not ok, f"should have blocked {private_url}"
+            events = [e for e in audit_obj.events if e["event"] == "anchor_failed"]
+            assert events, f"anchor_failed not logged for {private_url}"
+
+    def test_webhook_opener_uses_https_handler_with_ctx(self, tmp_path):
+        """The SSL context from create_default_context is passed to HTTPSHandler (not dead code)."""
+        import ssl as _ssl
+        import urllib.request as _ureq
+        from mcpwarden_gate import anchor as _anc
+
+        captured = {}
+
+        original_build_opener = _ureq.build_opener
+
+        def _capturing_build_opener(*handlers, **kw):
+            captured["handlers"] = handlers
+            # Return a mock opener that raises immediately so we don't make a network call
+            class _FakeOpener:
+                def open(self, *a, **kw):
+                    raise OSError("test_abort")
+            return _FakeOpener()
+
+        log = _make_audit(tmp_path)
+        policy = _make_policy(tmp_path, audit_log=log, anchor_backend="webhook",
+                              anchor_webhook_url="https://example.invalid/anchor")
+
+        import unittest.mock as _mock
+        with _mock.patch.object(_ureq, "build_opener", _capturing_build_opener):
+            _anc._anchor_webhook(policy, None, _head_hash(log), 3)
+
+        handlers = captured.get("handlers", ())
+        https_handlers = [h for h in handlers if isinstance(h, _ureq.HTTPSHandler)]
+        assert https_handlers, "HTTPSHandler not passed to build_opener"
+        h = https_handlers[0]
+        assert h._context is not None, "HTTPSHandler has no SSL context"
 
 
 # ---------------------------------------------------------------------------
