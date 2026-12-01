@@ -283,6 +283,8 @@ def edit(old: bytes, ops: list, policy_path: Path) -> EditResult:
             raise unsafe(hs[1][1].line)
         if not hs:
             arr_text = transform_array(b"[]", t.actions, eol, 1)
+            if arr_text == b"[]":
+                continue                       # nothing to add: a removal never creates a key
             new_tables.setdefault(table, []).append((key, arr_text))
             continue
         ti, h = hs[0]
@@ -302,6 +304,8 @@ def edit(old: bytes, ops: list, policy_path: Path) -> EditResult:
                 edits.append((e.arr.start, e.arr.end, new))
             continue
         arr_text = transform_array(b"[]", t.actions, eol, 1)
+        if arr_text == b"[]":
+            continue
         body = [e for e in lx.entries if e.table == ti]
         at = body[-1].line_end if body else h.line_end
         indent = body[-1].indent if body else b""
