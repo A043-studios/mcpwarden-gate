@@ -50,12 +50,23 @@ def _head_hash_and_count(audit_log: Path) -> tuple[str, int]:
     """Walk the audit log in reading order and return the hash of the last row
     plus the number of parsable rows.  Returns ``("", 0)`` for an empty or
     missing log.  Uses ``evidence.load_log`` so it handles both file and
-    directory mode."""
+    directory mode.
+
+    The hash chain is validated before the hash is returned: if any chain
+    break or hash mismatch is detected (indicating that records were deleted,
+    edited or reordered), ``("", 0)`` is returned so callers treat the log as
+    unverifiable.
+    """
     if audit_log is None or not audit_log.exists():
         return "", 0
-    from .evidence import _load_log
+    from .evidence import _load_log, verify_log
     records, _bad, _origins, _digest = _load_log(audit_log)
     if not records:
+        return "", 0
+    result = verify_log(records)
+    chain_problems = [p for p in result.get("problems", [])
+                      if p.startswith(("chain_break:", "hash_mismatch:"))]
+    if chain_problems:
         return "", 0
     last = records[-1]
     head = last.get("hash", "")
@@ -181,6 +192,18 @@ def _anchor_webhook(policy: "Policy", audit: "Audit | None", head_hash: str,
         _log_failed(audit, "webhook", "url_must_be_https")
         return False
 
+    # SSRF guard: reject private/loopback IP literals (mirrors the server-URL check
+    # in config.py).  Hostname-based targets are not resolved here (see d2-limits.md).
+    try:
+        from urllib.parse import urlparse as _urlparse
+        from .config import _is_private_host, _is_loopback_host
+        _host = (_urlparse(url).hostname or "").strip("[]")
+        if _is_private_host(_host) or _is_loopback_host(_host):
+            _log_failed(audit, "webhook", "private_ip_blocked")
+            return False
+    except Exception:
+        pass  # config helpers unavailable: skip the check, fail-open
+
     payload = json.dumps({
         "ts": _iso_now(),
         "head_hash": head_hash,
@@ -189,7 +212,7 @@ def _anchor_webhook(policy: "Policy", audit: "Audit | None", head_hash: str,
     }, ensure_ascii=False).encode("utf-8")
 
     ctx = ssl.create_default_context()
-    opener = urllib.request.build_opener(_NoRedirectHandler())
+    opener = urllib.request.build_opener(_NoRedirectHandler(), urllib.request.HTTPSHandler(context=ctx))
     req = urllib.request.Request(
         url, data=payload, method="POST",
         headers={"Content-Type": "application/json",
@@ -245,31 +268,34 @@ def anchor_once(policy: "Policy", audit: "Audit | None" = None) -> bool:
         print(f"[mcpwarden-gate] anchor: cannot read log: {exc}", file=sys.stderr)
         return False
 
-    if not head_hash:
-        print("[mcpwarden-gate] anchor: audit log is empty, nothing to anchor",
-              file=sys.stderr)
-        return False
-
     backend = getattr(policy, "anchor_backend", "file") or "file"
 
-    if backend == "file":
-        path = _anchor_file(policy, audit, head_hash, entry_count)
-        if path is None:
+    if not head_hash:
+        _log_failed(audit, backend, "empty_log")
+        return False
+
+    try:
+        if backend == "file":
+            path = _anchor_file(policy, audit, head_hash, entry_count)
+            if path is None:
+                return False
+            if audit is not None:
+                try:
+                    audit.log("anchor_sent", backend="file",
+                              head_hash=head_hash, entry_count=entry_count,
+                              anchor_path=path)
+                except Exception:
+                    pass
+            print(f"[mcpwarden-gate] anchor: written to {path} (head={head_hash[:16]}...)",
+                  file=sys.stderr)
+            return True
+        elif backend == "webhook":
+            return _anchor_webhook(policy, audit, head_hash, entry_count)
+        else:
+            print(f"[mcpwarden-gate] anchor: unknown backend {backend!r}", file=sys.stderr)
             return False
-        if audit is not None:
-            try:
-                audit.log("anchor_sent", backend="file",
-                          head_hash=head_hash, entry_count=entry_count,
-                          anchor_path=path)
-            except Exception:
-                pass
-        print(f"[mcpwarden-gate] anchor: written to {path} (head={head_hash[:16]}...)",
-              file=sys.stderr)
-        return True
-    elif backend == "webhook":
-        return _anchor_webhook(policy, audit, head_hash, entry_count)
-    else:
-        print(f"[mcpwarden-gate] anchor: unknown backend {backend!r}", file=sys.stderr)
+    except Exception as exc:
+        _log_failed(audit, backend, f"error: {type(exc).__name__}")
         return False
 
 
