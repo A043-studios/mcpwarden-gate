@@ -94,6 +94,7 @@ class Lexed:
     entries: list[Entry] = field(default_factory=list)
     comments: list[Comment] = field(default_factory=list)
     dotted: dict[tuple[str, ...], int] = field(default_factory=dict)       # D: path -> first line
+    keyed: set = field(default_factory=set)         # the paths of D that a dotted KEY (not only an inline table) defines
     array_tables: dict[tuple[str, ...], int] = field(default_factory=dict)  # A: path -> first line
 
     def line_of(self, pos: int) -> int:
@@ -114,6 +115,7 @@ class _Scanner:
         self.line_starts = [0] + [i + 1 for i, c in enumerate(buf) if c == 10]
         self.comments: list[Comment] = []
         self.dotted: dict[tuple, int] = {}
+        self.keyed: set = set()
 
     # --- helpers
     def line_of(self, pos: int) -> int:
@@ -365,6 +367,7 @@ class _Scanner:
         line = self.line_of(self.pos_hint)
         for j in range(1, len(kp)):
             self.dotted.setdefault(base + kp[:j], line)
+            self.keyed.add(base + kp[:j])
         if inline_value:
             self.dotted.setdefault(base + kp, line)
 
@@ -532,6 +535,7 @@ def lex(data: bytes) -> Lexed:
         i = line_end
     lx.comments = sorted(sc.comments, key=lambda c: c.start)
     lx.dotted = {p: ln for p, ln in sc.dotted.items()}
+    lx.keyed = set(sc.keyed)
     return lx
 
 

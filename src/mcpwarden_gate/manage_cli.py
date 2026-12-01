@@ -85,21 +85,6 @@ def _code_for(exc: ManageError) -> int:
     return REJECTED
 
 
-def _render(p) -> str:
-    lines = []
-    lines.append(f"Proposed change {p.id}  (widening: {'yes' if p.widening else 'no'}, "
-                 f"unrated: {'yes' if p.unrated else 'no'}, confirm: {p.confirm})")
-    order = {"widening": 0, "changed": 1, "narrowing": 2}
-    for c in sorted(p.changes, key=lambda c: order.get(c["severity"], 3)):
-        lines.append(f"  [{c['severity']}] {c['kind']} {visible(c['path'], 1_000_000)}"
-                     + (f": {visible(c['old'], 1_000_000)!s}" if c.get("old") is not None else "")
-                     + (f" -> {visible(c['new'], 1_000_000)!s}" if c.get("new") is not None else "")
-                     + (f"  ({visible(c['note'], 1000)})" if c.get("note") else ""))
-    for n in p.notes:
-        lines.append("  note: " + visible({k: v for k, v in n.items()}, 1_000_000))
-    return "\n".join(lines) + "\n"
-
-
 def _err(text: str) -> None:
     sys.stderr.write(text.rstrip("\n") + "\n")
 
@@ -125,7 +110,7 @@ def _apply_change(argv: list[str]) -> int:
         mgr = open_manage(a.policy, manage_dir=a.manage_dir, via="terminal")
     except ManageStartError as exc:
         _err(f"apply-change: {visible(exc.message, 500)} ({exc.reason})")
-        return INVALID
+        return WRITE_FAILED if exc.reason == "policy_read_only" else INVALID     # 4.5: a write failure, not an invalid proposal
     try:
         if a.list:
             now = time.time()
@@ -138,6 +123,7 @@ def _apply_change(argv: list[str]) -> int:
             return INVALID
         try:
             p = mgr.get_proposal(a.id)
+            shown = mgr.diff_text(a.id)
         except ManageError as exc:
             _err(f"apply-change: proposal not usable ({exc.code}{': ' + exc.reason if exc.reason else ''})")
             return _code_for(exc)
@@ -146,7 +132,9 @@ def _apply_change(argv: list[str]) -> int:
             _err("apply-change needs a terminal: stdin and stdout must be the terminal this process is running in")
             return NO_TTY
         try:
-            tty.write(_render(p))
+            tty.write(f"Proposed change {p.id}  (widening: {'yes' if p.widening else 'no'}, "
+                      f"unrated: {'yes' if p.unrated else 'no'}, confirm: {p.confirm})\n")
+            tty.write(shown)
             tty.write("Apply this change? [y/N] ")
             answer = tty.readline()
         finally:
@@ -228,6 +216,9 @@ def _verify(a) -> int:
     from . import manage_log as ML
     from pathlib import Path
     pol = Path(os.path.abspath(a.policy))
+    if not os.path.isfile(pol):
+        _err("manage-log: the policy file does not exist")
+        return INVALID
     if a.manage_dir is not None:
         d = os.path.normpath(a.manage_dir)
         if not os.path.isabs(d) or not os.path.isdir(d):

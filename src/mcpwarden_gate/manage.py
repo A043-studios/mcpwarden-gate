@@ -63,6 +63,8 @@ BACKUPS_MAX_FILES = 300
 BACKUPS_MAX_BYTES = 64 * 1024 * 1024
 TEMP_MAX_AGE_S = 600
 ORPHAN_MAX_AGE_S = 3600
+DISPLAY_FAIL_LIMIT = 5
+DISPLAY_FAIL_WINDOW_S = 60
 MAX_OPS = 20
 MAX_OPS_BYTES = 16 * 1024
 LOG_CHANGES_MAX = 100
@@ -241,6 +243,7 @@ class _Built:
     side_neu: PD.Side
     raw_old: dict
     restore: dict | None
+    raws: list | None = None         # per change: the element of a set change, unescaped (the log cuts it by audit_name)
 
 
 def _l2_timeout() -> float:
@@ -274,6 +277,9 @@ class Manager:
         self._policy_arg = os.fspath(policy_path)
         self._closed = False
         self._l1 = threading.Lock()
+        self._bad_lock = threading.Lock()
+        self._bad_display: dict[str, list[float]] = {}
+        self._bad_until: dict[str, float] = {}
         self._own_seqs: set[int] = set()
         self._seen_seq = 0                      # lines up to this seq were seen (4.5: foreign widening lines are reported)
         self.created_key = False
@@ -768,38 +774,41 @@ class Manager:
                 return rec.get("backup")
         return None
 
+    def _backup_age(self, name: str, ms: int, now: float) -> float:
+        """Age in seconds by the file time (as for temp files, 4.4); the time in the name when the file is gone."""
+        try:
+            return now - os.stat(name, dir_fd=self.bakfd, follow_symlinks=False).st_mtime
+        except OSError:
+            return now - ms / 1000.0
+
     def _cleanup_backups(self, rd: ML.LogRead, now: float) -> None:
         every, wide = self._referenced_backups(rd)
         names = self._backup_names()
-        if rd.entries:                      # backups from before this log (an archived one): kept like widening ones
-            first_ms = int(rd.entries[0].get("ts", 0)) * 1000
+        reset_ts = next((int(r.get("ts", 0)) for r in rd.entries if r["event"] == "log_reset"), None)
+        if reset_ts is not None:            # backups from before a repair belong to the archived log: kept like widening ones
             for ms, n in names:
-                if ms < first_ms and n not in every:
+                if ms < reset_ts * 1000 and n not in every:
                     every.add(n)
                     wide.add(n)
         protect = {self._last_changed_backup(rd)}
         keep = {n for _, n in names[-BACKUPS_KEEP:]}
         for ms, n in names:
-            if n in protect or n in keep:
+            if n in protect:
                 continue
-            drop = False
             if n not in every:
-                drop = now - ms / 1000.0 > ORPHAN_MAX_AGE_S
+                drop = self._backup_age(n, ms, now) > ORPHAN_MAX_AGE_S      # an orphan: kept for an hour, whatever its rank
+            elif n in keep:
+                continue
             elif n in wide:
-                drop = now - ms / 1000.0 > BACKUPS_WIDENING_DAYS * 86400
+                drop = self._backup_age(n, ms, now) > BACKUPS_WIDENING_DAYS * 86400
             else:
                 drop = True
             if drop:
                 with contextlib.suppress(OSError):
                     os.unlink(n, dir_fd=self.bakfd)
-        # orphans among the newest 50 too, once they are old
-        for ms, n in self._backup_names():
-            if n not in every and now - ms / 1000.0 > ORPHAN_MAX_AGE_S and n not in protect:
-                with contextlib.suppress(OSError):
-                    os.unlink(n, dir_fd=self.bakfd)
 
-    def _used_files(self) -> list[tuple[float, str, int, bool]]:
-        """(expiry, name, size, applied) of the files in ``used/``; ``applied``: spent by ``apply`` (mode 0400)."""
+    def _used_files(self) -> list[tuple[float, str, int]]:
+        """(expiry, name, size) of the files in ``used/``."""
         out = []
         for n in os.listdir(self.usedfd):
             if not n.endswith(".prop.json"):
@@ -809,7 +818,7 @@ class Manager:
             except OSError:
                 continue
             exp = self._expiry_of(self.usedfd, n, st)
-            out.append((exp, n, st.st_size, stat.S_IMODE(st.st_mode) == 0o400))
+            out.append((exp, n, st.st_size))
         return sorted(out)
 
     def _expiry_of(self, dirfd: int, name: str, st) -> float:
@@ -827,7 +836,7 @@ class Manager:
         return st.st_mtime + PROPOSAL_TTL_S
 
     def _sweep_used(self, now: float) -> None:
-        for exp, n, _, _ in self._used_files():
+        for exp, n, _ in self._used_files():
             if exp + 3600 < now:
                 with contextlib.suppress(OSError):
                     os.unlink(n, dir_fd=self.usedfd)
@@ -900,6 +909,11 @@ class Manager:
                 if k in seen:
                     raise ManageError("bad_request", "conflict")
             seen.update(keys)
+        # ``remove_server s`` owns ("allow", *, "s.*"): every allow_tool/disallow_tool of a tool of ``s`` overlaps (2.3 No. 2)
+        removed = {op["server"] for op in norm if op["op"] == "remove_server"}
+        for op in norm:
+            if op["op"] in ("allow_tool", "disallow_tool") and any(op["tool"].startswith(s + ".") for s in removed):
+                raise ManageError("bad_request", "conflict")
         # one after the other on the intermediate state
         cur = json.loads(json.dumps(raw))
         for op in norm:
@@ -957,6 +971,8 @@ class Manager:
             raw_old = tomllib.loads(old.decode("utf-8"))
             side_alt = PD.side_from_bytes(self.policy_path, old)
         except (tomllib.TOMLDecodeError, UnicodeDecodeError, RecursionError, PD.DiffError):
+            if restore is None:
+                lex(old)             # BOM, lone CR, bad UTF-8: "the editor refuses" (3.2), with the line, not "does not load"
             raise ManageError("bad_request", "policy_load") from None
         if restore is None:
             ops_n = self._validate_ops(ops, raw_old, side_alt.policy)
@@ -990,7 +1006,7 @@ class Manager:
         notes = self._notes(old, edits, ops_n, raw_old, side_alt, side_neu, restore is not None)
         unrated = any(n["kind"] == "comments_removed" for n in notes)
         return _Built(old, new, edits, ops_n, chg, notes, any(c["severity"] == "widening" for c in chg), unrated,
-                      side_alt, side_neu, raw_old, restore)
+                      side_alt, side_neu, raw_old, restore, [c.raw for c in changes])
 
     def _selfcheck_c1(self, raw_old: dict, new: bytes, ops: list, restore: bool) -> dict:
         try:
@@ -1166,7 +1182,7 @@ class Manager:
             raise ManageError("bad_request", "mac") from None
         need = {"v", "id", "created_ts", "expires_ts", "confirm", "ops", "policy_path_sha256", "base_sha256",
                 "new_sha256", "new_text_b64", "notes_sha256", "mac"}
-        if not isinstance(rec, dict) or set(rec) - need - {"diff"} or need - set(rec):
+        if not isinstance(rec, dict) or need - set(rec):      # more fields are ignored: never shown, never used (4.1)
             raise ManageError("bad_request", "mac")
         for k in ("created_ts", "expires_ts"):
             if not isinstance(rec[k], int) or isinstance(rec[k], bool):
@@ -1227,16 +1243,18 @@ class Manager:
             confirm=rec["confirm"], confirm_reason=confirm_reason, expires_in_s=max(0, int(rec["expires_ts"] - now)),
             command=self._command(rec["id"]) if rec["confirm"] == "terminal" else None)
 
-    def _rebuild(self, rec: dict, old: bytes) -> _Built:
+    def _rebuild(self, rec: dict, old: bytes, strict: bool = True) -> _Built:
         ops = rec["ops"]
         if len(ops) == 1 and isinstance(ops[0], dict) and ops[0].get("op") == "restore":
-            return self._build_restore(old, ops[0])
+            return self._build_restore(old, ops[0], strict=strict)
         return self._build(old, ops)
 
-    def _build_restore(self, old: bytes, op: dict, rd: ML.LogRead | None = None) -> _Built:
-        """The inner operation ``restore`` (4.7): the gate is the last ``policy_changed`` line."""
+    def _build_restore(self, old: bytes, op: dict, rd: ML.LogRead | None = None, strict: bool = True) -> _Built:
+        """The inner operation ``restore`` (4.7): the gate is the last ``policy_changed`` line. Only a VIEW
+        (``strict=False``) reads a broken chain: open proposals stay readable (5, point 2); ``apply`` never does."""
         rd = rd or self._read_log()
-        self._check_chain(rd)
+        if strict:
+            self._check_chain(rd)
         last = next((r for r in reversed(rd.entries) if r["event"] == "policy_changed"), None)
         if last is None or last.get("new_sha256") != _sha(old):
             raise ManageError("not_found", "nothing_to_undo")
@@ -1317,9 +1335,8 @@ class Manager:
 
     def _make_room_used(self, widening: bool) -> None:
         """4.1: ``used/`` is only tidying-up stock (a missing file is ``not_found`` as well). Over the limit: the
-        oldest expired files go first; then, spared until now only for being unexpired, the files of proposals that
-        ``apply`` spent (mode 0400: they are harmless); then, for a proposal that is NOT widening, the oldest of the
-        rest. A widening proposal is refused (``used_full``) only if discarded, unexpired files alone fill it."""
+        oldest expired files go first; if it is still over, a proposal that is NOT widening (and every undo) removes the
+        oldest file, also an unexpired one; a widening proposal is refused (``used_full``)."""
         def over(files):
             return len(files) > MAX_USED_FILES or sum(f[2] for f in files) > MAX_USED_BYTES
 
@@ -1327,7 +1344,7 @@ class Manager:
         if not over(files):
             return
         now = self.clock()
-        stages = [lambda f: f[0] <= now, lambda f: f[3]]
+        stages = [lambda f: f[0] <= now]
         if not widening:
             stages.append(lambda f: True)
         for pick in stages:
@@ -1361,11 +1378,30 @@ class Manager:
         data, _ = self._read_policy()
         if _sha(data) != rec["base_sha256"]:
             raise ManageError("stale")
-        built = self._rebuild(rec, data)
+        built = self._rebuild(rec, data, strict=False)
         if built.new != rec["_text"]:
             raise ManageError("bad_request", "mac")
         policy = Policy.from_bytes(self.policy_path, data)
         return self._make_proposal_view(rec, built, policy, self.clock())
+
+    def diff_text(self, proposal_id: str) -> str:
+        """4.5: the difference of a RECOMPUTATION from the current bytes, in the representation of
+        ``mcpwarden-gate diff`` (``policydiff.render_text``), every line through ``visible()``; the notes verbatim."""
+        with self._locks():
+            rec = self._load_proposal(proposal_id)
+            data, _ = self._read_policy()
+            if _sha(data) != rec["base_sha256"]:
+                raise ManageError("stale")
+            built = self._rebuild(rec, data, strict=False)
+            if built.new != rec["_text"]:
+                raise ManageError("bad_request", "mac")
+            changes = [PD.Change(c["kind"], c["severity"], c["path"], c["old"], c["new"], c["note"])
+                       for c in built.changes]
+            text = PD.render_text(built.side_alt, built.side_neu, changes)
+            lines = [visible(ln, 1_000_000) for ln in text.splitlines()]
+            for n in built.notes:
+                lines.append("note: " + visible(n, 1_000_000))
+            return "\n".join(lines) + "\n"
 
     def list_proposals(self) -> list[Proposal]:
         out = []
@@ -1408,6 +1444,8 @@ class Manager:
         rec0 = self._load_proposal(proposal_id)
         if rec0["confirm"] == "terminal" and self.via == "ui":
             raise ManageError("not_allowed", "terminal_only")
+        if self._display_locked(proposal_id):
+            raise ManageError("too_many", "display_locked")
         if _Pending.flag:
             raise ManageError("busy")
         guard = _SignalGuard()
@@ -1422,6 +1460,29 @@ class Manager:
                     raise ManageError("write_failed", "io_error") from None
         finally:
             guard.__exit__(None, None, None)
+
+    def _display_locked(self, proposal_id: str) -> bool:
+        with self._bad_lock:
+            until = self._bad_until.get(proposal_id, 0.0)
+            if until and self.clock() >= until:
+                self._bad_until.pop(proposal_id, None)
+                self._bad_display.pop(proposal_id, None)
+                return False
+            return bool(until)
+
+    def _note_bad_display(self, proposal_id: str) -> None:
+        """5: five wrong ``display_sha256`` for the SAME proposal within 60 s lock only that proposal for 60 s."""
+        now = self.clock()
+        with self._bad_lock:
+            hits = [t for t in self._bad_display.get(proposal_id, []) if now - t < DISPLAY_FAIL_WINDOW_S]
+            hits.append(now)
+            self._bad_display[proposal_id] = hits
+            if len(hits) >= DISPLAY_FAIL_LIMIT:
+                self._bad_until[proposal_id] = now + DISPLAY_FAIL_WINDOW_S
+            if len(self._bad_display) > 500:         # bounded: forget the oldest ids
+                for k in list(self._bad_display)[:100]:
+                    self._bad_display.pop(k, None)
+                    self._bad_until.pop(k, None)
 
     def _fail_wf(self, reason: str, exc: BaseException | None = None) -> ManageError:
         return ManageError("write_failed", reason)
@@ -1464,6 +1525,7 @@ class Manager:
             raise ManageError("bad_request", "notes_mismatch")
         shown = display_sha256(rec["base_sha256"], rec["new_sha256"], built.changes, built.notes)
         if not hmac.compare_digest(shown, display):
+            self._note_bad_display(proposal_id)
             raise ManageError("display_mismatch")
         # A5
         _hook("H3")
@@ -1478,8 +1540,6 @@ class Manager:
                       dst_dir_fd=self.usedfd)
         except OSError:
             raise ManageError("not_found") from None
-        with contextlib.suppress(OSError):                  # marks it as spent by apply (see _make_room_used)
-            os.chmod(f"{proposal_id}.prop.json", 0o400, dir_fd=self.usedfd)
         # from here on the proposal is spent
         undo = built.restore is not None
         widening = built.widening
@@ -1516,8 +1576,7 @@ class Manager:
             tmp_made = True
             try:
                 os.write(tfd, built.new)
-                os.fchmod(tfd, stat.S_IMODE(st.st_mode))
-                os.fsync(tfd)
+                os.fsync(tfd)                         # still 0600: the mode of the old file follows in A11
             finally:
                 os.close(tfd)
         except Exception:
@@ -1545,6 +1604,12 @@ class Manager:
         # A11: replace
         try:
             _hook("H9")
+            tfd = os.open(tmp, os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0), dir_fd=self.pdirfd)
+            try:
+                os.fchmod(tfd, stat.S_IMODE(st.st_mode))
+                os.fsync(tfd)
+            finally:
+                os.close(tfd)
             os.replace(tmp, self.policy_name, src_dir_fd=self.pdirfd, dst_dir_fd=self.pdirfd)
         except Exception as exc:
             busy = getattr(exc, "errno", None) == errno.EBUSY
@@ -1618,13 +1683,15 @@ class Manager:
 
     def _log_changes(self, built: _Built) -> tuple[list[dict], int]:
         out = []
-        for c in built.changes[:LOG_CHANGES_MAX]:
+        for i, c in enumerate(built.changes[:LOG_CHANGES_MAX]):
             kind = c["kind"]
+            raw = built.raws[i] if built.raws and i < len(built.raws) else None
             path = ".".join(audit_name(part) for part in c["path"].split("."))
             e = {"kind": kind, "severity": c["severity"], "path": path}
             if kind.startswith(("egress_allow_", "profile_tool_", "profile_resource_", "profile_prompt_")):
-                e["old"] = audit_name(c["old"]) if isinstance(c["old"], str) else None
-                e["new"] = audit_name(c["new"]) if isinstance(c["new"], str) else None
+                shown = raw if isinstance(raw, str) else None
+                e["old"] = audit_name(shown if shown is not None else c["old"]) if isinstance(c["old"], str) else None
+                e["new"] = audit_name(shown if shown is not None else c["new"]) if isinstance(c["new"], str) else None
             elif kind in ("server_removed", "server_added"):
                 name = c["path"].split(".")[1] if "." in c["path"] else ""
                 side = built.side_alt if kind == "server_removed" else built.side_neu

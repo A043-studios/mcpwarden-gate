@@ -72,6 +72,7 @@ class Change:
     note: str = ""
     section: tuple = ()          # raw section path and key, only to find the line in the new file
     key: str | None = None
+    raw: object = None           # the element of a set change as it is (not escaped), only for the manage log
 
 
 @dataclass
@@ -122,12 +123,13 @@ class _Collector:
         """A name, domain or pattern for output. In manage mode: not shortened and not masked (spec 4.2, 10.1 point 9)."""
         return visible(str(x), 1_000_000) if self.manage else _v(x, limit)
 
-    def add(self, kind, severity, parts, old=None, new=None, note="", section=None, key=None):
+    def add(self, kind, severity, parts, old=None, new=None, note="", section=None, key=None, raw=None):
         """``parts``: the raw path segments; the shown path joins their visible form (manage mode: the raw
         parts, joined by dots)."""
         path = ".".join(str(x) for x in parts) if self.manage else ".".join(_v(x, 80) for x in parts)
         sec = tuple(section) if section is not None else tuple(parts[:-1])
-        self.changes.append(Change(kind, severity, path, old, new, note, sec, key if key is not None else str(parts[-1])))
+        self.changes.append(Change(kind, severity, path, old, new, note, sec, key if key is not None else str(parts[-1]),
+                                   raw))
 
 
 def _mask_cmd(argv: list[str]) -> list[str]:
@@ -177,9 +179,9 @@ def _set_changes(c: _Collector, kind: str, parts: tuple, old: set, new: set, *, 
     """One change per element that came or went; ``adding`` is the severity of an element that came."""
     gone = "narrowing" if adding == "widening" else "widening"
     for x in sorted(new - old):
-        c.add(kind + "_added", adding, parts, None, c.v(x), note, section, key)
+        c.add(kind + "_added", adding, parts, None, c.v(x), note, section, key, x)
     for x in sorted(old - new):
-        c.add(kind + "_removed", gone, parts, c.v(x), None, note, section, key)
+        c.add(kind + "_removed", gone, parts, c.v(x), None, note, section, key, x)
 
 
 def _eff_labels(t: ToolPolicy | None) -> set[str]:
