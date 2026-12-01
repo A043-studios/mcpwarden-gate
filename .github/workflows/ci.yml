@@ -1,5 +1,7 @@
 name: ci
 
+# Pull requests run only the suites their files touch (job `changes`); pushes to main, manual runs and changes to
+# .github/, pyproject.toml or the base image pin run everything.
 # Tests for the gateway (src/) and the dashboard (ui/), a packaging check, and a policy-diff gate for pull requests.
 # Actions are pinned by commit SHA (the tag is in the comment); dependabot proposes updates (.github/dependabot.yml).
 
@@ -20,8 +22,44 @@ env:
   PYTHONDONTWRITEBYTECODE: "1"
 
 jobs:
+  changes:
+    name: which parts changed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      python: ${{ steps.f.outputs.python }}
+      frontend: ${{ steps.f.outputs.frontend }}
+      docker: ${{ steps.f.outputs.docker }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: decide which suites a pull request needs (pushes to main and manual runs always run everything)
+        id: f
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          files=""; all=1
+          if [ "$EVENT" = "pull_request" ]; then
+            all=0
+            files="$(git diff --name-only "$BASE_SHA"...HEAD)"
+            # a change to the workflow or to the tool configuration can affect every suite
+            if printf '%s\n' "$files" | grep -qE '^(\.github/|pyproject\.toml|pytest\.ini|ops/base-images\.env)'; then all=1; fi
+          fi
+          matches() { [ "$all" = 1 ] || printf '%s\n' "$files" | grep -qE "$1"; }
+          # python: everything except changes that only touch the frontend sources, markdown or documentation images
+          if [ "$all" = 1 ] || printf '%s\n' "$files" | grep -qvE '^(ui/frontend/|docs/.*\.(md|png|jpg|svg)$|[^/]*\.md$|$)'; then py=true; else py=false; fi
+          if matches '^(ui/frontend/|ui/src/mcpwarden_ui/static/|ui/THIRD_PARTY\.md)'; then fe=true; else fe=false; fi
+          if matches '^(Dockerfile|\.dockerignore|docker-compose|ops/|src/|ui/src/|ui/pyproject)'; then dk=true; else dk=false; fi
+          { echo "python=$py"; echo "frontend=$fe"; echo "docker=$dk"; } | tee -a "$GITHUB_OUTPUT"
+
   test:
     name: tests (${{ matrix.os }}, python ${{ matrix.python-version }})
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
@@ -63,6 +101,8 @@ jobs:
 
   frontend:
     name: frontend (lint, types, tests, build, licenses)
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -99,6 +139,8 @@ jobs:
 
   packaging:
     name: install both packages and run the commands
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -168,6 +210,8 @@ jobs:
 
   docker:
     name: container image (build, run hardened, check promises)
+    needs: changes
+    if: needs.changes.outputs.docker == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
