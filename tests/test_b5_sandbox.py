@@ -5,6 +5,7 @@ Unit-tests only — no subprocess starts, no OS sandbox invoked.
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,7 +13,12 @@ from unittest import mock
 
 import pytest
 
-from mcpwarden_gate.sandbox import SandboxError, sandbox_command, sandbox_type
+from mcpwarden_gate.sandbox import (
+    SandboxError,
+    sandbox_command,
+    sandbox_profile_path,
+    sandbox_type,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -38,7 +44,6 @@ def test_none_returns_cmd_unchanged():
 
 
 def test_none_does_not_call_any_platform_code():
-    # Even on an unsupported platform, "none" must not raise
     with mock.patch.object(sys, "platform", "plan9"):
         result = sandbox_command(CMD, _cfg("none"), STATE)
     assert result == CMD
@@ -51,7 +56,8 @@ def test_none_does_not_call_any_platform_code():
 class TestMacOS:
     @pytest.fixture(autouse=True)
     def _patch_platform(self):
-        with mock.patch.object(sys, "platform", "darwin"):
+        with mock.patch.object(sys, "platform", "darwin"), \
+             mock.patch("mcpwarden_gate.sandbox.os.path.exists", return_value=True):
             yield
 
     def test_auto_prepends_sandbox_exec(self, tmp_path):
@@ -91,16 +97,114 @@ class TestMacOS:
         sb_dir = tmp_path / "sandbox"
         profiles = list(sb_dir.glob("*.sb"))
         assert len(profiles) == 1
-        # file name must not contain ..
         assert ".." not in profiles[0].name
 
     def test_sandbox_type_darwin(self, tmp_path):
-        with mock.patch("os.path.exists", return_value=True):
-            st = sandbox_type(CMD, _cfg("auto"), tmp_path)
+        st = sandbox_type(CMD, _cfg("auto"), tmp_path)
         assert st == "sandbox-exec"
 
     def test_sandbox_type_none_returns_none(self, tmp_path):
         st = sandbox_type(CMD, _cfg("none"), tmp_path)
+        assert st == "none"
+
+    # --- CRITICAL-1: no global file-read* ---
+
+    def test_profile_no_global_file_read_star(self, tmp_path):
+        sandbox_command(CMD, _cfg("auto"), tmp_path)
+        sb_dir = tmp_path / "sandbox"
+        profile = next(sb_dir.glob("*.sb")).read_text()
+        assert "(allow file-read*)" not in profile
+
+    def test_profile_contains_binary_path(self, tmp_path):
+        with mock.patch("shutil.which", return_value="/usr/local/bin/python3"), \
+             mock.patch("os.path.realpath", return_value="/usr/local/bin/python3"):
+            sandbox_command(CMD, _cfg("auto"), tmp_path)
+        sb_dir = tmp_path / "sandbox"
+        profile = next(sb_dir.glob("*.sb")).read_text()
+        assert "/usr/local/bin/python3" in profile
+
+    # --- CRITICAL-2: no mach-priv-task-port ---
+
+    def test_profile_no_mach_priv_task_port(self, tmp_path):
+        sandbox_command(CMD, _cfg("auto"), tmp_path)
+        sb_dir = tmp_path / "sandbox"
+        profile = next(sb_dir.glob("*.sb")).read_text()
+        assert "mach-priv-task-port" not in profile
+
+    # --- CRITICAL-3: signal restricted to self ---
+
+    def test_profile_signal_target_self(self, tmp_path):
+        sandbox_command(CMD, _cfg("auto"), tmp_path)
+        sb_dir = tmp_path / "sandbox"
+        profile = next(sb_dir.glob("*.sb")).read_text()
+        assert "(allow signal (target self))" in profile
+
+    def test_profile_no_unrestricted_signal(self, tmp_path):
+        sandbox_command(CMD, _cfg("auto"), tmp_path)
+        sb_dir = tmp_path / "sandbox"
+        profile = next(sb_dir.glob("*.sb")).read_text()
+        signal_lines = [
+            line.strip() for line in profile.splitlines()
+            if "(allow signal" in line and not line.strip().startswith(";")
+        ]
+        for line in signal_lines:
+            assert "(target self)" in line, f"Unrestricted signal directive: {line!r}"
+
+    # --- IMPORTANT-2: newline injection prevention ---
+
+    def test_newline_in_state_dir_raises_sandbox_error(self, tmp_path):
+        evil_path = Path("/tmp/foo\n(allow network*)")
+        with pytest.raises(SandboxError):
+            sandbox_command(CMD, _cfg("strict"), evil_path)
+
+    def test_newline_in_state_dir_auto_also_raises(self, tmp_path):
+        evil_path = Path("/tmp/foo\n(allow network*)")
+        with pytest.raises(SandboxError):
+            sandbox_command(CMD, _cfg("auto"), evil_path)
+
+    def test_cr_in_state_dir_raises_sandbox_error(self, tmp_path):
+        evil_path = Path("/tmp/foo\r(allow network*)")
+        with pytest.raises(SandboxError):
+            sandbox_command(CMD, _cfg("strict"), evil_path)
+
+    def test_quote_in_state_dir_raises_sandbox_error(self, tmp_path):
+        evil_path = Path('/tmp/foo"(allow network*)')
+        with pytest.raises(SandboxError):
+            sandbox_command(CMD, _cfg("strict"), evil_path)
+
+    # --- IMPORTANT-3: profile filename uniqueness (PID + counter) ---
+
+    def test_profile_filename_not_just_server_name(self, tmp_path):
+        sandbox_command(CMD, _cfg("auto", name="srv"), tmp_path)
+        sb_dir = tmp_path / "sandbox"
+        profiles = list(sb_dir.glob("*.sb"))
+        assert len(profiles) == 1
+        assert profiles[0].stem != "srv"
+
+    def test_parallel_starts_produce_distinct_files(self, tmp_path):
+        sandbox_command(CMD, _cfg("auto", name="srv"), tmp_path)
+        sandbox_command(CMD, _cfg("auto", name="srv"), tmp_path)
+        sb_dir = tmp_path / "sandbox"
+        profiles = list(sb_dir.glob("*.sb"))
+        assert len(profiles) == 2, "parallel starts must produce distinct profile files"
+
+    # --- IMPORTANT-4: sandbox-exec existence check ---
+
+    def test_auto_falls_back_when_sandbox_exec_missing(self, tmp_path, capsys):
+        with mock.patch("mcpwarden_gate.sandbox.os.path.exists", return_value=False):
+            result = sandbox_command(CMD, _cfg("auto"), tmp_path)
+        assert result == CMD
+        captured = capsys.readouterr()
+        assert "warning" in captured.err.lower() or "sandbox" in captured.err.lower()
+
+    def test_strict_raises_when_sandbox_exec_missing(self, tmp_path):
+        with mock.patch("mcpwarden_gate.sandbox.os.path.exists", return_value=False):
+            with pytest.raises(SandboxError):
+                sandbox_command(CMD, _cfg("strict"), tmp_path)
+
+    def test_sandbox_type_none_when_sandbox_exec_missing(self, tmp_path):
+        with mock.patch("mcpwarden_gate.sandbox.os.path.exists", return_value=False):
+            st = sandbox_type(CMD, _cfg("auto"), tmp_path)
         assert st == "none"
 
 
@@ -170,6 +274,25 @@ class TestUnsupportedPlatform:
     def test_strict_raises_sandbox_error(self, tmp_path):
         with pytest.raises(SandboxError):
             sandbox_command(CMD, _cfg("strict"), tmp_path)
+
+
+# ---------------------------------------------------------------------------
+# sandbox_profile_path helper
+# ---------------------------------------------------------------------------
+
+def test_sandbox_profile_path_extracts_path():
+    cmd = ["/usr/bin/sandbox-exec", "-f", "/tmp/state/sandbox/srv_123_1.sb", "python", "-c", "pass"]
+    result = sandbox_profile_path(cmd)
+    assert result == Path("/tmp/state/sandbox/srv_123_1.sb")
+
+
+def test_sandbox_profile_path_returns_none_for_non_sandbox_cmd():
+    assert sandbox_profile_path(CMD) is None
+
+
+def test_sandbox_profile_path_returns_none_for_bwrap():
+    cmd = ["/usr/bin/bwrap", "--ro-bind", "/", "/", "--", "python"]
+    assert sandbox_profile_path(cmd) is None
 
 
 # ---------------------------------------------------------------------------

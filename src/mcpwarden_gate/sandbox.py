@@ -16,10 +16,23 @@ from __future__ import annotations
 import os
 import sys
 import shutil
+import threading
 from pathlib import Path
 
 
 SANDBOXES = ("none", "auto", "strict")
+
+# Monotonic counter to ensure profile filenames are unique even when two
+# servers share the same name or the gateway restarts with the same PID.
+_counter_lock = threading.Lock()
+_counter = 0
+
+
+def _next_counter() -> int:
+    global _counter
+    with _counter_lock:
+        _counter += 1
+        return _counter
 
 
 class _UnsupportedPlatform(Exception):
@@ -38,20 +51,45 @@ _MACOS_PROFILE_TEMPLATE = """\
 (deny default)
 ; Allow process management
 (allow process-exec process-fork)
-(allow signal)
+(allow signal (target self))
 (allow sysctl-read)
-; Allow reading everything (dyld, system libs, the binary, its resources)
-(allow file-read*)
-; Allow mach IPC (needed by dyld and Objective-C runtime)
-(allow mach-lookup)
-(allow mach-priv-task-port)
+; Allow metadata reads (stat, getattr, readdir) everywhere — content reads restricted below
+(allow file-read-metadata)
+; Restrict file content reads to system libraries, tools and the server binary
+(allow file-read-data
+    (subpath "/usr/lib")
+    (subpath "/usr/local")
+    (subpath "/System/Library")
+    (subpath "/opt/homebrew")
+    (subpath "/dev")
+    (literal "/private/etc/localtime")
+    (literal "/private/var/db/timezone")
+    (subpath {binary_path}))
 ; Allow writes only to stdout/stderr and the state directory
 (allow file-write-data)
 (allow file-write-create (subpath {state_dir}))
 (allow file-write* (subpath {state_dir}))
+; Allow mach IPC (needed by dyld and Objective-C runtime)
+(allow mach-lookup)
 ; Explicitly deny network (belt-and-suspenders; already covered by default deny)
 (deny network*)
 """
+
+
+def _sb_validate_path(path: str, label: str) -> None:
+    """Validate *path* for use in a TinyScheme string literal.
+
+    Only printable ASCII characters are allowed; newlines, carriage returns and
+    double-quotes would break the TinyScheme string literal and allow injection
+    of arbitrary sandbox directives.  Raises ``SandboxError`` on violation.
+    """
+    for ch in path:
+        if ch in ('\n', '\r', '"') or not ch.isprintable() or ord(ch) > 127:
+            raise SandboxError(
+                f"sandbox: {label} contains an invalid character {ch!r} "
+                f"(only printable ASCII without newlines or double-quotes is allowed); "
+                "refusing to start to prevent profile injection"
+            )
 
 
 def _sb_escape(path: str) -> str:
@@ -61,27 +99,46 @@ def _sb_escape(path: str) -> str:
 
 def _write_macos_profile(server_name: str, state_dir: Path, cmd: list[str]) -> Path:
     """Write the sandbox-exec profile and return its path."""
+    state_dir_str = str(state_dir)
+
+    # Validate both paths before inserting them into the TinyScheme profile.
+    # A newline or quote in either path would break the profile string literal
+    # and allow injection of arbitrary sandbox directives.
+    _sb_validate_path(state_dir_str, "state_dir")
+
     sandbox_dir = state_dir / "sandbox"
     sandbox_dir.mkdir(parents=True, exist_ok=True)
 
-    # Resolve the binary so sandbox-exec can read it
+    # Resolve the binary so sandbox-exec can restrict reads to its subtree.
     binary = shutil.which(cmd[0]) or cmd[0]
     binary_path = os.path.realpath(binary)
+    _sb_validate_path(binary_path, "binary_path")
 
     profile = _MACOS_PROFILE_TEMPLATE.format(
         binary_path=_sb_escape(binary_path),
-        state_dir=_sb_escape(str(state_dir)),
+        state_dir=_sb_escape(state_dir_str),
     )
 
-    # Sanitise server_name for use in a file name
+    # Include gateway PID and a monotonic counter in the filename so that:
+    # - parallel starts of the same server never collide (counter)
+    # - profiles from different gateway processes are distinct (PID)
     safe_name = "".join(c if c.isalnum() or c in "-_" else "_" for c in server_name)
-    profile_path = sandbox_dir / f"{safe_name}.sb"
+    profile_path = sandbox_dir / f"{safe_name}_{os.getpid()}_{_next_counter()}.sb"
     profile_path.write_text(profile, encoding="utf-8")
     return profile_path
 
 
 def _sandbox_macos(cmd: list[str], server_name: str, state_dir: Path) -> list[str]:
-    """Return cmd wrapped with sandbox-exec."""
+    """Return cmd wrapped with sandbox-exec.
+
+    Raises ``_UnsupportedPlatform`` if ``/usr/bin/sandbox-exec`` is not present
+    so that the caller's auto/strict logic can handle the fallback correctly.
+    """
+    if not os.path.exists("/usr/bin/sandbox-exec"):
+        raise _UnsupportedPlatform(
+            "sandbox: /usr/bin/sandbox-exec not found; "
+            "sandbox-exec is not available on this system"
+        )
     profile_path = _write_macos_profile(server_name, state_dir, cmd)
     return ["/usr/bin/sandbox-exec", "-f", str(profile_path)] + cmd
 
@@ -168,3 +225,18 @@ def sandbox_type(cmd: list[str], config, state_dir: Path) -> str:
     if sys.platform.startswith("linux") and shutil.which("bwrap"):
         return "bwrap"
     return "none"
+
+
+def sandbox_profile_path(cmd: list[str]) -> Path | None:
+    """Return the macOS sandbox-exec profile path embedded in *cmd*, or None.
+
+    When *cmd* starts with ``["/usr/bin/sandbox-exec", "-f", <path>, ...]``
+    the profile path is returned so the caller can delete it after the process
+    has started (sandbox-exec reads the profile once at launch; the file is not
+    needed afterwards).
+    """
+    if (len(cmd) >= 3
+            and cmd[0] == "/usr/bin/sandbox-exec"
+            and cmd[1] == "-f"):
+        return Path(cmd[2])
+    return None

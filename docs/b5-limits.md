@@ -5,7 +5,7 @@
 Ein in der Sandbox gestarteter stdio-Server kann (wenn die Sandbox greift):
 - **nicht** auf Dateien außerhalb des State-Directories schreiben
 - **nicht** auf das Netzwerk zugreifen (Linux: unshare-net; macOS: kein `network*` im Profil)
-- **nicht** auf den privaten Schlüssel des Approvals-Inbox zugreifen, wenn `state_dir` außerhalb des Binary-Pfads liegt
+- **nicht** auf den privaten Schlüssel des Approvals-Inbox im `state_dir` zugreifen (Dateiinhalte außerhalb der erlaubten Systempfade sind nicht lesbar)
 
 ## Grenzen und bekannte Risiken
 
@@ -13,7 +13,7 @@ Ein in der Sandbox gestarteter stdio-Server kann (wenn die Sandbox greift):
 
 - **Deprecated.** `sandbox-exec` ist seit macOS 10.x als deprecated markiert. Apple hat es noch nicht entfernt (Stand: macOS 15.x, Sequoia), aber ein zukünftiges Release könnte es ohne Vorwarnung entfernen oder in System Integrity Protection-Kontexten deaktivieren.
 - **Kein Netzwerk-Namespace.** `sandbox-exec` kann Netzwerkzugriffe nur auf Verbindungsebene blockieren (Profil-Direktive `network*`). Das aktuelle Profil verzichtet bewusst auf jegliche Netzwerkerlaubnis, aber macOS hat keinen vollständigen Netzwerk-Namespace wie Linux (`unshare --net`). Ein entschlossener Server könnte IPC-Mechanismen oder Shared Memory nutzen, um Sandboxbeschränkungen zu umgehen.
-- **Pfad-basiertes Profil.** Das Profil erlaubt Lesezugriff auf den Binary-Pfad des Servers (z. B. `npx`). Wenn der Server seinen Binary-Pfad kennt oder errät, kann er weitere Dateien in diesem Verzeichnisbaum lesen.
+- **Eingeschränkter Datei-Lesezugriff.** Das Profil beschränkt `file-read-data` auf den Binary-Pfad des Servers sowie auf ausgewählte Systempfade (`/usr/lib`, `/usr/local`, `/System/Library`, `/opt/homebrew`). Metadaten-Lesezugriff (`file-read-metadata`) ist unrestricted — der Sandbox-Prozess kann Dateinamen und Attribute sehen, aber keine Dateiinhalte außerhalb der erlaubten Pfade lesen. Der Inbox-Privatschlüssel ist damit nicht lesbar, sofern `state_dir` nicht unter einem der erlaubten Systempfade liegt.
 - **Kein Schutz gegen denselben Benutzer.** Ein Server, der unter demselben Unix-Benutzer läuft wie der Gateway-Prozess, könnte `ptrace(2)` oder `/proc/self/mem` (auf Linux), `task_for_pid` (auf macOS) nutzen, um den Sandbox-Wrapper zu umgehen — wenn die Platform das erlaubt und SIP deaktiviert ist.
 - **Profil-Schreiben im State-Dir.** Das Profil wird in `state_dir/sandbox/` geschrieben. Wenn `state_dir` von einem anderen (nicht-sandboxed) Prozess kontrolliert wird, könnte das Profil ausgetauscht werden. Der Gateway schreibt das Profil unmittelbar vor dem Start; ein Race-Window bleibt.
 
