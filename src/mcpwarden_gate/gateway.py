@@ -466,12 +466,17 @@ class Gateway:
                         q = self._server_pending.get(rid)
                     if q is not None:
                         q.put(msg)
-                        # EOF is also signalled via _inbox so the serve loop can exit
-                        if msg is None:
-                            self._inbox.put(msg)
                         continue
             self._inbox.put(msg)
             if msg is None:
+                # Signal all pending sampling queues so _forward_sampling_to_client fails fast
+                with self._server_pending_lock:
+                    pending = list(self._server_pending.values())
+                for pq in pending:
+                    try:
+                        pq.put_nowait({"error": {"code": -32001, "message": "client closed"}})
+                    except queue.Full:
+                        pass
                 return
 
     def _take(self, timeout: float | None):
@@ -508,8 +513,9 @@ class Gateway:
     def _ask_client(self, method: str, params: dict) -> dict | None:
         """Send a request to the client and wait for its answer (legacy elicitation), for at most
         ``approval_timeout`` seconds. Returns the answer, or None; ``_ask_why`` says why there is none."""
-        self._next_id += 1
-        rid = f"gw-{self._next_id}"
+        with self._server_pending_lock:
+            self._next_id += 1
+            rid = f"gw-{self._next_id}"
         self._send({"jsonrpc": "2.0", "id": rid, "method": method, "params": params})
         deadline = time.monotonic() + self.policy.approval_timeout
         while True:
@@ -1041,7 +1047,7 @@ class Gateway:
             self._log("roots_blocked", server=server_name)
             return (-32601, "roots/list is not allowed for this server")
         self._log("roots_served", server=server_name, count=len(srv.roots))
-        return {"roots": [{"uri": r} for r in srv.roots]}
+        return {"roots": [{"uri": _safe_str(r)} for r in srv.roots]}
 
     def _handle_server_sampling_request(self, server_name: str, params: dict):
         """sampling/createMessage from a server: apply policy, optionally forward to client."""
