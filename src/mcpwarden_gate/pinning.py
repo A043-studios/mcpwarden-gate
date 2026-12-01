@@ -34,6 +34,24 @@ def tool_fingerprint(tool: dict) -> str:
     return "sha256:" + hashlib.sha256(_canonical(visible).encode()).hexdigest()
 
 
+
+
+def resource_fingerprint(r: dict) -> str:
+    body = {"uri": r["uri"], "name": r.get("name", ""), "mimeType": r.get("mimeType", "")}
+    return "sha256:" + hashlib.sha256(json.dumps(body, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+def resource_template_fingerprint(t: dict) -> str:
+    body = {"uriTemplate": t["uriTemplate"], "name": t.get("name", ""), "mimeType": t.get("mimeType", "")}
+    return "sha256:" + hashlib.sha256(json.dumps(body, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+def prompt_fingerprint(p: dict) -> str:
+    args = sorted(p.get("arguments", []), key=lambda a: a.get("name", "") if isinstance(a, dict) else "")
+    body = {"name": p["name"], "description": p.get("description", ""), "arguments": args}
+    return "sha256:" + hashlib.sha256(json.dumps(body, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
 def command_fingerprint(argv: list[str], env: dict[str, str], passthrough=()) -> str:
     """What starts a server: the argv text, the env the policy declares and, when there are any, the
     names it passes through from the gateway's environment. (Not the resolved path of the program,
@@ -167,6 +185,37 @@ class LockFile:
         if pinned is None:
             return "new"
         return "pinned" if pinned == tool_fingerprint(tool) else "changed"
+
+    def resources_changed(self, server: str, resources: list[dict], templates: list[dict]) -> bool:
+        """True if the resource or template list differs from the lockfile (drift detected).
+        Returns False when neither ``resources`` nor ``resource_templates`` is in the lockfile
+        (no previous lock \u2192 no drift)."""
+        entry = self.servers.get(server, {})
+        locked_res = entry.get("resources")
+        locked_tpl = entry.get("resource_templates")
+        if locked_res is None and locked_tpl is None:
+            return False
+        if locked_res is not None:
+            current = {r["uri"]: resource_fingerprint(r) for r in resources
+                       if isinstance(r, dict) and isinstance(r.get("uri"), str)}
+            if current != locked_res:
+                return True
+        if locked_tpl is not None:
+            current_t = {t["uriTemplate"]: resource_template_fingerprint(t) for t in templates
+                         if isinstance(t, dict) and isinstance(t.get("uriTemplate"), str)}
+            if current_t != locked_tpl:
+                return True
+        return False
+
+    def prompts_changed(self, server: str, prompts: list[dict]) -> bool:
+        """True if the prompt list differs from the lockfile (drift detected).
+        Returns False when ``prompts`` is not in the lockfile (no previous lock \u2192 no drift)."""
+        locked = self.servers.get(server, {}).get("prompts")
+        if locked is None:
+            return False
+        current = {p["name"]: prompt_fingerprint(p) for p in prompts
+                   if isinstance(p, dict) and isinstance(p.get("name"), str)}
+        return current != locked
 
 
 # ---------- review helper: screen descriptions before locking them ----------
