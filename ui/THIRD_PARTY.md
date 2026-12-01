@@ -313,10 +313,13 @@ Jost and Barlow Condensed fonts, class-variance-authority, clsx, tailwind-merge)
 | yallist | 3.1.1 | ISC |
 | yocto-queue | 0.1.0 | MIT |
 
-## Platform binaries of build tools (76; npm installs only the one for the machine)
+## Platform binaries of build tools (82; npm installs only the one for the machine)
 
 | Package | Version | License |
 |---|---|---|
+| @emnapi/core | 1.11.3 | MIT |
+| @emnapi/runtime | 1.11.3 | MIT |
+| @emnapi/wasi-threads | 1.2.3 | MIT |
 | @esbuild/aix-ppc64 | 0.25.12 | MIT (as its parent package) |
 | @esbuild/android-arm | 0.25.12 | MIT (as its parent package) |
 | @esbuild/android-arm64 | 0.25.12 | MIT (as its parent package) |
@@ -343,6 +346,7 @@ Jost and Barlow Condensed fonts, class-variance-authority, clsx, tailwind-merge)
 | @esbuild/win32-arm64 | 0.25.12 | MIT (as its parent package) |
 | @esbuild/win32-ia32 | 0.25.12 | MIT (as its parent package) |
 | @esbuild/win32-x64 | 0.25.12 | MIT (as its parent package) |
+| @napi-rs/wasm-runtime | 1.2.2 | MIT |
 | @rollup/rollup-android-arm-eabi | 4.69.1 | MIT (as its parent package) |
 | @rollup/rollup-android-arm64 | 4.69.1 | MIT (as its parent package) |
 | @rollup/rollup-android-x64 | 4.69.1 | MIT (as its parent package) |
@@ -381,6 +385,7 @@ Jost and Barlow Condensed fonts, class-variance-authority, clsx, tailwind-merge)
 | @tailwindcss/oxide-wasm32-wasi | 4.3.5 | MIT (as its parent package) |
 | @tailwindcss/oxide-win32-arm64-msvc | 4.3.5 | MIT (as its parent package) |
 | @tailwindcss/oxide-win32-x64-msvc | 4.3.5 | MIT (as its parent package) |
+| @tybys/wasm-util | 0.10.3 | MIT |
 | fsevents | 2.3.3 | MIT (as its parent package) |
 | lightningcss-android-arm64 | 1.33.0 | MPL-2.0 (as its parent package) (development-only exception) |
 | lightningcss-darwin-arm64 | 1.33.0 | MPL-2.0 (as its parent package) (development-only exception) |
@@ -393,3 +398,4 @@ Jost and Barlow Condensed fonts, class-variance-authority, clsx, tailwind-merge)
 | lightningcss-linux-x64-musl | 1.33.0 | MPL-2.0 (as its parent package) (development-only exception) |
 | lightningcss-win32-arm64-msvc | 1.33.0 | MPL-2.0 (as its parent package) (development-only exception) |
 | lightningcss-win32-x64-msvc | 1.33.0 | MPL-2.0 (as its parent package) (development-only exception) |
+| tslib | 2.8.1 | 0BSD |

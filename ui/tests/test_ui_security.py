@@ -25,7 +25,7 @@ REQUIRED_HEADERS = {
     "x-frame-options": "DENY",
 }
 # docs/SPEC-ui.md B2 plus font-src 'self' (docs/SPEC-ui2.md D5: the fonts are served by this server)
-SPEC_CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; "
+SPEC_CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; "
             "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
 

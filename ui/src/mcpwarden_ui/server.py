@@ -72,7 +72,7 @@ MAX_STATIC_FILES = 300
 MAX_STATIC_BYTES = 16 * 1024 * 1024
 _STATIC_PATH = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.\-]*(?:/[A-Za-z0-9_][A-Za-z0-9_.\-]*)*\Z")
 _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
-CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; "
+CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; "
        "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 SECURITY_HEADERS = (
     ("Cache-Control", "no-store"),
