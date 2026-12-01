@@ -244,6 +244,20 @@ def test_remove_server_cleans_resource_and_prompt_patterns(env):
     assert after["allow_resources"] == ["*.docs", "files.x"] and after["allow_prompts"] == []
 
 
+def test_removing_the_last_server_is_allowed(tmp_path, monkeypatch):
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / "gateway.toml").write_text('[gateway]\nowner = "o"\n\n[servers.only]\ncommand = ["x"]\ntrust = "internal"\n\n'
+                                       '[profiles.p]\nallow = ["only.t"]\n')
+    (tmp_path / "cwd").mkdir()
+    monkeypatch.chdir(tmp_path / "cwd")
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "xdg"))
+    m = open_manage(proj / "gateway.toml")
+    p = m.propose(m.policy_sha256, [{"op": "remove_server", "server": "only"}])
+    m.apply(p.id, p.display_sha256)
+    assert "servers" not in tomllib.loads((proj / "gateway.toml").read_text())
+
+
 def test_two_dashboards_report_each_others_widening(env):
     import io
     ea, eb = io.StringIO(), io.StringIO()
