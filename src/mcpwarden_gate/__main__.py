@@ -193,7 +193,7 @@ def review(policy: Policy, start_changed: bool = False) -> int:
         state = cmd_state(name)
         drift += state in ("NEW", "CHANGED")
         if srv.transport == "http":
-            print(f"\n{name}  ({srv.trust})  url: [http-upstream]  [{state}]")
+            print(f"\n{name}  ({srv.trust})  url: {srv.url}  [{state}]")
         else:
             print(f"\n{name}  ({srv.trust})  command: {' '.join(srv.command)}  [{state}]")
         if name in held:
@@ -884,7 +884,7 @@ def lock(policy: Policy, start_changed: bool = False) -> int:
     for name, srv in policy.servers.items():
         if name not in held:
             if srv.transport == "http":
-                print(f"connecting {name}: [http-upstream]")
+                print(f"connecting {name}: {srv.url}")
             else:
                 print(f"starting {name}: {' '.join(srv.command)}")
 

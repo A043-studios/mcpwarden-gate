@@ -8,9 +8,9 @@ Implements the Streamable HTTP MCP transport (MCP 2025-11-25):
 Security invariants:
   - Only stdlib: http.client, urllib, ssl, threading, queue, json, re, os
   - Auth header values are never logged (passed through, not inspected)
-  - NO_PROXY=* is set before every connection (no proxy)
+  - No proxy support: http.client connects directly (no proxy env-vars read)
   - TLS certificate is verified by default; self-signed only via tls_verify=False
-  - Redirects: only to same host (schema + host + port); max 5; fail on cross-host
+  - Redirects: only to same origin (scheme + host + port, normalized); max 5; fail on cross-host
   - User-Agent: mcpwarden-gate/1.1.0
 """
 
@@ -69,7 +69,6 @@ def _make_ssl_context(tls_verify: bool) -> ssl.SSLContext:
 def _parse_sse_stream(resp, request_id, notifications: queue.Queue) -> dict:
     """Read an SSE response stream. Returns the JSON-RPC response matching request_id.
     Any notifications are queued. Raises RpcError if stream ends without a matching response."""
-    event_type = "message"
     data_lines: list[str] = []
 
     while True:
@@ -86,7 +85,7 @@ def _parse_sse_stream(resp, request_id, notifications: queue.Queue) -> dict:
         line = line.rstrip("\r\n")
 
         if line.startswith("event:"):
-            event_type = line[6:].strip()
+            pass  # event type is not used for routing; JSON-RPC content determines dispatch
         elif line.startswith("data:"):
             data_lines.append(line[5:].lstrip(" "))
         elif line == "":
@@ -94,7 +93,6 @@ def _parse_sse_stream(resp, request_id, notifications: queue.Queue) -> dict:
             if data_lines:
                 data = "\n".join(data_lines)
                 data_lines = []
-                event_type = "message"
                 try:
                     msg = json.loads(data)
                 except (ValueError, UnicodeDecodeError):
@@ -114,7 +112,6 @@ def _parse_sse_stream(resp, request_id, notifications: queue.Queue) -> dict:
                         pass
             else:
                 data_lines = []
-                event_type = "message"
 
     raise RpcError(-32001, "SSE stream ended without a matching response")
 
@@ -167,25 +164,14 @@ class HttpUpstream:
 
     def _post_raw(self, body_bytes: bytes, path: str, headers: dict,
                   ) -> "http.client.HTTPResponse":
-        """POST body_bytes to path and return the response (no redirect logic, no body read)."""
-        # Suppress proxies at the OS level by clearing env vars for this connection.
-        saved = {k: os.environ.pop(k, None) for k in ("http_proxy", "https_proxy",
-                                                        "HTTP_PROXY", "HTTPS_PROXY",
-                                                        "ALL_PROXY", "all_proxy")}
-        saved["NO_PROXY"] = os.environ.get("NO_PROXY")
-        saved["no_proxy"] = os.environ.get("no_proxy")
-        os.environ["NO_PROXY"] = "*"
-        os.environ["no_proxy"] = "*"
-        try:
-            conn = self._make_conn()
-            conn.request("POST", path, body=body_bytes, headers=headers)
-            return conn.getresponse(), conn
-        finally:
-            for k, v in saved.items():
-                if v is None:
-                    os.environ.pop(k, None)
-                else:
-                    os.environ[k] = v
+        """POST body_bytes to path and return the response (no redirect logic, no body read).
+
+        http.client connects directly — it does not read proxy environment variables,
+        so no proxy manipulation is needed or performed here.
+        """
+        conn = self._make_conn()
+        conn.request("POST", path, body=body_bytes, headers=headers)
+        return conn.getresponse(), conn
 
     def _post(self, body: dict, is_notification: bool = False) -> "dict | None":
         """POST a JSON-RPC message. Returns the parsed response dict, or None for notifications."""
@@ -232,12 +218,24 @@ class HttpUpstream:
                         raise RpcError(-32001, "redirect_loop: too many redirects")
                     redirect_count += 1
 
+                    # Resolve relative Location URLs against the current URL
+                    _current_base = (f"{orig_scheme}://{orig_host}"
+                                     + (f":{orig_port}" if orig_port else "")
+                                     + path)
+                    location = urllib.parse.urljoin(_current_base, location)
                     loc = urllib.parse.urlparse(location)
                     loc_host = (loc.hostname or "").lower()
                     loc_scheme = (loc.scheme or "").lower()
                     loc_port = loc.port
 
-                    if loc_host != orig_host or loc_scheme != orig_scheme or loc_port != orig_port:
+                    # Normalize default ports (https → 443, http → 80) before comparing
+                    def _norm_port(scheme: str, port: "int | None") -> int:
+                        if port is None:
+                            return 443 if scheme == "https" else 80
+                        return port
+
+                    if (loc_host != orig_host or loc_scheme != orig_scheme
+                            or _norm_port(loc_scheme, loc_port) != _norm_port(orig_scheme, orig_port)):
                         raise RpcError(-32001,
                                        f"redirect_blocked: redirect to different host "
                                        f"({loc_scheme}://{loc_host})")

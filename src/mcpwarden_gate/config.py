@@ -36,6 +36,34 @@ def _is_loopback_host(host: str) -> bool:
         ip = ip.ipv4_mapped
     return ip.is_loopback
 
+
+def _is_private_host(host: str) -> bool:
+    """True if host is a private (non-loopback) IP literal.
+
+    Checks RFC-1918 (10/8, 172.16/12, 192.168/16), link-local (169.254/16),
+    and IPv6 ULA (fc00::/7). Loopback is not considered private here.
+    Returns False for hostnames (not IP literals) — DNS-based checks are not done
+    at load time (see docs/b1-limits.md § DNS rebinding residual risk).
+    """
+    import ipaddress
+    h = host.lower().strip("[]")
+    try:
+        ip = ipaddress.ip_address(h)
+    except ValueError:
+        return False  # not an IP literal
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    if ip.is_loopback:
+        return False
+    _private_nets = [
+        ipaddress.ip_network("10.0.0.0/8"),
+        ipaddress.ip_network("172.16.0.0/12"),
+        ipaddress.ip_network("192.168.0.0/16"),
+        ipaddress.ip_network("169.254.0.0/16"),
+        ipaddress.ip_network("fc00::/7"),
+    ]
+    return any(ip in net for net in _private_nets)
+
 EFFECTS = ("none", "communication", "state", "destructive")
 TRUSTS = ("internal", "third_party")
 LABELS = ("U", "D")
@@ -131,6 +159,7 @@ class Policy:
         _keys(raw, {"gateway", "servers", "profiles", "controls"}, "policy file", "section")
         gw = _table(raw.get("gateway", {}), "[gateway]")
         _keys(gw, _GATEWAY_KEYS, "[gateway]")
+        http_private_allow = _bool(gw.get("http_private_allow", False), "http_private_allow")
         servers = {}
         for name, s in _table(raw.get("servers", {}), "[servers]").items():
             if "." in name:
@@ -191,6 +220,13 @@ class Policy:
                         raise ValueError(
                             f"{sname}: http:// is only allowed for loopback addresses "
                             f"(127.0.0.1, ::1, localhost); use https:// for remote servers")
+                # Private IP check (§2.5): block private IPs unless http_private_allow = true
+                from urllib.parse import urlparse as _urlparse
+                _priv_host = (_urlparse(url).hostname or "").lower()
+                if _is_private_host(_priv_host) and not http_private_allow:
+                    raise ValueError(
+                        f"{sname}: url points to a private IP address ({_priv_host!r}); "
+                        f"set http_private_allow = true in [gateway] to allow (§2.5)")
                 http_timeout_raw = s.get("http_timeout", 30)
                 if not isinstance(http_timeout_raw, int) or isinstance(http_timeout_raw, bool) \
                         or http_timeout_raw < 1 or http_timeout_raw > 300:
@@ -266,7 +302,7 @@ class Policy:
 
 _GATEWAY_KEYS = {"root", "egress_allow", "owner", "lockfile", "audit_log", "max_calls", "max_calls_per_tool",
                  "max_rejected", "approval_timeout", "initial_labels", "state_dir", "state_dir_unsafe_ok",
-                 "forward_server_logs"}
+                 "forward_server_logs", "http_private_allow"}
 _SERVER_KEYS = {"command", "trust", "env", "tools", "env_passthrough", "egress_allow_resources",
                 "url", "http_headers", "http_timeout", "http_tls_insecure"}
 _TOOL_KEYS = {"labels", "effect", "recipient_args", "path_args", "owner_reply_ok"}
