@@ -140,11 +140,11 @@ Die Oberfläche schickt **keine TOML-Texte**, sondern typisierte Operationen `{"
 
 | Operation | Parameter | Wirkung | Einstufung durch `policydiff` | Stufe |
 |---|---|---|---|---|
-| `allow_tool` | `profile`, `tool` (`server.tool`) | `allow` des Profils um das Tool ergänzen; das Tool muss für den Server **im Lock** (`Policy.lockfile`, mit dem Gateway-Code geladen) vorkommen | `profile_tool_added`: **widening** | M2 |
-| `disallow_tool` | `profile`, `tool` | aus `allow` entfernen | `profile_tool_removed`: narrowing | M2 |
-| `add_egress` | `domain` | `[gateway] egress_allow` um den Eintrag ergänzen | `egress_allow_added`: **widening** | M2 |
-| `remove_egress` | `domain` | Eintrag entfernen (auch einen außerhalb der Grammatik) | `egress_allow_removed`: narrowing | M2 |
-| `remove_server` | `server` | `[servers.<s>]` samt Untertabellen (`tools`, `env`) entfernen, `allow`-Einträge `s.*` in allen Profilen, Muster in `allow_resources`/`allow_prompts` mit Präfix `s.` (4.3 Punkt 7) | `server_removed`: narrowing, je Profil-Eintrag `profile_tool_removed`: narrowing | M2 |
+| `allow_tool` | `profile`, `tool` (`server.tool`) | `allow` des Profils um das Tool ergänzen; das Tool muss für den Server **im Lock** (`Policy.lockfile`, mit dem Gateway-Code geladen) vorkommen | `profile_tool_added`: **widening** | M2a |
+| `disallow_tool` | `profile`, `tool` | aus `allow` entfernen | `profile_tool_removed`: narrowing | M2a |
+| `add_egress` | `domain` | `[gateway] egress_allow` um den Eintrag ergänzen | `egress_allow_added`: **widening** | M2a |
+| `remove_egress` | `domain` | Eintrag entfernen (auch einen außerhalb der Grammatik) | `egress_allow_removed`: narrowing | M2a |
+| `remove_server` | `server` | `[servers.<s>]` samt Untertabellen (`tools`, `env`) entfernen, `allow`-Einträge `s.*` in allen Profilen, Muster in `allow_resources`/`allow_prompts` mit Präfix `s.` (4.3 Punkt 7) | `server_removed`: narrowing, je Profil-Eintrag `profile_tool_removed`, `profile_resource_removed`, `profile_prompt_removed`: narrowing (10.1 Punkt 6) | M2a |
 | `set_limits` | `max_calls`, `max_calls_per_tool`, `approval_timeout` (Zahlen, 2.5) | `[gateway]` | `limit_raised`: **widening**, `limit_lowered`: narrowing | M4 |
 | `set_approval` | `mode` ∈ `elicit`, `inbox`, `deny` (**nicht `stamp`**) | `[controls] approval` | `approval_relaxed`: **widening** (auch `deny→elicit`, `deny→inbox`), `approval_tightened`: narrowing, `elicit↔inbox`: `approval_changed` = `changed` | M4 |
 | `set_tool_policy` | `tool`, je Feld `effect`/`labels`/`recipient_args`/`path_args`/`owner_reply_ok`: **fehlt** = unverändert, **`null`** = Schlüssel entfernen (zurück auf Standard), Wert = setzen (`labels = []` ist erlaubt und heißt „keine Labels“) | `[servers.<s>.tools.<t>]` | je nach Wert (`tool_effect_*`, `tool_labels_*`, …) | M4 |
@@ -153,7 +153,7 @@ Die Oberfläche schickt **keine TOML-Texte**, sondern typisierte Operationen `{"
 
 Es gibt **keine** Operation `stamp`, `restore` (nur intern, 4.7) und keine mit freiem TOML-Text. Eine Anfrage, die `restore` oder eine Operation vor ihrer Stufe nennt, → `not_allowed` mit Grund `not_enabled`.
 
-### 2.2 Namen und Domains: Zeichen-Whitelist statt Escaping `[M2]` `[R2]`
+### 2.2 Namen und Domains: Zeichen-Whitelist statt Escaping `[M2a]` `[R3]`
 
 Alles, was als Name oder Domain in die Datei gelangt, muss die Whitelist erfüllen; sonst `bad_request` mit Grund `name_grammar`. Es wird **nie** escaped, nie ersetzt, nie gekürzt (kein `scan._tstr`-Ersatz, keine Normalisierung).
 
@@ -171,24 +171,24 @@ Alles, was als Name oder Domain in die Datei gelangt, muss die Whitelist erfüll
 3. Kein `*` und kein Platzhalter. **Ein Platzhalter existiert im Gateway nicht:** `sanitize.host_allowed` prüft `host == d or host.endswith("." + d)`; `*.example.com` träfe auf nichts. Der Eintrag `example.com` gilt **für `example.com` und alle Subdomains**. Der Dialog sagt das ausdrücklich: „erlaubt auch alle Subdomains von example.com“.
 4. Kein IP-Literal: das letzte Label enthält mindestens einen Buchstaben und ist 2..63 Zeichen lang; ein Eintrag, der als IPv4/IPv6 lesbar ist (auch dezimal, hexadezimal, `0x`), ist ausgeschlossen.
 5. **Kein `xn--`-Label** (keine IDN, keine Homoglyphen über die Seite; IDN nur von Hand).
-6. **Public Suffix:** ein Eintrag, der genau einem Eintrag einer kleinen eingebauten Liste häufiger Suffixe gleicht (`co.uk`, `com.au`, `github.io`, `vercel.app`, `appspot.com`, `herokuapp.com`, `netlify.app`, `pages.dev`, `workers.dev`, `web.app`, `firebaseapp.com`, `azurewebsites.net`, `cloudfront.net`, `s3.amazonaws.com`, `blogspot.com` und vergleichbare), wird abgelehnt (`bad_request`, Grund `public_suffix`). Ein Name **unter** einem solchen Suffix (`meins.github.io`) wird **zugelassen**, im Dialog aber mit der Warnung „Mandantendomain: andere können unter demselben Suffix Seiten betreiben“ gezeigt (`notes`).
-7. Der Dialog nennt außerdem: Der Eintrag gilt für **alle** Ziele des Gateways (E-Mail-Empfänger, URLs, Links in Antworten) und auch für HTTP-Upstream-Server.
+6. **Public Suffix:** ein Eintrag, der genau einem Eintrag einer kleinen eingebauten Liste häufiger Suffixe gleicht (`co.uk`, `com.au`, `github.io`, `vercel.app`, `appspot.com`, `herokuapp.com`, `netlify.app`, `pages.dev`, `workers.dev`, `web.app`, `firebaseapp.com`, `azurewebsites.net`, `cloudfront.net`, `s3.amazonaws.com`, `blogspot.com` und alle weiteren Einträge der Datei), wird abgelehnt (`bad_request`, Grund `public_suffix`). **Die Liste ist eine Datei im Repo** (Snapshot der Public Suffix List, nur Einträge mit mindestens zwei Labels; Beispiele, die der Snapshot enthalten muss: `co.jp`, `com.br`, `org.uk`, `ngrok.io`, `trycloudflare.com`, `r2.dev`); „und vergleichbare“ gibt es nicht, **die Datei ist die Wahrheit** und T-5 prüft aus ihr. Ein Name **unter** einem solchen Suffix (`meins.github.io`) wird **zugelassen**, im Dialog aber mit der Warnung „Mandantendomain: andere können unter demselben Suffix Seiten betreiben“ gezeigt (`notes`).
+7. Der Dialog nennt außerdem: Der Eintrag gilt für **alle** Ziele des Gateways (E-Mail-Empfänger, URLs, Links in Antworten) und auch für HTTP-Upstream-Server. **Außerdem** (`notes: scheme_also`): der Eintrag schaltet auch Resource-URIs frei, deren **Schema** so heißt (das Gateway liest `scheme in egress_allow`; `urlparse("example.com://x").scheme == "example.com"`).
 
 Die Editor-Ebene (3) prüft jeden zu schreibenden String ein zweites Mal gegen dieselben Regeln (Verteidigung in der Tiefe).
 
-### 2.3 Reihenfolge, Idempotenz, Entscheidungen `[M2]` `[R2]`
+### 2.3 Reihenfolge, Idempotenz, Entscheidungen `[M2a]` `[R3]`
 
 Antworten auf die Mehrdeutigkeiten aus M-19:
 
 | # | Frage | Entscheidung |
 |---|---|---|
 | 1 | Reihenfolge der bis zu 20 Operationen | **Nacheinander auf dem Zwischenstand**, in Listenreihenfolge. Jede Operation wird gegen den Zwischenstand geprüft (nach `add_server` ist der Server für `allow_tool` im selben Paket bekannt; der Lock-Eintrag muss aber auch dann existieren). |
-| 2 | Konflikte, Doppelte, Wirkungslose | Zwei gleiche Operationen im Paket, `add_egress d` zusammen mit `remove_egress d` oder `allow_tool x` mit `disallow_tool x` auf demselben Profil → `bad_request`, Grund `conflict`. Eine Operation ohne Wirkung auf den Zwischenstand (Domain schon eingetragen, Tool schon erlaubt, Eintrag fehlt) → `bad_request`, Grund `no_effect` (still nichts zu tun würde den Dialog belügen). **Leerer Diff** insgesamt → `bad_request`, Grund `empty_diff`. |
+| 2 | Konflikte, Doppelte, Wirkungslose | **Paketregel (3.4 C2): Operationen eines Pakets haben disjunkte Schlüssel**, `("egress", d.lower())` für `add_egress`/`remove_egress`, `("allow", p, tool)` für `allow_tool`/`disallow_tool`, `("server", s)` **und alle** `("allow", *, s.*)` für `remove_server`; Überschneidung (zwei gleiche Operationen, `add_egress d` mit `remove_egress d`, `allow_tool x` mit `disallow_tool x`, **`allow_tool p s.t` mit `remove_server s`**) → `bad_request`, Grund `conflict`. So heben sich Operationen eines Pakets im Nettodiff nie auf. Eine Operation ohne Wirkung auf den Zwischenstand (Domain schon eingetragen, Tool schon erlaubt, Eintrag fehlt) → `bad_request`, Grund `no_effect` (still nichts zu tun würde den Dialog belügen). **Leerer Diff** insgesamt → `bad_request`, Grund `empty_diff`. |
 | 3 | `allow_tool` auf unbekanntes Profil | `not_found`; **das Profil wird nie angelegt** (Profile entstehen nur von Hand oder durch `init`/`add`). Gleiches für unbekannten Server und ein Tool, das nicht im Lock steht (Grund `not_in_lock`; Probe-Ergebnisse kommen erst mit `[M5]`). |
 | 4 | Bedeutung von `confirm` | `click` oder `terminal` gilt für **jede** Änderung gleich, Verengungen eingeschlossen (**Kosten:** bei `terminal` verlangt auch „Domain entfernen“ das Terminal). Ausnahme nur durch Eskalation (4.6), die ebenfalls für alle Änderungen gilt. |
 | 5 | Plan 3.2 Regel 2 („Schritt außerhalb der Seite“) | Gilt bei `manage_confirm = "terminal"`; bei `click` wendet der Klick im Dialog den Vorschlag an (Entscheidung 1). `PLAN-reichweite.md` wird entsprechend angepasst. |
 | 6 | Größen | Tabelle in 6.3. |
-| 7 | `remove_server` im Einzelnen | Entfernt: `[servers.<s>]` und **alle** Tabellen `[servers.<s>.*]` (wo immer sie stehen), Einträge `s.<tool>` in `allow` **aller** Profile, Muster in `allow_resources` und `allow_prompts` aller Profile, die mit `s.` **beginnen** (`policy._match_resource_allow`: `"SERVER.URI"`, sonst käme bei späterem `add_server` mit gleichem Namen die alte Berechtigung für ein **anderes** Programm zurück). Muster mit `*.`-Server bleiben; der Dialog nennt sie unter `notes` (`pattern_remains`). **Der Lock-Eintrag bleibt** (wirkungslos ohne Server; `mcpwarden-gate lock` räumt ihn beim nächsten Lauf; der Dialog sagt das). Selbstprüfung: danach darf in keinem Profil ein `allow`/`allow_resources`/`allow_prompts`-Eintrag mit Präfix `s.` bleiben. Kommentare an entfernten Tabellen: 3.3. |
+| 7 | `remove_server` im Einzelnen | Entfernt (der Diff zeigt die Muster als `profile_resource_removed`/`profile_prompt_removed`, 10.1 Punkt 6): `[servers.<s>]` und **alle** Tabellen `[servers.<s>.*]` (wo immer sie stehen), Einträge `s.<tool>` in `allow` **aller** Profile, Muster in `allow_resources` und `allow_prompts` aller Profile, die mit `s.` **beginnen** (`policy._match_resource_allow`: `"SERVER.URI"`, sonst käme bei späterem `add_server` mit gleichem Namen die alte Berechtigung für ein **anderes** Programm zurück). Muster mit `*.`-Server bleiben; der Dialog nennt sie unter `notes` (`pattern_remains`). **Der Lock-Eintrag bleibt** (wirkungslos ohne Server; `mcpwarden-gate lock` räumt ihn beim nächsten Lauf; der Dialog sagt das). Selbstprüfung: danach darf in keinem Profil ein `allow`/`allow_resources`/`allow_prompts`-Eintrag mit Präfix `s.` bleiben. Kommentare an entfernten Tabellen: 3.3. |
 | 8 | `expires_s` | Ein Wert: **Lebensdauer des Vorschlags**, 900 s. Es gibt keinen Terminal-Code mit eigener Frist (4.5). |
 | 9 | Rückgängig im Einzelnen | 4.7. |
 | 10 | `--manage` ohne `--log` | Es gilt die bestehende Regel der Oberfläche (Audit-Log erforderlich). |
@@ -600,19 +600,19 @@ Inhalt aus `changes` über `audit.audit_name`-Regeln (Namen, die nicht `[A-Za-z0
 
 Alle zusätzlich zu den `GET`-Endpunkten der Oberfläche; **nur diese** erlauben `POST` oder `DELETE`:
 
-| Endpunkt | Zweck | Stufe |
+| Endpunkt | Zweck | Stufe (Bibliothek in M2a, Endpunkt in M2c) |
 |---|---|---|
-| `GET /api/v1/manage/state` | Server, Profile, Tool-Matrix, Ziele, Modus, `manage_confirm`, `manage_escalate_after`, Zähler, `policy_sha256` (bei jedem Aufruf gegen die Datei geprüft, bei Abweichung neu geladen), offene Vorschläge (ohne Dateiinhalte) | M2 |
-| `GET /api/v1/manage/csrf` | CSRF-Wert (`secrets.token_urlsafe(16)`, an den Prozess gebunden) | M2 |
-| `POST /api/v1/manage/proposals` | Vorschlag erzeugen (4.3) | M2 |
-| `POST /api/v1/manage/proposals/<id>/apply` | anwenden (4.4) | M2 |
-| `DELETE /api/v1/manage/proposals/<id>` | verwerfen (Umbenennen nach `used/`) | M2 |
-| `POST /api/v1/manage/undo` | Vorschlag „letzte Änderung zurück“ (4.7) | M2 |
+| `GET /api/v1/manage/state` | Server, Profile, Tool-Matrix, Ziele, Modus, `manage_confirm`, `manage_escalate_after`, Zähler, `policy_sha256` (bei jedem Aufruf gegen die Datei geprüft, bei Abweichung neu geladen), offene Vorschläge (ohne Dateiinhalte) | M2c |
+| `GET /api/v1/manage/csrf` | CSRF-Wert (`secrets.token_urlsafe(16)`, an den Prozess gebunden) | M2c |
+| `POST /api/v1/manage/proposals` | Vorschlag erzeugen (4.3) | M2c |
+| `POST /api/v1/manage/proposals/<id>/apply` | anwenden (4.4) | M2c |
+| `DELETE /api/v1/manage/proposals/<id>` | verwerfen (Umbenennen nach `used/`) | M2c |
+| `POST /api/v1/manage/undo` | Vorschlag „letzte Änderung zurück“ (4.7) | M2c |
 | `POST /api/v1/manage/probe`, `GET /api/v1/manage/probe/<id>` | Probelauf (8.2) | M5 |
 
-Pflichten bei jedem `POST`/`DELETE` (jede einzeln testen): Bearer-Token; `Content-Type: application/json` (bei `POST` mit Body); Header `X-MWG-CSRF` gleich dem CSRF-Wert; `Origin` gleich der eigenen Origin (fehlend → 403); Host-Prüfung wie bisher; `Sec-Fetch-Site` `cross-site` **oder** `same-site` → 403 (**Korrektur zu Fassung 1:** der bestehende Code, `server.py`, weist heute nur `cross-site` ab, und das bleibt für `GET` unverändert; die Verschärfung gilt **nur** für diese Endpunkte; fehlt der Header, entscheidet `Origin`); Body ≤ 16 KB; `id` 32 Hex; **kein CORS**, `OPTIONS` bleibt 405; `Allow` nennt `GET, HEAD, POST, DELETE` für diese Pfade; Antworten ohne Details über Dateipfade, Schlüssel, Rohwerte, Zeileninhalte. Das CSRF-Token zählt **nicht** als Schutz gegen einen Token-Besitzer (es fügt dem Bearer-Token nichts hinzu, der Header ist ohne Preflight nicht cross-origin setzbar); es bleibt als zusätzliche Hürde gegen fremde Seiten.
+Pflichten bei jedem `POST`/`DELETE` (jede einzeln testen): Bearer-Token (der **Sitzungs-Token** aus 1.1, der bei jedem Login wechselt); `Content-Type: application/json` (bei `POST` mit Body); Header `X-MWG-CSRF` gleich dem CSRF-Wert; `Origin` gleich der eigenen Origin (fehlend → 403); Host-Prüfung wie bisher; `Sec-Fetch-Site` `cross-site` **oder** `same-site` → 403 (**Korrektur zu Fassung 1:** der bestehende Code, `server.py`, weist heute nur `cross-site` ab, und das bleibt für `GET` unverändert; die Verschärfung gilt **nur** für diese Endpunkte; fehlt der Header, entscheidet `Origin`); Body ≤ 16 KB; `id` 32 Hex; **kein CORS**, `OPTIONS` bleibt 405; `Allow` nennt `GET, HEAD, POST, DELETE` für diese Pfade; Antworten ohne Details über Dateipfade, Schlüssel, Rohwerte, Zeileninhalte. Das CSRF-Token zählt **nicht** als Schutz gegen einen Token-Besitzer (es fügt dem Bearer-Token nichts hinzu, der Header ist ohne Preflight nicht cross-origin setzbar); es bleibt als zusätzliche Hürde gegen fremde Seiten.
 
-**Rate-Limits, je Eimer getrennt, je Token:** `proposals` und `undo` 5 pro Sekunde, `apply` 2 pro Sekunde, alles übrige 5 pro Sekunde (429). Zusätzlich: nach 5 fehlgeschlagenen `apply` (jeder Fehler außer `stale`) innerhalb von 60 s → `too_many` für 60 s. So kann ein Token-Besitzer nicht den Eimer der Person leeren.
+**Rate-Limits, je Eimer getrennt, je Token:** `proposals` und `undo` 5 pro Sekunde, `apply` 2 pro Sekunde, alles übrige 5 pro Sekunde (429). Zusätzlich: nach 5 `apply` mit falschem `display_sha256` **auf denselben Vorschlag** innerhalb von 60 s → `too_many` für **diesen Vorschlag** 60 s (keine globale Sperre: ein Token-Besitzer kann sonst mit fünf falschen Hashes das Rückgängig der Person blockieren, R2-17). Der Login-Weg hat sein eigenes Limit (1.1 Punkt 7c).
 
 ### 6.2 Fehlercodes
 
@@ -620,22 +620,21 @@ Jede Antwort ist `{"error": "<code>", "reason": "<fester Wert>", "line": <int, n
 
 | Code | HTTP | Wann |
 |---|---|---|
-| `unauthorized` | 401 | Token fehlt oder falsch |
+| `unauthorized` | 401 | Token fehlt oder falsch; Grund `session_expired` bei Leerlauf-/Gesamtfrist oder beendeter Sitzung (1.1) |
 | `forbidden` | 403 | CSRF, Origin, `Sec-Fetch-Site`, fehlende Bindung (Probe ohne gültiges `display_sha256`) |
-| `not_found` | 404 | unbekannte/abgelaufene/verbrauchte `id`; Profil/Server/Tool nicht in Policy oder Lock; Sicherung fehlt |
+| `not_found` | 404 | unbekannte/**abgelaufene**/verbrauchte `id` (immer `not_found`, es gibt keinen Code `expired`); Profil/Server/Tool nicht in Policy oder Lock; Sicherung fehlt |
 | `method_not_allowed` | 405 | Pfad kennt die Methode nicht (auch ohne `--manage` jeder `POST`) |
-| `bad_request` | 400 | JSON, Schema, unbekannter Parameter, `name_grammar`, `range`, `conflict`, `no_effect`, `empty_diff`, `public_suffix`, `selfcheck_c1..c4`, `inbox_not_startable`, `state_dir_would_move`, `not_in_lock`, `mac` |
+| `bad_request` | 400 | JSON, Schema, unbekannter Parameter, `name_grammar`, `range`, `conflict`, `no_effect`, `empty_diff`, `public_suffix`, `selfcheck_c1..c4`, `notes_mismatch`, `inbox_not_startable`, `state_dir_would_move`, `not_in_lock`, `mac` |
 | `not_allowed` | 422 | unbekannte Operation, `not_enabled`, interne Operation von außen, `terminal_only`, `escalated_terminal_only`, `container` `[M5]` |
 | `cannot_edit_safely` | 422 | Editor lehnt ab (mit `line`) |
 | `stale` | 409 | Policy-Datei hat nicht mehr `base_sha256` oder änderte sich vor dem Ersetzen |
 | `display_mismatch` | 409 | `display_sha256` gleicht nicht der Neuberechnung |
-| `expired` | 410 | Vorschlag abgelaufen (nur solange die Datei noch auffindbar ist; danach `not_found`) |
 | `unsupported_media_type` | 415 | `Content-Type` falsch |
 | `too_large` | 413 | Body > 16 KB oder neuer Text > 256 KB |
 | `misdirected` | 421 | Host-Prüfung |
-| `too_many` | 429 | Rate-Limit, 51. Vorschlag, `backups_full`, Probe läuft schon |
+| `too_many` | 429 | Rate-Limit, 51. Vorschlag, `backups_full`, `used_full`, Probe läuft schon |
 | `busy` | 503 | `apply.lock` nicht in 10 s erhalten |
-| `write_failed` | 500 | Schreib- oder Ersetzfehler (`path_changed`, `EBUSY`, Protokollzeile `intent`) |
+| `write_failed` | 500 | Schreib- oder Ersetzfehler (`path_changed`, `EBUSY`, `policy_read_only`, `log_broken`, Protokollzeile `intent`) |
 
 ### 6.3 Größen und Grenzen (gesamt)
 
@@ -654,15 +653,17 @@ Jede Antwort ist `{"error": "<code>", "reason": "<fester Wert>", "line": <int, n
 
 - **Neue Ansicht „Einstellungen“** nur mit `--manage` (sonst nicht im Menü). Abschnitte je Stufe (Server und Ziele ab M3; Tools/Profile-Matrix, Freigaben ab M4; Clients, Schalter, Gesundheit ab M6). Alle Texte über `textContent`, nichts aus Logs oder Konfigurationen als HTML; die bestehende statische Prüfung gilt weiter. Namen **außerhalb der Whitelist** (2.2) erscheinen in Listen mit der Marke „nicht-ASCII/Sonderzeichen: nur von Hand freigebbar“ und haben **keinen** Knopf zum Freigeben (homoglyphe Toolnamen wie `reаd_file` mit kyrillischem `а` sind so nicht verwechselbar).
 - **Dauerhaftes Banner** oben: „Dieses Dashboard kann die Policy ändern“; bei `manage_confirm = "click"` zusätzlich: „Erweiterungen werden ohne Bestätigung im Terminal angewendet.“ Bei `--inbox` zusätzlich das Inbox-Banner.
-- **Bestätigungsdialog:** zeigt den **Unterschied des Gateways** (Liste der Änderungen mit Pfad, alt, neu, Einstufung), **ungekürzt**, dazu die `notes` (entfernte Kommentarzeilen wörtlich, stehengebliebene Muster, Mandantendomain-Warnung, „erlaubt auch alle Subdomains“). Erweiterungen rot und mit „erlaubt mehr“, `changed` gelb, verengende neutral. Der Fokus liegt auf **Abbrechen**; es gibt **keine Tastenkürzel zum Anwenden** (Enter auf dem Abbrechen-Knopf bricht ab); das Frontend sendet **nie** ohne Klick auf „Anwenden“ und berechnet `display_sha256` aus dem **gerenderten** Inhalt (4.2). Bei `confirm = "terminal"` (Policy oder Eskalation) gibt es **keinen** Anwenden-Knopf, sondern den Befehl `mcpwarden-gate apply <id>` zum Kopieren und den Grund („Grenze von N erreicht“).
+- **Bestätigungsdialog:** zeigt den **Unterschied des Gateways** (Liste der Änderungen mit Pfad, alt, neu, Einstufung), **ungekürzt**, dazu die `notes` (entfernte Kommentarzeilen wörtlich, stehengebliebene Muster, Mandantendomain-Warnung, „erlaubt auch alle Subdomains“). Erweiterungen rot und mit „erlaubt mehr“, `changed` gelb, verengende neutral. Der Fokus liegt auf **Abbrechen**; es gibt **keine Tastenkürzel zum Anwenden** (Enter auf dem Abbrechen-Knopf bricht ab); das Frontend sendet **nie** ohne Klick auf „Anwenden“ und berechnet `display_sha256` aus der **empfangenen Antwortstruktur**, die vollständig dargestellt wird (4.2). Bei `confirm = "terminal"` (Policy oder Eskalation) gibt es **keinen** Anwenden-Knopf, sondern den Befehl `mcpwarden-gate apply-change <id>` zum Kopieren und den Grund („Grenze von N erreicht“).
 - **Nach dem Anwenden:** „Gespeichert. Laufende Gateways lesen die Policy beim nächsten Start“ (ein laufendes Gateway lädt die Policy **nicht** neu; bewusst, siehe Grenzen) und „Rückgängig“ für die letzte Änderung. Das Dashboard selbst lädt die neue Policy sofort (`GET state`, `Hub`).
-- Zustände sichtbar: veraltet (`stale`: „Die Policy wurde inzwischen geändert“, Vorschlag neu berechnen), abgelaufen, nicht sicher editierbar (mit Zeilennummer), `display_mismatch`, `busy`, getrennt, Terminal erforderlich.
+- Zustände sichtbar: Sitzung beendet („neuer Login im Terminal“), veraltet (`stale`: „Die Policy wurde inzwischen geändert“, Vorschlag neu berechnen), abgelaufen, nicht sicher editierbar (mit Zeilennummer), `display_mismatch`, `busy`, getrennt, Terminal erforderlich.
 
 ## 8. Aufnehmen, Probe, Lock `[M5]` (entworfen, nicht in M2)
 
-**Voraussetzungen vor dem Bau dieses Abschnitts:** zweite Prüfung der Abschnitte 8.1 bis 8.5 `[R2]` (M-3, M-14, M-15); `onboarding.py` (Plan V4); `policydiff` mit Anforderungen 10.1 Punkte 3 bis 5 (Server-Signatur und Server-Felder); Änderungen an `Upstream` (10.2).
+> **VORBEDINGUNGEN FÜR M5 (R2-27 bis R2-29): nicht ausgearbeitet, vor dem Bau von Abschnitt 8 zu klären.** (1) **Probe-Isolation (R2-27):** `sandbox = "auto"` fällt in `sandbox_command` still auf „ohne Sandbox“ zurück (Warnung nur auf stderr): die Probe verlangt `strict` oder eine eigene, benannte Bestätigung „läuft ohne Sandbox“ und meldet `sandbox_type`; ein `npx`-Server braucht Netz und lesbare Node-Pfade, die das Profil sperrt (Normalfall scheitert); `RLIMIT_NPROC` zählt je Benutzer, nicht je Kind; 20 s Gesamtfrist reichen für einen ersten `npx`-Lauf oft nicht. (2) **Dritte Sperre (R2-28):** `pinning._save_locked` nimmt `flock` auf `<lockfile>.lock`; das Dashboard muss sie als **L3** (Ordnung L1 → L2 → L3) über genau diesen Weg nehmen; `_lock_one` räumt Lock-Einträge nicht vorhandener Server ab, `lock_server` muss das gleiche tun oder bewusst nicht; C1 für den Lock = Raw-JSON-Gleichheit **plus** „andere Server-Einträge unverändert“. (3) **Funde (R2-29):** `scan.sources` wandert von `root` aufwärts bis zum Home (bis `/`, wenn die Policy nicht unter dem Home liegt): `--scan-root` begrenzt die Wanderung nach oben, Standard nur Policy-Ordner und Standardorte im Home; `protect_free` ist Heuristik, Befehle mit Argumenten außerhalb einer kleinen Whitelist zeigen jedes Argument einzeln und verlangen eine zweite Bestätigung, Hinweis auf `.gitignore`; `command_sha256` bindet den Fund, nicht den späteren Start (`npx -y paket` ohne Version: Warnung „nicht auf eine Version festgelegt“).
 
-### 8.1 Funde und `scan_ref` `[R2]`
+**Voraussetzungen vor dem Bau dieses Abschnitts:** zweite Prüfung der Abschnitte 8.1 bis 8.5 (M-3, M-14, M-15) **und die drei Vorbedingungen oben**; `onboarding.py` (Plan V4); `policydiff` mit Anforderungen 10.1 Punkte 3 bis 5 (Server-Signatur und Server-Felder); Änderungen an `Upstream` (10.2).
+
+### 8.1 Funde und `scan_ref` (zweite Prüfung vor M5)
 
 - Der Server erzeugt das Funde-Listing **selbst** bei `GET state` (`scan.sources(root, home, clients)`) und hält es kurz im Speicher (wie `InboxService._shown`). `root` ist **`--scan-root`**, Standard **das Verzeichnis der Policy-Datei** (nicht das Arbeitsverzeichnis des Prozesses; `scan.sources` liest sonst `.mcp.json` in jedem Elternverzeichnis bis zum Home, also Dateien, die ein geklontes Repo oder ein Agent anlegt); `home` ist das echte Home.
 - `scan_ref = {config_path (realpath), scope, name, command_sha256}`; `add_server` akzeptiert **nur** einen Verweis auf einen Eintrag des aktuellen Listings, sonst `stale`. Mehrdeutigkeit (gleicher Name, verschiedene Datei) ist durch `config_path` und `scope` aufgelöst.
@@ -671,7 +672,7 @@ Jede Antwort ist `{"error": "<code>", "reason": "<fester Wert>", "line": <int, n
 - Der Name im Policy-Eintrag folgt 2.2 (`[A-Za-z0-9_-]{1,64}`); zwei Funde mit gleichem Namen bekommen `_2`; das geschieht **beim Vorschlag** und steht im Dialog. Ein Name, der einem früher entfernten Server gleicht, ist unproblematisch, weil `remove_server` dessen `allow_resources`-/`allow_prompts`-Muster mit entfernt (2.3 Punkt 7).
 - **Sandbox:** `add_server` schreibt `sandbox = "auto"` in den Eintrag.
 
-### 8.2 Probe: Bindung, Isolation, Grenzen `[R2]`
+### 8.2 Probe: Bindung, Isolation, Grenzen (zweite Prüfung vor M5)
 
 Fassung 1 hatte hier vier Fehler: der Befehl „stamme aus der Policy“, obwohl der aufzunehmende Server dort noch nicht steht; der Endpunkt hatte weder Parameter noch Bindung; „Quarantäne“ war keine (ohne Sandbox, `stderr=sys.stderr`, ohne neue Sitzung, Zeitlimit je Anfrage statt insgesamt, keine Parallelitätsgrenze). Jetzt:
 
@@ -683,13 +684,13 @@ Fassung 1 hatte hier vier Fehler: der Befehl „stamme aus der Policy“, obwohl
 
 `probes/<id>.json`, 0600, MAC (wie 4.1, Kanal `mcpwarden-gate/manage/probe/v1`), 15 Minuten, ≤ 256 KB: `server`, `command_sha256` (Fingerabdruck des Startbefehls), Tool-Liste mit Fingerabdrücken und **ungekürzten, über `visible()` sichtbar gemachten** Beschreibungen, Listen der Resources/Prompts. Ein Probe-Ergebnis stammt vom Fremdserver und kann sich beim nächsten Lauf ändern: **das gespeicherte Ergebnis ist maßgeblich**, es wird nie neu gestartet, um den Lock zu schreiben.
 
-### 8.4 Lock-Schreibweg: `lock_server` `[R2]`
+### 8.4 Lock-Schreibweg: `lock_server` (zweite Prüfung vor M5)
 
 Fassung 1 zeigte das Ergebnis der Probe als „Vorschlag zum Fixieren“, ohne Operation, Endpunkt, Sicherung oder Rückgängig. Der Lock ist die Vertrauenswurzel für Tool-Beschreibungen (Tool-Poisoning); ihn zu schreiben heißt, die gesehenen Beschreibungen anzunehmen. Darum:
 
 1. Zwei Schritte bleiben (Spec-Frage 5): erst `add_server` anwenden, dann `lock_server{server, probe_id}` als eigener Vorschlag mit eigener Bestätigung.
 2. `lock_server` schreibt `mcp.lock.json` **aus dem gespeicherten Probe-Ergebnis** (mit dem vorhandenen Lock-Code, nicht durch neuen Start), nur wenn `command_sha256` des Ergebnisses dem Fingerabdruck des Befehls des Servers **in der jetzigen Policy** gleicht. Der Dialog zeigt **Tool-Liste alt/neu** (Fingerabdrücke und volle Beschreibungen).
-3. Der Lock bekommt **Sicherung, Protokollzeile (`lock_changed` mit `lock_sha256`) und Rückgängig** wie die Policy (gleicher Schreibweg A1 bis A13, mit dem Lockpfad statt der Policy; eigene Selbstprüfung: Raw-JSON-Gleichheit).
+3. Der Lock bekommt **Sicherung, Protokollzeile (`lock_changed` mit `lock_sha256`) und Rückgängig** wie die Policy (gleicher Schreibweg A1 bis A13, mit dem Lockpfad statt der Policy, **zusätzlich unter L3**; eigene Selbstprüfung: Raw-JSON-Gleichheit).
 4. `allow_tool` prüft gegen Lock **oder** gespeichertes Probe-Ergebnis desselben Servers (`not_in_lock` sonst).
 5. Bis zum Lock sind alle Tools des neuen Servers `new` und werden vom Pinning abgelehnt; der Server startet aber bei jedem Gateway-Start. Das steht im Dialog („startet beim nächsten Gateway-Start“).
 
@@ -802,7 +803,7 @@ Jede Zeile ein Test, geschrieben vom Spec-Tester **ohne Blick in die Umsetzung**
 1. **Textchirurgie oder Überlagerungsdatei?** **Textchirurgie**, mit den harten Grenzen aus Abschnitt 3 (Lexer, Whitelist der Namen, drei Primitive, drei unabhängige Prüfungen). Begründung: die Überlagerungsdatei verlagert das Problem (zwei Dateien für eine Sicherheitsgrenze, neues Ladeverhalten im Kern, `source_sha256` und Audit v2 decken eine Datei ab).
 2. **Protokoll außerhalb der Session-Ketten; reicht `policy_sha256`?** Das eigene Protokoll bleibt (der Prozess ist ein anderer), aber **`policy_sha256` allein reicht nicht**: es fehlt der Beleg, welche Hashes durch das Dashboard entstanden sind. Antwort: zweiphasiges Protokoll mit HMAC, `policy_observed` für Fremdänderungen, Verbindung als eigene Arbeit M2b (Abschnitt 5).
 3. **`add_server` nur aus `scan`-Funden?** **Ja, für Version 1.** Die eigentliche Lücke war nicht der freie Befehl, sondern die **Herkunft** der Funde und die Bindung Fund → Probe: dafür 8.1 und 8.2. Ein späterer, ausdrücklich bestätigter freier Befehl wäre ein eigener Schalter (`--manage-allow-free-command`) und eine eigene Spec.
-4. **Standard `click` (Entscheidung des Auftraggebers) gegen die Empfehlung `terminal`:** bewertet im Abschnitt 0: der Klick ist keine Schranke gegen einen Token-Besitzer; dagegen 1.1 (kein Token in Ausgaben), Streichung von `stamp`, Meldung außerhalb des Browsers, `manage_escalate_after`, Terminal-Weg ohne Code. Der Standard bleibt `click`; die Empfehlung `terminal` oder `manage_escalate_after = 2` steht im Abschnitt 0 und in `docs/manage-limits.md`.
+4. **Standard `click` (Entscheidung des Auftraggebers) gegen die Empfehlung `terminal`:** bewertet im Abschnitt 0: der Klick ist keine Schranke gegen einen Token-Besitzer; dagegen 1.1 (kein Token in Ausgaben), Streichung von `stamp`, Meldung außerhalb des Browsers, `manage_escalate_after`, Terminal-Weg ohne Code. Der Standard bleibt `click`; die Empfehlung `terminal` oder `manage_escalate_after = 2` steht im Abschnitt 0 und in `docs/manage-limits.md` (dort an erster Stelle zusammen mit der Terminal-Schreiber-Aussage).
 5. **Lock-Schritt: ein oder zwei Vorschläge?** **Zwei** (die Tool-Beschreibungen sind erst nach der Probe bekannt), aber mit definiertem Schreibweg `lock_server` (8.4).
 
 ## 13. Nicht in dieser Stufe
@@ -811,7 +812,7 @@ Jede Zeile ein Test, geschrieben vom Spec-Tester **ohne Blick in die Umsetzung**
 - Neuladen der Policy in einem **laufenden** Gateway (heute lädt es beim Start; ein Neuladen ist ein eigenes Thema mit eigener Prüfung).
 - Mehrere Benutzer, Rollen, Fernzugriff, OAuth-Verbindungen (kommen mit B3), Windows.
 - Katalog-Vorschläge und Lernmodus (Plan 4.2, 5): sie erzeugen später nur **Vorschläge** über dieselben Operationen.
-- Ein Startschalter `--manage-narrow-only` (nur verengende Änderungen per Klick): nicht übernommen; `manage_escalate_after` deckt den Zweck ohne neuen Schalter ab, die Möglichkeit bleibt offen.
+- Ein Startschalter `--manage-narrow-only` (nur verengende Änderungen per Klick): **nicht übernommen** (Aufwand, Entscheidung des Auftraggebers; die Möglichkeit bleibt offen). **Korrigierte Begründung (R2-26):** `manage_escalate_after` deckt den Zweck **nicht** ab: `--manage-narrow-only` erlaubt **keine** Erweiterung per Klick, `manage_escalate_after = N` erlaubt bis zu N erweiternde Einträge per Klick (gezählt nach Erweiterungen, 4.6). Nur `manage_confirm = "terminal"` deckt den Zweck, und es kostet auch bei Verengungen den Weg ins Terminal.
 
 ## 14. Stufen der Umsetzung `[R3]`
 
