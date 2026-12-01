@@ -84,6 +84,16 @@ class ToolPolicy:
     owner_reply_ok: bool = False          # sending to the task owner is not an external effect
 
 
+HOOK_ACTIONS = ("allow", "block", "ask")
+
+
+@dataclass
+class HookRule:
+    tool: str                             # glob pattern for the built-in Claude tool name
+    action: str                           # allow | block | ask
+    when: str = "*"                       # Phase 1: only "*" (always) is supported
+
+
 @dataclass
 class ServerConfig:
     name: str
@@ -99,6 +109,14 @@ class ServerConfig:
     http_headers: dict[str, str] = field(default_factory=dict)   # extra headers; may contain ${VAR}
     tls_verify: bool = True              # False only for loopback (http_tls_insecure = true in TOML)
     http_timeout: int = 30               # connect+read timeout in seconds (1–300)
+    # B5: sandbox
+    sandbox: str = "none"                # none | auto | strict
+    # B8: sampling / roots
+    allow_sampling: bool = False         # allow sampling/createMessage from this server
+    sampling_max_tokens: int = 1000      # cap for maxTokens in sampling requests
+    sampling_allowed_models: list[str] = field(default_factory=list)   # glob list; empty = all
+    allow_roots: bool = False            # allow roots/list from this server
+    roots: list[str] = field(default_factory=list)   # fixed root URIs to return
 
 
 @dataclass
@@ -136,6 +154,7 @@ class Policy:
     forward_server_logs: bool = False     # forward notifications/message from servers to client (default off)
     profile_resources: dict[str, list[str]] = field(default_factory=dict)   # profile -> allow_resources patterns
     profile_prompts: dict[str, list[str]] = field(default_factory=dict)     # profile -> allow_prompts patterns
+    hook_policy: list[HookRule] = field(default_factory=list)               # B10: rules for built-in Claude tools
 
     def resolved_state_dir(self) -> Path:
         """The state directory of the inbox: ``state_dir`` of the policy, or by default
@@ -156,7 +175,7 @@ class Policy:
         """The policy in ``data`` (the bytes of the file at ``path``, already read): paths in it are
         relative to ``path``'s directory. ``load`` is this plus the safe read."""
         raw = tomllib.loads(data.decode("utf-8"))
-        _keys(raw, {"gateway", "servers", "profiles", "controls"}, "policy file", "section")
+        _keys(raw, {"gateway", "servers", "profiles", "controls", "hook_policy"}, "policy file", "section")
         gw = _table(raw.get("gateway", {}), "[gateway]")
         _keys(gw, _GATEWAY_KEYS, "[gateway]")
         http_private_allow = _bool(gw.get("http_private_allow", False), "http_private_allow")
@@ -202,11 +221,29 @@ class Policy:
                 raise ValueError(f"{sname}: env must be a table of strings")
             env_passthrough = _str_list(s.get("env_passthrough", []), f"{sname}: env_passthrough")
             egress_allow_resources = _str_list(s.get("egress_allow_resources", []), f"{sname}: egress_allow_resources")
+            # B5: sandbox
+            sandbox_raw = s.get("sandbox", "none")
+            if not isinstance(sandbox_raw, str) or sandbox_raw not in ("none", "auto", "strict"):
+                raise ValueError(f"{sname}: sandbox must be 'none', 'auto' or 'strict' (got {sandbox_raw!r})")
+            # B8: sampling / roots
+            allow_sampling = _bool(s.get("allow_sampling", False), f"{sname}: allow_sampling")
+            sampling_max_tokens_raw = s.get("sampling_max_tokens", 1000)
+            if not isinstance(sampling_max_tokens_raw, int) or isinstance(sampling_max_tokens_raw, bool) \
+                    or sampling_max_tokens_raw < 1:
+                raise ValueError(f"{sname}: sampling_max_tokens must be a positive integer")
+            sampling_allowed_models = _str_list(s.get("sampling_allowed_models", []),
+                                                f"{sname}: sampling_allowed_models")
+            allow_roots = _bool(s.get("allow_roots", False), f"{sname}: allow_roots")
+            roots = _str_list(s.get("roots", []), f"{sname}: roots")
+            _b8_kw = dict(allow_sampling=allow_sampling, sampling_max_tokens=sampling_max_tokens_raw,
+                          sampling_allowed_models=sampling_allowed_models,
+                          allow_roots=allow_roots, roots=roots)
             if has_command:
                 command = _str_list(s["command"], f"{sname}: command")
                 servers[name] = ServerConfig(name=name, command=command, trust=trust, env=dict(env), tools=tools,
                                              env_passthrough=env_passthrough,
-                                             egress_allow_resources=egress_allow_resources)
+                                             egress_allow_resources=egress_allow_resources,
+                                             sandbox=sandbox_raw, **_b8_kw)
             else:
                 # HTTP upstream
                 url = _str(s["url"], f"{sname}: url")
@@ -251,6 +288,7 @@ class Policy:
                     env_passthrough=env_passthrough, egress_allow_resources=egress_allow_resources,
                     transport="http", url=url, http_headers=dict(http_headers_raw),
                     tls_verify=not http_tls_insecure, http_timeout=http_timeout_raw,
+                    sandbox=sandbox_raw, **_b8_kw,
                 )
         controls = _controls(_table(raw.get("controls", {}), "[controls]"))
         profiles = {}
@@ -275,6 +313,7 @@ class Policy:
         if controls.approval == "inbox" and approval_timeout < 1:
             raise ValueError("approval = \"inbox\" needs an approval_timeout of at least 1 second "
                              "(the gateway waits that long for a person)")
+        hook_policy = _hook_policy(raw.get("hook_policy", []))
         return cls(
             servers=servers,
             profiles=profiles,
@@ -297,6 +336,7 @@ class Policy:
             forward_server_logs=_bool(gw.get("forward_server_logs", False), "forward_server_logs"),
             profile_resources=profile_resources,
             profile_prompts=profile_prompts,
+            hook_policy=hook_policy,
         )
 
 
@@ -304,7 +344,9 @@ _GATEWAY_KEYS = {"root", "egress_allow", "owner", "lockfile", "audit_log", "max_
                  "max_rejected", "approval_timeout", "initial_labels", "state_dir", "state_dir_unsafe_ok",
                  "forward_server_logs", "http_private_allow"}
 _SERVER_KEYS = {"command", "trust", "env", "tools", "env_passthrough", "egress_allow_resources",
-                "url", "http_headers", "http_timeout", "http_tls_insecure"}
+                "url", "http_headers", "http_timeout", "http_tls_insecure", "sandbox",
+                "allow_sampling", "sampling_max_tokens", "sampling_allowed_models",
+                "allow_roots", "roots"}
 _TOOL_KEYS = {"labels", "effect", "recipient_args", "path_args", "owner_reply_ok"}
 
 
@@ -407,6 +449,32 @@ def _controls(raw: dict) -> Controls:
             _bool(v, f"controls: {k}")
         out[k] = v
     return Controls(**out)
+
+
+_HOOK_RULE_KEYS = {"tool", "action", "when"}
+
+
+def _hook_policy(raw) -> list[HookRule]:
+    """Parse the [[hook_policy]] array of tables."""
+    if not isinstance(raw, list):
+        raise ValueError("hook_policy must be an array of tables (use [[hook_policy]])")
+    rules = []
+    for i, item in enumerate(raw):
+        where = f"hook_policy[{i}]"
+        if not isinstance(item, dict):
+            raise ValueError(f"{where} must be a table")
+        _keys(item, _HOOK_RULE_KEYS, where)
+        tool = _str(item.get("tool", ""), f"{where}: tool")
+        if not tool:
+            raise ValueError(f"{where}: tool must not be empty")
+        action = _str(item.get("action", ""), f"{where}: action")
+        if action not in HOOK_ACTIONS:
+            raise ValueError(f"{where}: action must be one of {', '.join(HOOK_ACTIONS)} (got {action!r})")
+        when = _str(item.get("when", "*"), f"{where}: when")
+        if when != "*":
+            raise ValueError(f"{where}: when must be \"*\" in Phase 1 (future versions will support conditions)")
+        rules.append(HookRule(tool=tool, action=action, when=when))
+    return rules
 
 
 def policy_warnings(policy: Policy, listed: dict[str, list[str]]) -> list[str]:
