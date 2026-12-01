@@ -1285,6 +1285,7 @@ class Gateway:
         if up is None:
             self._log("call_failed", tool=name, reason="server not running")
             return _error_result(f"Server {info.server!r} is not running.")
+        _t0 = time.monotonic()
         try:
             result = up.request("tools/call", {"name": info.name, "arguments": args})
         except UpstreamDisconnected as exc:
@@ -1298,18 +1299,22 @@ class Gateway:
                       reason=exc.reason, url_fingerprint=url_fp)
             raise  # propagates through _dispatch (not caught by except Exception) → session ends
         except RpcError as e:
+            _duration_ms = round((time.monotonic() - _t0) * 1000)
             # The server spoke: its error text reaches the model like a result, so it taints like one.
             record(info, self.session)
-            self._log("call_failed", tool=name, reason=f"upstream_rpc_error ({type(e).__name__}, code {e.code})")
+            self._log("call_failed", tool=name, reason=f"upstream_rpc_error ({type(e).__name__}, code {e.code})",
+                      duration_ms=_duration_ms)
             return self._filter_result(info, _error_result(f"Upstream error: {e.message}"))
+        _duration_ms = round((time.monotonic() - _t0) * 1000)
         record(info, self.session)
         problem = _result_problem(result)
         if problem:        # the call ran, its output counts as seen; the model does not get it
-            self._log("call_failed", tool=name, reason="result_not_delivered")
+            self._log("call_failed", tool=name, reason="result_not_delivered", duration_ms=_duration_ms)
             return _error_result(f"Result of {name} not delivered: {problem}.")
         self._log("call_allowed", tool=name, control=decision.control or "", args=args,
                   owner_reply=is_owner_reply(info, args, self.policy.owner),
-                  session_labels="".join(sorted(self.session.labels)))
+                  session_labels="".join(sorted(self.session.labels)),
+                  duration_ms=_duration_ms)
         return self._filter_result(info, result)
 
     def _resolve_approval(self, info: ToolInfo, args: dict, d: Decision, params: dict, stateless: bool):

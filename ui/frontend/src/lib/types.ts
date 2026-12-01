@@ -143,6 +143,7 @@ export interface EventRow {
   labels: string[] | null; // null: not logged
   labels_before: string[] | null;
   mode: string;
+  duration_ms: number | null; // null: not measured (non-tool events, server-not-running)
 }
 
 export interface EventPage {
@@ -274,7 +275,7 @@ export interface Stats {
   series: SeriesPoint[];
   by_control: { control: string; count: number }[];
   /** `error`: calls may be too high by this much (Space-Saving); absent: exact. */
-  tools: { tool: string; calls: number; blocked: number; asked: number; error?: number }[];
+  tools: { tool: string; calls: number; blocked: number; asked: number; error?: number; duration_p50_ms?: number; duration_p95_ms?: number }[];
   hosts: { host: string; count: number; allowed: boolean | null; error?: number }[];
   profiles: string[];
   truncated: Record<string, number | boolean>;
