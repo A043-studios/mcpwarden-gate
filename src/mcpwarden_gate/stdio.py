@@ -71,6 +71,14 @@ class RpcError(Exception):
         self.code, self.message, self.data = code, message, data
 
 
+class UpstreamDisconnected(BaseException):
+    """An HTTP upstream connection was lost mid-request. Fail-closed: ends the gateway session."""
+    def __init__(self, server: str, reason: str = "disconnected"):
+        super().__init__(f"upstream {server} disconnected: {reason}")
+        self.server = server
+        self.reason = reason
+
+
 def write_message(stream: IO[str], message: dict) -> None:
     # MCP stdio: messages are newline-delimited and MUST NOT contain embedded newlines.
     line = json.dumps(message, ensure_ascii=False, separators=(",", ":"))
