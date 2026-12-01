@@ -80,6 +80,11 @@ class Side:
     raw_gateway: dict = field(default_factory=dict)
 
 
+def side_from_bytes(path: Path, data: bytes) -> Side:
+    """Core of ``load_side`` without reading the file (spec 10.1 point 9). STUB."""
+    raise NotImplementedError
+
+
 def load_side(path: str) -> Side:
     """Read one policy strictly. Raises ``DiffError`` (message without foreign text) if it cannot be used."""
     p = Path(path)
@@ -278,8 +283,10 @@ def _server_summary(s) -> dict:
             "env": sorted(_v(k, 80) for k in s.env), "env_passthrough": sorted(_v(k, 80) for k in s.env_passthrough)}
 
 
-def compare(old: Side, new: Side) -> list[Change]:
-    """The changes from ``old`` to ``new``, sorted (widening first, then by path and kind)."""
+def compare(old: Side, new: Side, *, manage: bool = False) -> list[Change]:
+    """The changes from ``old`` to ``new``, sorted (widening first, then by path and kind).
+
+    ``manage=True``: untruncated, unmasked dotted paths and name/domain values (spec 10.1 point 9)."""
     po, pn = old.policy, new.policy
     c = _Collector()
     owner_changed = po.owner != pn.owner
