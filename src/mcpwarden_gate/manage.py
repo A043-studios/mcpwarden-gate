@@ -10,7 +10,10 @@ from __future__ import annotations
 import base64
 import contextlib
 import errno
-import fcntl
+try:
+    import fcntl
+except ImportError:                      # Windows: the settings page is refused at the start (_require_posix)
+    fcntl = None                         # type: ignore[assignment]
 import hashlib
 import hmac
 import json
@@ -1413,7 +1416,9 @@ class Manager:
             with self._locks():
                 try:
                     return self._apply_locked(proposal_id, display_sha256)
-                except OSError:                       # a hook or the system failed in a step without its own handler
+                except ManageError:
+                    raise
+                except Exception:                     # a hook or the system failed in a step without its own handler
                     raise ManageError("write_failed", "io_error") from None
         finally:
             guard.__exit__(None, None, None)
@@ -1487,7 +1492,7 @@ class Manager:
             bname, evicted = self._write_backup(B, rd, widening or built.unrated, undo)
         except ManageError:
             raise
-        except OSError:
+        except Exception:
             raise self._fail_wf("backup_failed") from None
         # A8: intent
         _hook("H6")
@@ -1499,7 +1504,7 @@ class Manager:
                      "evicted": evicted}
         try:
             intent = self._log(rd, {"event": "policy_change_intent", **base_line})
-        except (OSError, ManageError):
+        except Exception:
             raise self._fail_wf("intent_failed") from None
         # A9: temp file in the policy directory
         tmp = f".{self.policy_name}.mwg-{secrets.token_hex(8)}.tmp"
@@ -1515,7 +1520,7 @@ class Manager:
                 os.fsync(tfd)
             finally:
                 os.close(tfd)
-        except OSError:
+        except Exception:
             self._drop_tmp(tmp, tmp_made)
             self._abort(rd, intent, "temp_failed")
             raise self._fail_wf("temp_failed") from None
@@ -1529,7 +1534,7 @@ class Manager:
             if exc.reason == "path_changed":
                 raise ManageError("stale") from None
             raise
-        except OSError:
+        except Exception:
             self._drop_tmp(tmp, True)
             self._abort(rd, intent, "stale")
             raise self._fail_wf("read_failed") from None
@@ -1541,10 +1546,11 @@ class Manager:
         try:
             _hook("H9")
             os.replace(tmp, self.policy_name, src_dir_fd=self.pdirfd, dst_dir_fd=self.pdirfd)
-        except OSError as exc:
+        except Exception as exc:
+            busy = getattr(exc, "errno", None) == errno.EBUSY
             self._drop_tmp(tmp, True)
-            self._abort(rd, intent, "EBUSY" if exc.errno == errno.EBUSY else "replace_failed")
-            raise self._fail_wf("EBUSY" if exc.errno == errno.EBUSY else "replace_failed") from None
+            self._abort(rd, intent, "EBUSY" if busy else "replace_failed")
+            raise self._fail_wf("EBUSY" if busy else "replace_failed") from None
         dir_fsync = True
         try:
             os.fsync(self.pdirfd)
@@ -1555,7 +1561,7 @@ class Manager:
         try:
             _hook("H10")
             rec_changed = self._log(rd, {"event": "policy_changed", "dir_fsync": dir_fsync, **base_line})
-        except (OSError, ManageError):
+        except Exception:
             log_state = "pending"
             rec_changed = None
         # A13
