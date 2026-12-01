@@ -451,3 +451,81 @@ class TestUpstreamCallback:
         callback = gw._make_server_request_callback("myserver")
         result = callback("myserver", "sampling/createMessage", {"maxTokens": 100})
         assert isinstance(result, tuple) and result[0] == -32601
+
+# ── b8-review regression tests ────────────────────────────────────────────────
+
+class TestB8ReviewFixes:
+    """Regression tests for findings in docs/b8-review.md."""
+
+    # IMPORTANT-2: * glob must match model names with slashes (e.g. claude/sonnet)
+    def test_glob_star_matches_model_with_slash(self, tmp_path):
+        """Bare '*' in sampling_allowed_models matches models with '/' in the name."""
+        policy = _base_policy(tmp_path, allow_sampling=True,
+                              sampling_allowed_models=["*"])
+        gw = _gateway(policy)
+        called = []
+
+        def fake_forward(params):
+            called.append(True)
+            return {"role": "assistant", "content": {"type": "text", "text": "ok"}}
+
+        gw._forward_sampling_to_client = fake_forward
+        gw._handle_server_request("myserver", "sampling/createMessage", {
+            "messages": [],
+            "maxTokens": 100,
+            "modelPreferences": {"hints": [{"name": "claude/sonnet"}]},
+        })
+        assert called, "'*' should allow model names containing '/'"
+
+    # IMPORTANT-1: _next_id must be allocated under _server_pending_lock in _ask_client
+    def test_ask_client_id_generation_uses_lock(self):
+        """_ask_client must generate IDs under _server_pending_lock (structural check)."""
+        import inspect
+        from mcpwarden_gate.gateway import Gateway
+        src = inspect.getsource(Gateway._ask_client)
+        assert "_server_pending_lock" in src, (
+            "_ask_client must increment _next_id under _server_pending_lock"
+        )
+
+    # MINOR-1: _pump must not have unreachable 'if msg is None' inside isinstance(msg, dict)
+    def test_pump_no_dead_eof_inside_dict_branch(self):
+        """Dead 'if msg is None' code must be removed from inside the dict branch of _pump."""
+        import inspect
+        from mcpwarden_gate.gateway import Gateway
+        src = inspect.getsource(Gateway._pump)
+        # Dead pattern: q.put(msg) followed by 'if msg is None:' inside the dict block
+        assert "if msg is None:\n                            self._inbox.put(msg)" not in src, (
+            "Dead EOF signal inside isinstance(msg, dict) must be removed from _pump"
+        )
+
+    # MINOR-1: _pump must signal pending queues when client disconnects
+    def test_pump_signals_pending_queues_on_eof(self, tmp_path):
+        """When client closes, _pump signals all _server_pending queues immediately."""
+        import io
+        import queue as _queue
+        import threading
+        policy = _base_policy(tmp_path, allow_sampling=True)
+        gw = _gateway(policy)
+        gw.stdin = io.StringIO("")   # EOF immediately
+        q = _queue.Queue(maxsize=1)
+        with gw._server_pending_lock:
+            gw._server_pending["gw-99"] = q
+        t = threading.Thread(target=gw._pump, daemon=True)
+        t.start()
+        t.join(timeout=2)
+        assert not q.empty(), "_pump must signal pending queues when client disconnects"
+        msg = q.get_nowait()
+        assert "error" in msg
+
+    # MINOR-2: roots URIs must have control chars stripped
+    def test_roots_control_chars_sanitized(self, tmp_path):
+        """Control chars and null bytes in roots URIs must be escaped before sending."""
+        policy = _base_policy(tmp_path, allow_roots=True,
+                              roots=["file:///workspace\x00injection", "file:///safe"])
+        gw = _gateway(policy)
+        result = gw._handle_server_request("myserver", "roots/list", {})
+        assert isinstance(result, dict)
+        uris = [r["uri"] for r in result["roots"]]
+        for uri in uris:
+            assert "\x00" not in uri, "Null bytes must be escaped in roots URIs"
+        assert "file:///safe" in uris

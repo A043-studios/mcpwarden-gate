@@ -18,8 +18,11 @@ U, D = "U", "D"
 
 def _match_glob(pattern: str, text: str) -> bool:
     """Glob match where ``**`` matches everything (including ``/``) and ``*`` matches
-    everything except ``/``. Pattern and text are compared literally otherwise."""
+    everything except ``/``. A bare ``*`` (the whole pattern) matches everything.
+    Pattern and text are compared literally otherwise."""
     import re
+    if pattern == "*":
+        return True
     if "**" not in pattern and "*" not in pattern:
         return pattern == text
     parts = pattern.split("**")
