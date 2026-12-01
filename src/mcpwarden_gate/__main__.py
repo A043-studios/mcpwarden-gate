@@ -1274,7 +1274,7 @@ def main(argv: list[str] | None = None) -> int:
                                 usage="mcpwarden-gate <command> [options]   (options per command: mcpwarden-gate <command> --help)")
     p.add_argument("command", choices=["run", "review", "lock", "probe", "approve",
                                         "derive", "test", "export", "evidence", "report", "scan", "diff", "explain",
-                                        "init", "add", "update", "hook"])
+                                        "init", "add", "update", "hook", "serve"])
     p.add_argument("files", nargs="*", help="diff: OLD NEW (two policy files; or use --old and --new)")
     p.add_argument("--policy", default=None, help="policy file (default gateway.toml); report: the allowlist is only used when given")
     p.add_argument("--profile", default="default")
@@ -1330,6 +1330,14 @@ def main(argv: list[str] | None = None) -> int:
                    help="init: path for the generated gateway.toml (default gateway.toml)")
     p.add_argument("--print-config", action="store_true",
                    help="hook: print a Claude Code settings.json snippet for registering this hook, then exit")
+    p.add_argument("--host", default="127.0.0.1",
+                   help="serve: bind address (default 127.0.0.1)")
+    p.add_argument("--port", type=int, default=8080,
+                   help="serve: bind port (default 8080)")
+    p.add_argument("--token", default=None,
+                   help="serve: bearer token for authentication (also MCPWARDEN_TOKEN env var)")
+    p.add_argument("--max-sessions", type=int, default=None, dest="max_sessions",
+                   help="serve: override max concurrent sessions (default: from policy, usually 10)")
     from .cli_help import maybe_help
     shown = maybe_help(argv, p)              # -h/--help: the overview or the page of one command; no command: the overview
     if shown is not None:
@@ -1408,6 +1416,10 @@ def main(argv: list[str] | None = None) -> int:
         return update_cmd(a, policy)
     if a.command == "evidence":
         return evidence_cmd(policy, a.seal, a.verify, a.verify_log, a.force, a.strict)
+    if a.command == "serve":
+        from .http_server import run_serve
+        token = a.token or os.environ.get("MCPWARDEN_TOKEN", "")
+        return run_serve(policy, a.profile, a.host, a.port, token, max_sessions=a.max_sessions)
     from .gateway import Gateway
     audit = Audit.for_policy(policy, echo=a.verbose)
     try:
