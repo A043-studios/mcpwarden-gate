@@ -87,8 +87,8 @@ def hand_canonical(obj) -> bytes:
 HASH_A, HASH_B = "a" * 64, "b" * 64
 VECTORS = [
     ("ascii", {"v": 1, "x": [1, True, None, "plain"], "a": {"z": 1, "b": 2}}),
-    ("non-ascii", {"s": "café 日本語", "kéy": "v"}),
-    ("del-2028-backspace-slash", {"s": "a\x7fb c\bd/e", "p": "profiles/x.allow"}),
+    ("non-ascii", {"s": "caf\u00e9 \u65e5\u672c\u8a9e", "k\u00e9y": "v"}),
+    ("del-2028-backspace-slash", {"s": "a\x7fb\u2028c\bd/e", "p": "profiles/x.allow"}),
     ("astral", {"s": "\U0001F600 and \U00010348", "n": 123456789012}),
     ("controls", {"s": "".join(chr(i) for i in range(0x20)) + '"\\', "e": "", "l": [], "d": {}}),
 ]
@@ -104,7 +104,7 @@ def test_T13_canonical_vectors(name, obj):
 
 def test_T13_canonical_escapes_del_and_slash_rules_literally():
     assert manage.canonical("\x7f") == b'"\\u007f"'
-    assert manage.canonical(" ") == b'"\\u2028"'
+    assert manage.canonical("\u2028") == b'"\\u2028"'
     assert manage.canonical("\b") == b'"\\b"'
     assert manage.canonical("/") == b'"/"'
     assert manage.canonical("\U0001F600") == b'"\\ud83d\\ude00"'
@@ -114,7 +114,7 @@ def test_T13_canonical_escapes_del_and_slash_rules_literally():
 @pytest.mark.parametrize("name,obj", VECTORS, ids=[v[0] for v in VECTORS])
 def test_T13_display_sha256_vectors(name, obj):
     changes = [{"kind": "egress_allow_added", "severity": "widening", "path": "gateway.egress_allow", "old": None,
-                "new": obj, "note": "nöte"}]
+                "new": obj, "note": "n\u00f6te"}]
     notes = [{"kind": "scheme_also", "x": obj}]
     want = hashlib.sha256(hand_canonical({"v": 1, "base_sha256": HASH_A, "new_sha256": HASH_B, "changes": changes,
                                           "notes": notes})).hexdigest()
@@ -326,7 +326,7 @@ def test_T14_protect_free_masks_neither_domains_nor_names(tmp_path, monkeypatch)
 def test_T14_remove_egress_of_an_overlong_or_odd_entry_is_shown_in_full_through_visible(tmp_path, monkeypatch):
     long_entry = (("a" * 60) + ".") * 5 + "example"
     assert len(long_entry) > 253
-    odd = "ev‮il\u0085.example"
+    odd = "ev\u202eil\u0085.example"
     text = mk.BASE.replace('egress_allow = ["a.example"]', f'egress_allow = ["a.example", "{long_entry}", "{odd}"]')
     env = mk.make_env(tmp_path, monkeypatch, text)
     mgr = mk.open_mgr(env)
@@ -334,7 +334,7 @@ def test_T14_remove_egress_of_an_overlong_or_odd_entry_is_shown_in_full_through_
     assert p.changes[0]["old"] == long_entry
     p = mk.propose(mgr, [mk.remove_egress(odd)])
     assert p.changes[0]["old"] == visible(odd, 10_000)
-    assert "‮" not in p.changes[0]["old"], "invisible characters are made visible"
+    assert "\u202e" not in p.changes[0]["old"], "invisible characters are made visible"
     mgr.close()
 
 
