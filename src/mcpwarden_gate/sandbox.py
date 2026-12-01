@@ -62,11 +62,19 @@ _MACOS_PROFILE_TEMPLATE = """\
     (subpath "/System/Library")
     (subpath "/opt/homebrew")
     (subpath "/dev")
+    (literal "/")    ; dyld reads "/" at process start (macOS 15); without it no child starts at all
     (literal "/private/etc/localtime")
     (literal "/private/var/db/timezone")
     (subpath {binary_path}))
-; Allow writes only to stdout/stderr and the state directory
-(allow file-write-data)
+; Allow writes only to the state directory and a few harmless devices. file-write-data MUST stay filtered: an
+; unqualified (allow file-write-data) lets the process overwrite/append/truncate EXISTING files anywhere (R2-3).
+; stdout/stderr that are inherited pipes need no rule; /dev/stdout, /dev/stderr and /dev/fd/{{1,2}} cover re-opening them.
+(allow file-write-data
+    (literal "/dev/null")
+    (literal "/dev/stdout")
+    (literal "/dev/stderr")
+    (literal "/dev/fd/1")
+    (literal "/dev/fd/2"))
 (allow file-write-create (subpath {state_dir}))
 (allow file-write* (subpath {state_dir}))
 ; Allow mach IPC (needed by dyld and Objective-C runtime)
