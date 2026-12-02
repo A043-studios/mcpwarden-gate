@@ -54,6 +54,8 @@ COMMANDS: dict[str, tuple[str, str, str, tuple[str, ...]]] = {
              ("mcpwarden-gate test --traces traces.json --policy gateway.toml",)),
     "export": ("Policy tools", "Export the policy in a plain, readable form", "[--policy PATH] [--out FILE]",
                ("mcpwarden-gate export --policy gateway.toml --out -",)),
+    "log": ("Inspect", "Manage the audit log: prune rotated log files that are past the retention window", "prune [--policy PATH]",
+            ("mcpwarden-gate log prune --policy gateway.toml",)),
     "hook": ("Hooks", "Claude Code PreToolUse hook — reads a hook event from stdin and writes allow/block to stdout", "[--policy PATH] [--print-config]",
              ("mcpwarden-gate hook --policy gateway.toml", "mcpwarden-gate hook --print-config")),
     "client": ("Run", "Manage named clients with token hashes (add / list / revoke)", "--client-subcommand <add|list|revoke> [--name NAME] [--client-profile PROFILE] [--expires DATE] [--policy PATH]",

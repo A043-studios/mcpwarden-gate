@@ -9,7 +9,7 @@ import { de } from "@/i18n/de";
 import { NetError } from "@/lib/api";
 import type { Dashboard } from "@/hooks/use-dashboard";
 import {
-  applyProposal, computeDisplaySha256, discardProposal, getManageState, postProposal,
+  applyProposal, computeDisplaySha256, discardProposal, getManageState, postProposal, postUndo,
   type ManageState, type Proposal,
 } from "@/lib/manage";
 import type { PolicyView } from "@/lib/types";
@@ -121,6 +121,7 @@ export function SettingsPage({ d }: { d: Dashboard }) {
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [newEgress, setNewEgress] = useState("");
+  const [newToolByProfile, setNewToolByProfile] = useState<Record<string, string>>({});
   const [reloadNonce, setReloadNonce] = useState(0);
   const dialogRef = useRef<HTMLDialogElement>(null);
 
@@ -197,6 +198,22 @@ export function SettingsPage({ d }: { d: Dashboard }) {
     setProposal(null);
   }, []);
 
+  const handleUndo = useCallback(() => {
+    if (!manageState || sending) return;
+    setSending(true);
+    setSendError(null);
+    void (async () => {
+      try {
+        const p = await postUndo();
+        setProposal(p);
+      } catch (e) {
+        setSendError(manageErrorText(e));
+      } finally {
+        setSending(false);
+      }
+    })();
+  }, [manageState, sending]);
+
   const knownPolicy = policy && policy.known ? policy : null;
 
   return (
@@ -242,7 +259,7 @@ export function SettingsPage({ d }: { d: Dashboard }) {
                             <Button
                               variant="outline" size="sm"
                               disabled={sending || !manageState}
-                              onClick={() => { void submit([{ kind: "remove_server", server: srv.name }]); }}
+                              onClick={() => { void submit([{ op: "remove_server", server: srv.name }]); }}
                             >
                               {S.servers.remove}
                             </Button>
@@ -282,7 +299,7 @@ export function SettingsPage({ d }: { d: Dashboard }) {
                             <Button
                               variant="outline" size="sm"
                               disabled={sending || !manageState}
-                              onClick={() => { void submit([{ kind: "remove_egress", domain: x }]); }}
+                              onClick={() => { void submit([{ op: "remove_egress", domain: x }]); }}
                             >
                               {S.egress.remove}
                             </Button>
@@ -304,7 +321,7 @@ export function SettingsPage({ d }: { d: Dashboard }) {
                     onChange={(e) => setNewEgress(e.target.value)}
                     onKeyDown={(e) => {
                       if (e.key === "Enter" && newEgress.trim() && !sending && manageState) {
-                        void submit([{ kind: "add_egress", domain: newEgress.trim() }]);
+                        void submit([{ op: "add_egress", domain: newEgress.trim() }]);
                         setNewEgress("");
                       }
                     }}
@@ -316,7 +333,7 @@ export function SettingsPage({ d }: { d: Dashboard }) {
                   <Button
                     variant="outline" size="sm"
                     disabled={sending || !manageState || !newEgress.trim()}
-                    onClick={() => { void submit([{ kind: "add_egress", domain: newEgress.trim() }]); setNewEgress(""); }}
+                    onClick={() => { void submit([{ op: "add_egress", domain: newEgress.trim() }]); setNewEgress(""); }}
                   >
                     {S.egress.addBtn}
                   </Button>
@@ -324,7 +341,84 @@ export function SettingsPage({ d }: { d: Dashboard }) {
               </CardContent>
             </Card>
           </section>
+
+          {/* Profiles */}
+          <section aria-labelledby="profiles-h" className="flex flex-col gap-2">
+            <h2 id="profiles-h" className="label-caps text-[15px] font-bold">{S.profiles.title}</h2>
+            {knownPolicy.profiles.length === 0 ? (
+              <Card><CardContent><p className="text-sm text-muted-foreground">{S.profiles.empty}</p></CardContent></Card>
+            ) : (
+              knownPolicy.profiles.map((prof) => {
+                const val = newToolByProfile[prof.name] ?? "";
+                return (
+                  <Card key={prof.name}>
+                    <CardContent className="flex flex-col gap-3">
+                      <h3 className="text-sm font-semibold"><code>{prof.name}</code></h3>
+                      {prof.allow.length === 0 ? (
+                        <p className="text-sm text-muted-foreground">{S.profiles.emptyAllow}</p>
+                      ) : (
+                        <Table label={`${S.profiles.title}: ${prof.name}`}>
+                          <TableBody>
+                            {prof.allow.map((t, i) => (
+                              <TableRow key={`${i}:${t}`}>
+                                <TableCell><code className="text-xs">{t}</code></TableCell>
+                                <TableCell className="text-right">
+                                  <Button
+                                    variant="outline" size="sm"
+                                    disabled={sending || !manageState}
+                                    onClick={() => { void submit([{ op: "disallow_tool", profile: prof.name, tool: t }]); }}
+                                  >{S.profiles.remove}</Button>
+                                </TableCell>
+                              </TableRow>
+                            ))}
+                          </TableBody>
+                        </Table>
+                      )}
+                      {prof.allow_truncated && prof.allow_truncated > 0 ? (
+                        <Note>{de.states.truncated(prof.allow_truncated, "Tools")}</Note>
+                      ) : null}
+                      <div className="flex gap-2 pt-1">
+                        <input
+                          type="text"
+                          value={val}
+                          onChange={(e) => setNewToolByProfile((m) => ({ ...m, [prof.name]: e.target.value }))}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" && val.trim() && !sending && manageState) {
+                              void submit([{ op: "allow_tool", profile: prof.name, tool: val.trim() }]);
+                              setNewToolByProfile((m) => ({ ...m, [prof.name]: "" }));
+                            }
+                          }}
+                          placeholder={S.profiles.placeholder}
+                          aria-label={`${S.profiles.addLabel}: ${prof.name}`}
+                          disabled={sending || !manageState}
+                          className="min-w-0 flex-1 rounded-md border bg-background px-3 py-1.5 text-sm disabled:opacity-50"
+                        />
+                        <Button
+                          variant="outline" size="sm"
+                          disabled={sending || !manageState || !val.trim()}
+                          onClick={() => {
+                            void submit([{ op: "allow_tool", profile: prof.name, tool: val.trim() }]);
+                            setNewToolByProfile((m) => ({ ...m, [prof.name]: "" }));
+                          }}
+                        >{S.profiles.addBtn}</Button>
+                      </div>
+                    </CardContent>
+                  </Card>
+                );
+              })
+            )}
+            {knownPolicy.profiles_truncated && knownPolicy.profiles_truncated > 0 ? (
+              <Note>{de.states.truncated(knownPolicy.profiles_truncated, "Profile")}</Note>
+            ) : null}
+          </section>
         </>
+      ) : null}
+
+      {/* Undo */}
+      {!loading && manageState ? (
+        <div className="flex justify-end">
+          <Button variant="ghost" size="sm" disabled={sending} onClick={handleUndo}>{S.undo}</Button>
+        </div>
       ) : null}
 
       {/* Send error (outside dialog, for proposal submission errors) */}
