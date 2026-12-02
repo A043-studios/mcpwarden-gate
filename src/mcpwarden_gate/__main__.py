@@ -30,6 +30,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 import sys
 import tempfile
@@ -488,6 +489,145 @@ def anchor_cmd(policy: Policy, verify: bool = False, once: bool = False) -> int:
     # Loop mode
     _anchor.anchor_loop(policy)
     return 0
+
+
+def client_cmd(policy_path: str, subcommand: str, name: str = "",
+               profile: str = "default", expires: str = "") -> int:
+    """G1: manage named clients (add / list / revoke).
+
+    ``policy_path`` is the path to the gateway.toml to modify.
+    Returns 0 on success, 1 on error, 2 for usage errors.
+    """
+    import datetime as _dt
+    import re as _re
+    import tempfile as _tmp
+    from .config import _TOKEN_HASH_PREFIX
+
+    path = Path(policy_path).resolve()
+    if not path.exists():
+        print(f"error: policy file not found: {path}", file=sys.stderr)
+        return 1
+
+    raw_bytes = path.read_bytes()
+    raw_text = raw_bytes.decode("utf-8")
+
+    if subcommand == "add":
+        if not name:
+            print("error: --name is required for client add", file=sys.stderr)
+            return 2
+        if expires and not _re.fullmatch(r"\d{4}-\d{2}-\d{2}", expires):
+            print("error: --expires must be YYYY-MM-DD", file=sys.stderr)
+            return 2
+        # Generate token: 32 bytes → URL-safe base64 without padding
+        import base64 as _b64
+        token = _b64.urlsafe_b64encode(os.urandom(32)).rstrip(b"=").decode("ascii")
+        token_hash = _TOKEN_HASH_PREFIX + hashlib.sha256(token.encode()).hexdigest()
+        expires_line = f'\nexpires = "{expires}"' if expires else ""
+        new_block = (
+            f'\n[[client]]\nname = "{name}"\ntoken_hash = "{token_hash}"\n'
+            f'profile = "{profile}"{expires_line}\nstatus = "active"\n'
+        )
+        new_text = raw_text + new_block
+        # Atomic write
+        fd, tmp = _tmp.mkstemp(dir=str(path.parent), prefix=".mcpwarden-client-")
+        try:
+            os.fchmod(fd, 0o600)
+            os.write(fd, new_text.encode("utf-8"))
+            os.close(fd)
+            os.replace(tmp, path)
+        except BaseException:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
+        # Print token ONCE — never stored in plaintext
+        print(f"Client '{name}' added.")
+        print("Token (shown once — save it now):")
+        print(token)
+        return 0
+
+    elif subcommand == "list":
+        try:
+            import tomllib as _toml
+        except ModuleNotFoundError:
+            import tomli as _toml  # type: ignore[no-redef]
+        raw = _toml.loads(raw_text)
+        clients = raw.get("client", [])
+        if not clients:
+            print("No clients configured.")
+            return 0
+        today = _dt.date.today().isoformat()
+        print(f"{'NAME':<20} {'PROFILE':<15} {'EXPIRES':<12} {'STATUS':<10} HASH")
+        print("-" * 75)
+        for c in clients:
+            exp = c.get("expires", "–") or "–"
+            status = c.get("status", "active")
+            if status == "active" and c.get("expires") and c["expires"] < today:
+                status = "expired"
+            h = c.get("token_hash", "")
+            short_hash = h[:22] + "..." if len(h) > 22 else h
+            print(f"{c.get('name',''):<20} {c.get('profile','default'):<15} {exp:<12} {status:<10} {short_hash}")
+        return 0
+
+    elif subcommand == "revoke":
+        if not name:
+            print("error: NAME is required for client revoke", file=sys.stderr)
+            return 2
+        try:
+            import tomllib as _toml
+        except ModuleNotFoundError:
+            import tomli as _toml  # type: ignore[no-redef]
+        raw = _toml.loads(raw_text)
+        clients = raw.get("client", [])
+        found = any(c.get("name") == name for c in clients)
+        if not found:
+            print(f"error: client '{name}' not found", file=sys.stderr)
+            return 1
+        # Simple text replacement: set status = "active" → "revoked" for the named client
+        # We rebuild the TOML block by scanning for the [[client]] entry with matching name
+        import re as _re2
+        # Pattern: find [[client]] block containing name = "NAME" and replace its status
+        # We do this conservatively: replace only the first status = "active" in a block containing name
+        blocks = _re2.split(r'(\[\[client\]\])', raw_text)
+        new_parts = []
+        for i, part in enumerate(blocks):
+            if part == "[[client]]":
+                new_parts.append(part)
+                continue
+            # Check if next part (after [[client]]) contains our name
+            if i > 0 and blocks[i - 1] == "[[client]]" and f'name = "{name}"' in part:
+                part = _re2.sub(r'status\s*=\s*"active"', 'status = "revoked"', part, count=1)
+                if 'status' not in part:
+                    part = part.rstrip() + '\nstatus = "revoked"\n'
+            new_parts.append(part)
+        new_text = "".join(new_parts)
+        fd, tmp = _tmp.mkstemp(dir=str(path.parent), prefix=".mcpwarden-client-")
+        try:
+            os.fchmod(fd, 0o600)
+            os.write(fd, new_text.encode("utf-8"))
+            os.close(fd)
+            os.replace(tmp, path)
+        except BaseException:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
+        print(f"Client '{name}' revoked.")
+        return 0
+
+    else:
+        print(f"error: unknown client subcommand '{subcommand}' (use add, list, revoke)", file=sys.stderr)
+        return 2
 
 
 def _safe(text) -> str:
@@ -1294,7 +1434,7 @@ def main(argv: list[str] | None = None) -> int:
                                 usage="mcpwarden-gate <command> [options]   (options per command: mcpwarden-gate <command> --help)")
     p.add_argument("command", choices=["run", "review", "lock", "probe", "approve",
                                         "derive", "test", "export", "evidence", "report", "scan", "diff", "explain",
-                                        "init", "add", "update", "hook", "serve", "anchor"])
+                                        "init", "add", "update", "hook", "serve", "anchor", "client"])
     p.add_argument("files", nargs="*", help="diff: OLD NEW (two policy files; or use --old and --new)")
     p.add_argument("--policy", default=None, help="policy file (default gateway.toml); report: the allowlist is only used when given")
     p.add_argument("--profile", default="default")
@@ -1358,6 +1498,16 @@ def main(argv: list[str] | None = None) -> int:
                    help="serve: bearer token for authentication (also MCPWARDEN_TOKEN env var)")
     p.add_argument("--max-sessions", type=int, default=None, dest="max_sessions",
                    help="serve: override max concurrent sessions (default: from policy, usually 10)")
+    # G1: client subcommand args
+    p.add_argument("--client-subcommand", default=None, dest="client_subcommand",
+                   choices=["add", "list", "revoke"],
+                   help="client: subcommand (add|list|revoke)")
+    p.add_argument("--name", default=None, dest="client_name",
+                   help="client add/revoke: client name")
+    p.add_argument("--client-profile", default=None, dest="client_profile",
+                   help="client add: profile to assign (default: default)")
+    p.add_argument("--expires", default=None, dest="client_expires",
+                   help="client add: expiry date YYYY-MM-DD")
     from .cli_help import maybe_help
     shown = maybe_help(argv, p)              # -h/--help: the overview or the page of one command; no command: the overview
     if shown is not None:
@@ -1369,7 +1519,7 @@ def main(argv: list[str] | None = None) -> int:
         a.fail_on = "widening" if a.command == "diff" else "high"
     elif a.fail_on not in fail_levels:
         p.error(f"argument --fail-on: invalid choice: {a.fail_on!r} (choose from {', '.join(fail_levels)})")
-    if a.files and a.command not in ("diff", "add", "update"):
+    if a.files and a.command not in ("diff", "add", "update", "client"):
         p.error("unrecognized arguments: " + " ".join(a.files))
     policy_given = a.policy is not None
     a.policy = a.policy or "gateway.toml"
@@ -1442,6 +1592,19 @@ def main(argv: list[str] | None = None) -> int:
         return run_serve(policy, a.profile, a.host, a.port, token, max_sessions=a.max_sessions)
     if a.command == "anchor":
         return anchor_cmd(policy, verify=a.verify_log, once=a.once)
+    if a.command == "client":
+        policy_path = a.policy or "gateway.toml"
+        # Subcommand is first positional file arg: mcpwarden-gate client <add|list|revoke> [name]
+        files = a.files or []
+        sub = files[0] if files else (a.client_subcommand or "")
+        if not sub:
+            print("usage: mcpwarden-gate client <add|list|revoke> [options]", file=sys.stderr)
+            return 2
+        # Name: second positional (for revoke) or --name flag
+        name = files[1] if len(files) > 1 else (a.client_name or "")
+        return client_cmd(policy_path, sub, name=name,
+                          profile=a.client_profile or "default",
+                          expires=a.client_expires or "")
     from .gateway import Gateway
     audit = Audit.for_policy(policy, echo=a.verbose)
     try:

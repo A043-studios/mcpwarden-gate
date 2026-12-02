@@ -22,7 +22,10 @@ import hashlib
 import json
 import os
 import re
-import tomllib
+try:
+    import tomllib
+except ModuleNotFoundError:
+    import tomli as tomllib  # type: ignore[no-redef]
 from collections import deque
 from dataclasses import dataclass, field, fields
 from pathlib import Path
