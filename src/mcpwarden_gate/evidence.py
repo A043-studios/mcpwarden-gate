@@ -621,3 +621,147 @@ def report(records: list[dict], egress_allow: list[str] | None = None, unparsabl
         else:
             lines.append("no data left to a non-allowlisted host.")
     return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# G4: rotated log segments (flat audit_log with rotation)
+# ---------------------------------------------------------------------------
+
+import re as _re
+_SEGMENT_RE = _re.compile(r'^(.+)-(\d{8}-\d{6}(?:-\d+)?)(\.jsonl)$')
+
+
+def find_rotated_segments(base_path: "str | Path") -> "list[Path]":
+    """Return the rotated segment files for a flat audit log at ``base_path``,
+    sorted chronologically by name (oldest first). The current active file is NOT included.
+
+    Segment files have names like ``<stem>-YYYYMMDD-HHMMSS.jsonl`` or
+    ``<stem>-YYYYMMDD-HHMMSS-N.jsonl`` (collision-avoidance suffix)."""
+    base = Path(base_path)
+    if base.is_dir():
+        return []
+    stem = base.stem
+    suffix = base.suffix
+    parent = base.parent
+    segments = []
+    for f in parent.glob(f"{stem}-*{suffix}"):
+        m = _SEGMENT_RE.match(f.name)
+        if m and m.group(1) == stem and m.group(3) == suffix:
+            segments.append(f)
+    # Sort by mtime first (chronological rotation order), then by name as tiebreaker
+    return sorted(segments, key=lambda f: (f.stat().st_mtime, f.name))
+
+
+def load_rotated_log(base_path: "str | Path") -> "tuple[list[dict], list[str]]":
+    """Load a rotated flat audit log: all segments (oldest first) followed by the current active
+    file. Returns ``(records, bad_lines)`` like ``load_log``.
+
+    Segment files are discovered by ``find_rotated_segments``. Records from each file are
+    concatenated; ``chain_continues`` entries are included as-is for downstream use."""
+    base = Path(base_path)
+    segments = find_rotated_segments(base)
+    all_files = segments + ([base] if base.exists() else [])
+    records: list[dict] = []
+    bad: list[str] = []
+    for f in all_files:
+        try:
+            data = read_log_file(f)
+        except LogFileError as exc:
+            bad.append(f"{f.name}: file_skipped ({exc})")
+            continue
+        for n, raw in enumerate(data.split(b"\n"), 1):
+            raw = raw.rstrip(b"\r")
+            if not raw.strip(b" \t"):
+                continue
+            rec = parse_line(raw)
+            if rec is not None:
+                records.append(rec)
+            else:
+                bad.append(f"{f.name}:{n}")
+    return records, bad
+
+
+def verify_rotated_log(base_path: "str | Path") -> dict:
+    """Verify cross-segment chain continuity for a rotated flat audit log.
+
+    Returns a dict with:
+    - ``ok``: True if all segments link correctly
+    - ``segments``: list of segment file names checked (oldest first, then current)
+    - ``problems``: list of problem strings
+    - ``warnings``: list of warning strings
+
+    For each ``chain_continues`` entry at the top of a segment, verify that
+    ``last_hash`` matches the ``hash`` of the last regular row of the previous segment.
+    """
+    base = Path(base_path)
+    segments = find_rotated_segments(base)
+    all_files = segments + ([base] if base.exists() else [])
+    if len(all_files) < 2:
+        return {
+            "ok": True,
+            "segments": [f.name for f in all_files],
+            "problems": [],
+            "warnings": ["only one segment; no cross-segment chain to verify"] if all_files else [],
+        }
+
+    problems: list[str] = []
+    warnings: list[str] = []
+
+    # Read last hash from each segment
+    def _last_hash_of(f: Path) -> "str | None":
+        try:
+            data = read_log_file(f)
+        except LogFileError:
+            return None
+        last = None
+        for raw in data.split(b"\n"):
+            raw = raw.rstrip(b"\r")
+            if not raw.strip(b" \t"):
+                continue
+            rec = parse_line(raw)
+            if rec is not None and "hash" in rec:
+                last = rec["hash"]
+        return last
+
+    def _chain_continues_hash(f: Path) -> "str | None":
+        """Return the last_hash from a chain_continues entry at the top of the file, or None."""
+        try:
+            data = read_log_file(f)
+        except LogFileError:
+            return None
+        for raw in data.split(b"\n"):
+            raw = raw.rstrip(b"\r")
+            if not raw.strip(b" \t"):
+                continue
+            rec = parse_line(raw)
+            if rec is None:
+                continue
+            if rec.get("event") == "chain_continues":
+                return rec.get("last_hash")
+            break  # only check the first meaningful line
+        return None
+
+    for i in range(1, len(all_files)):
+        prev_f = all_files[i - 1]
+        cur_f = all_files[i]
+        prev_last = _last_hash_of(prev_f)
+        cur_continues = _chain_continues_hash(cur_f)
+        if cur_continues is None:
+            warnings.append(
+                f"{cur_f.name}: no chain_continues entry at top (segment may have been created "
+                f"without rotation support)"
+            )
+        elif prev_last is None:
+            warnings.append(f"{prev_f.name}: cannot read last hash")
+        elif cur_continues != prev_last:
+            problems.append(
+                f"{cur_f.name}: chain_continues.last_hash does not match last hash of "
+                f"{prev_f.name} (expected {prev_last[:12]}..., got {cur_continues[:12]}...)"
+            )
+
+    return {
+        "ok": not problems,
+        "segments": [f.name for f in all_files],
+        "problems": problems,
+        "warnings": warnings,
+    }
