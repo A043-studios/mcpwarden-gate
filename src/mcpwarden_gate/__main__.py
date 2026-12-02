@@ -1430,6 +1430,10 @@ def update_cmd(a, policy: Policy) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    _argv = sys.argv[1:] if argv is None else list(argv)
+    if _argv[:1] in (["apply-change"], ["manage-log"]):          # the settings page (docs/SPEC-manage.md 4.5, 5)
+        from .manage_cli import main as manage_main
+        return manage_main(_argv)
     p = argparse.ArgumentParser(prog="mcpwarden-gate", description="Policy gateway for the Model Context Protocol",
                                 usage="mcpwarden-gate <command> [options]   (options per command: mcpwarden-gate <command> --help)")
     p.add_argument("command", choices=["run", "review", "lock", "probe", "approve",
