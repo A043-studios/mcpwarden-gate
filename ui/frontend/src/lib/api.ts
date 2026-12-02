@@ -43,6 +43,45 @@ export function streamInit(signal: AbortSignal): RequestInit {
 
 const FETCH_BASE = { cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer" } as const;
 
+/** POST with bearer token and optional extra headers. On non-ok, attaches `.body` if the response was JSON. */
+export async function postJson(path: string, payload: unknown, extraHeaders?: Record<string, string>): Promise<unknown> {
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      ...FETCH_BASE, method: "POST",
+      headers: { ...headers(), "Content-Type": "application/json", Accept: "application/json", ...extraHeaders },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    throw new NetError(0);
+  }
+  if (!res.ok) {
+    let errBody: unknown;
+    try { errBody = await res.json(); } catch { throw new NetError(res.status); }
+    throw Object.assign(new NetError(res.status), { body: errBody });
+  }
+  try { return await res.json(); } catch { throw new NetError(-1); }
+}
+
+/** DELETE with bearer token and optional extra headers. On non-ok, attaches `.body` if the response was JSON. */
+export async function deleteJson(path: string, extraHeaders?: Record<string, string>): Promise<unknown> {
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      ...FETCH_BASE, method: "DELETE",
+      headers: { ...headers(), Accept: "application/json", ...extraHeaders },
+    });
+  } catch {
+    throw new NetError(0);
+  }
+  if (!res.ok) {
+    let errBody: unknown;
+    try { errBody = await res.json(); } catch { throw new NetError(res.status); }
+    throw Object.assign(new NetError(res.status), { body: errBody });
+  }
+  try { return await res.json(); } catch { throw new NetError(-1); }
+}
+
 export async function getJson(path: string, signal?: AbortSignal): Promise<unknown> {
   let res: Response;
   try {
