@@ -27,6 +27,7 @@ from pathlib import Path
 from .sanitize import destinations
 
 SCHEMA_VERSION = 2
+_ROTATION_SUFFIX = ".rotated"
 GENESIS = "mcpgate-evidence-v1"       # same constant as evidence._GENESIS
 INDEX_NAME = "index.jsonl"
 _RESERVED = ("v", "session_id", "seq", "ts", "event", "profile", "identity", "prev_hash", "hash")
@@ -130,7 +131,7 @@ class Audit:
     if ``directory`` says so, if it is given as a string ending in ``/``, or if it already is one."""
 
     def __init__(self, path: Path | str | None, echo: bool = False, keep_events: bool | None = None,
-                 directory: bool | None = None):
+                 directory: bool | None = None, exporter=None, max_bytes: int = 0):
         if directory is None and isinstance(path, str):
             directory = path.endswith(("/", os.sep))
         self.path = Path(path) if path is not None else None
@@ -148,11 +149,17 @@ class Audit:
         self._dirty: set = set()             # files that may end in a half line (see _append)
         self._index_entry: dict | None = None
         self._index_warned = False
+        self._exporter = exporter           # G4: AuditExporter or None
+        self._max_bytes = max_bytes         # G4: rotate when flat file exceeds this size (0 = no rotation)
+        self._rotated_files: list[Path] = []  # G4: list of rotated segment files, oldest first
 
     @classmethod
-    def for_policy(cls, policy, echo: bool = False, keep_events: bool | None = None) -> "Audit":
+    def for_policy(cls, policy, echo: bool = False, keep_events: bool | None = None,
+                   exporter=None) -> "Audit":
         return cls(policy.audit_log, echo=echo, keep_events=keep_events,
-                   directory=True if getattr(policy, "audit_log_dir", False) else None)
+                   directory=True if getattr(policy, "audit_log_dir", False) else None,
+                   exporter=exporter,
+                   max_bytes=getattr(policy, "audit_max_bytes", 0) or 0)
 
     def check(self) -> None:
         """Refuse early (``OSError``) an audit log the gateway could not write: in file mode the path must be (or
@@ -200,12 +207,22 @@ class Audit:
             self._prev = digest
             if self.keep_events:
                 self.events.append(record)
+            if self._exporter is not None:   # G4: forward to export backend (non-blocking)
+                self._exporter.forward(record)
         if self.echo:
             print("[mcpwarden-gate] " + json.dumps(record, ensure_ascii=False), file=sys.stderr)
 
     def _write(self, record: dict) -> None:
         line = json.dumps(record, ensure_ascii=False) + "\n"
         if not self.is_dir:
+            # G4: rotate if file exceeds max_bytes
+            if self._max_bytes > 0 and self.path is not None and self.path.exists():
+                try:
+                    if self.path.stat().st_size >= self._max_bytes:
+                        # pass prev_hash: the last hash written to the old file
+                        self._rotate(record["prev_hash"])
+                except OSError:
+                    pass
             _append(self.path, line, self._dirty)
             return
         self.path.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -221,3 +238,39 @@ class Audit:
                 if not self._index_warned:
                     self._index_warned = True
                     print(f"[mcpwarden-gate] audit: cannot write {INDEX_NAME}: {exc}", file=sys.stderr)
+
+
+    def _rotate(self, last_hash: str) -> None:
+        """G4: Rotate the flat audit log. Renames current file to a timestamped copy,
+        then writes a chain_continues entry as the first line of the new file."""
+        import datetime
+        stamp = datetime.datetime.utcnow().strftime("%Y%m%d-%H%M%S")
+        rotated = self.path.with_name(f"{self.path.stem}-{stamp}{self.path.suffix}")
+        # Avoid collision (two rotations in the same second)
+        n = 0
+        while rotated.exists():
+            n += 1
+            rotated = self.path.with_name(f"{self.path.stem}-{stamp}-{n}{self.path.suffix}")
+        try:
+            self.path.rename(rotated)
+            self._rotated_files.append(rotated)
+        except OSError as exc:
+            print(f"[mcpwarden-gate] audit: rotation failed: {exc}", file=sys.stderr)
+            return
+        # Write chain_continues as first entry of the new file
+        entry = {
+            "event": "chain_continues",
+            "prev_file": rotated.name,
+            "last_hash": last_hash,
+            "ts": round(time.time(), 3),
+        }
+        line = json.dumps(entry, ensure_ascii=False) + "\n"
+        try:
+            _append(self.path, line, self._dirty)
+        except OSError as exc:
+            print(f"[mcpwarden-gate] audit: cannot write chain_continues: {exc}", file=sys.stderr)
+
+    @property
+    def rotated_files(self) -> list[Path]:
+        """G4: Rotated segment files from this session, oldest first."""
+        return list(self._rotated_files)

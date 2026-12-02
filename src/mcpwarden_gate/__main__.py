@@ -686,6 +686,52 @@ def _write_atomic(out: str, data: bytes) -> None:
         raise
 
 
+
+
+def log_prune_cmd(policy: Policy) -> int:
+    """G4: Delete rotated audit log segments older than ``audit_retention_days``.
+
+    Safe to run repeatedly. Only deletes segment files (not the active log file).
+    Verifies cross-segment chain continuity before deleting (warns if broken).
+    Exit 0 when done (even if nothing was deleted), 2 when no log is configured."""
+    import time
+    from . import evidence as ev
+    if policy.audit_log is None or not policy.audit_log.exists():
+        print("no audit log configured or log does not exist", file=sys.stderr)
+        return 2
+    if policy.audit_log.is_dir():
+        print("log prune: directory-mode logs do not use segment rotation", file=sys.stderr)
+        return 0
+    if not policy.audit_retention_days:
+        print("log prune: audit_retention_days is not set; nothing to prune", file=sys.stderr)
+        return 0
+    segments = ev.find_rotated_segments(policy.audit_log)
+    if not segments:
+        print("log prune: no rotated segments found", file=sys.stderr)
+        return 0
+    # Verify chain before pruning
+    result = ev.verify_rotated_log(policy.audit_log)
+    if not result["ok"]:
+        for p in result["problems"]:
+            print(f"WARNING: chain problem: {p}", file=sys.stderr)
+        print("log prune: chain problems found; deleting anyway (problems are pre-existing)", file=sys.stderr)
+    cutoff = time.time() - policy.audit_retention_days * 86400
+    deleted = 0
+    for seg in segments:
+        try:
+            mtime = seg.stat().st_mtime
+        except OSError:
+            continue
+        if mtime < cutoff:
+            try:
+                seg.unlink()
+                deleted += 1
+                print(f"log prune: deleted {seg.name}")
+            except OSError as exc:
+                print(f"log prune: cannot delete {seg.name}: {exc}", file=sys.stderr)
+    print(f"log prune: {deleted} segment(s) deleted, {len(segments) - deleted} kept")
+    return 0
+
 def report_cmd(policy: Policy | None, log: str | None, out: str, title: str, allowlist: bool) -> int:
     """Render the audit log as one static HTML file. ``policy`` supplies the default log path;
     ``allowlist`` says whether its egress allowlist may be used (only when --policy was given).
@@ -1438,7 +1484,7 @@ def main(argv: list[str] | None = None) -> int:
                                 usage="mcpwarden-gate <command> [options]   (options per command: mcpwarden-gate <command> --help)")
     p.add_argument("command", choices=["run", "review", "lock", "probe", "approve",
                                         "derive", "test", "export", "evidence", "report", "scan", "diff", "explain",
-                                        "init", "add", "update", "hook", "serve", "anchor", "client"])
+                                        "init", "add", "update", "hook", "serve", "anchor", "client", "log"])
     p.add_argument("files", nargs="*", help="diff: OLD NEW (two policy files; or use --old and --new)")
     p.add_argument("--policy", default=None, help="policy file (default gateway.toml); report: the allowlist is only used when given")
     p.add_argument("--profile", default="default")
@@ -1523,7 +1569,7 @@ def main(argv: list[str] | None = None) -> int:
         a.fail_on = "widening" if a.command == "diff" else "high"
     elif a.fail_on not in fail_levels:
         p.error(f"argument --fail-on: invalid choice: {a.fail_on!r} (choose from {', '.join(fail_levels)})")
-    if a.files and a.command not in ("diff", "add", "update", "client"):
+    if a.files and a.command not in ("diff", "add", "update", "client", "log"):
         p.error("unrecognized arguments: " + " ".join(a.files))
     policy_given = a.policy is not None
     a.policy = a.policy or "gateway.toml"
@@ -1594,6 +1640,13 @@ def main(argv: list[str] | None = None) -> int:
         from .http_server import run_serve
         token = a.token or os.environ.get("MCPWARDEN_TOKEN", "")
         return run_serve(policy, a.profile, a.host, a.port, token, max_sessions=a.max_sessions)
+    if a.command == "log":
+        # G4: log prune
+        sub = (a.files or [""])[0]
+        if sub == "prune":
+            return log_prune_cmd(policy)
+        print(f"unknown log subcommand {sub!r}; use: mcpwarden-gate log prune", file=sys.stderr)
+        return 2
     if a.command == "anchor":
         return anchor_cmd(policy, verify=a.verify_log, once=a.once)
     if a.command == "client":
@@ -1610,7 +1663,16 @@ def main(argv: list[str] | None = None) -> int:
                           profile=a.client_profile or "default",
                           expires=a.client_expires or "")
     from .gateway import Gateway
-    audit = Audit.for_policy(policy, echo=a.verbose)
+    # G4: set up audit exporter if configured
+    _exporter = None
+    if getattr(policy, "audit_export_syslog", False) or getattr(policy, "audit_export_file", ""):
+        from .audit_export import AuditExporter
+        _exporter = AuditExporter(
+            syslog=bool(getattr(policy, "audit_export_syslog", False)),
+            file=getattr(policy, "audit_export_file", "") or "",
+        )
+        _exporter.start()
+    audit = Audit.for_policy(policy, echo=a.verbose, exporter=_exporter)
     try:
         audit.check()                # the audit log must be writable and a regular file before anything starts
         gateway = Gateway(policy, a.profile, audit=audit)

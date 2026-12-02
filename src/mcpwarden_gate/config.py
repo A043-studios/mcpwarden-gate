@@ -173,6 +173,11 @@ class Policy:
     hook_policy: list[HookRule] = field(default_factory=list)               # B10: rules for built-in Claude tools
     oauth: "OAuthConfig | None" = None                                      # B3: OAuth 2.1 JWT verification
     clients: "list[ClientConfig]" = field(default_factory=list)             # G1: named clients with token-hashes
+    # G4: audit export and retention
+    audit_export_syslog: bool = False          # forward each line to syslog (facility=user, level=info)
+    audit_export_file: str = ""                # path to an additional export file (JSON-Lines copy)
+    audit_retention_days: int = 0              # 0 = no pruning; else rotate and prune files older than N days
+    audit_max_bytes: int = 0                   # 0 = no rotation; else rotate when file exceeds N bytes
     # D2: external anchoring
     anchor_interval_seconds: int = 3600
     anchor_backend: str = "file"           # "file" | "webhook"
@@ -375,6 +380,15 @@ class Policy:
         manage_escalate_after = _int(gw.get("manage_escalate_after", 0), "manage_escalate_after")
         if manage_escalate_after > 100:
             raise ValueError("manage_escalate_after must be a whole number from 0 to 100")
+        # G4: export and retention
+        audit_export_syslog = _bool(gw.get("audit_export_syslog", False), "audit_export_syslog")
+        audit_export_file_raw = _str(gw.get("audit_export_file", ""), "audit_export_file")
+        audit_retention_days_raw = _int(gw.get("audit_retention_days", 0), "audit_retention_days")
+        if audit_retention_days_raw < 0:
+            raise ValueError("audit_retention_days must be >= 0")
+        audit_max_bytes_raw = _int(gw.get("audit_max_bytes", 0), "audit_max_bytes")
+        if audit_max_bytes_raw < 0:
+            raise ValueError("audit_max_bytes must be >= 0")
         return cls(
             servers=servers,
             profiles=profiles,
@@ -407,6 +421,10 @@ class Policy:
             anchor_dir=str(path.parent / anchor_dir_raw) if anchor_dir_raw else "",
             manage_confirm=manage_confirm,
             manage_escalate_after=manage_escalate_after,
+            audit_export_syslog=audit_export_syslog,
+            audit_export_file=audit_export_file_raw,
+            audit_retention_days=audit_retention_days_raw,
+            audit_max_bytes=audit_max_bytes_raw,
         )
 
 
@@ -467,7 +485,9 @@ _GATEWAY_KEYS = {"root", "egress_allow", "owner", "lockfile", "audit_log", "max_
                  # D2: external anchoring
                  "anchor_interval_seconds", "anchor_backend", "anchor_webhook_url", "anchor_dir",
                  # settings page (docs/SPEC-manage.md 1.4): read only by mcpwarden-ui --manage and apply-change
-                 "manage_confirm", "manage_escalate_after"}
+                 "manage_confirm", "manage_escalate_after",
+                 # G4: audit export and retention
+                 "audit_export_syslog", "audit_export_file", "audit_retention_days", "audit_max_bytes"}
 _SERVER_KEYS = {"command", "trust", "env", "tools", "env_passthrough", "egress_allow_resources",
                 "url", "http_headers", "http_timeout", "http_tls_insecure", "sandbox",
                 "allow_sampling", "sampling_max_tokens", "sampling_allowed_models",
