@@ -25,6 +25,9 @@ mcpwarden-gate = "mcpwarden_gate.__main__:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+mcpwarden_gate = ["public_suffixes.txt"]
+
 [tool.pytest.ini_options]
 pythonpath = ["src", "ui/src"]
 testpaths = ["tests", "ui/tests"]

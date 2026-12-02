@@ -72,6 +72,7 @@ class Change:
     note: str = ""
     section: tuple = ()          # raw section path and key, only to find the line in the new file
     key: str | None = None
+    raw: object = None           # the element of a set change as it is (not escaped), only for the manage log
 
 
 @dataclass
@@ -83,13 +84,11 @@ class Side:
     raw_gateway: dict = field(default_factory=dict)
 
 
-def load_side(path: str) -> Side:
-    """Read one policy strictly. Raises ``DiffError`` (message without foreign text) if it cannot be used."""
-    p = Path(path)
+def side_from_bytes(path: Path, data: bytes) -> Side:
+    """One policy from bytes already read (the core of ``load_side``, spec 10.1 point 9). Raises ``DiffError``
+    (message without foreign text) if it cannot be used."""
     try:
-        resolved = p.resolve()
-        data = _read_policy(resolved)
-        policy = Policy.from_bytes(resolved, data)
+        policy = Policy.from_bytes(Path(path), data)
         text = data.decode("utf-8")
         raw = tomllib.loads(text)
     except Exception as exc:         # a policy that does not load must not become a traceback
@@ -100,16 +99,37 @@ def load_side(path: str) -> Side:
                 raw_gateway=gw if isinstance(gw, dict) else {})
 
 
+def load_side(path: str) -> Side:
+    """Read one policy strictly. Raises ``DiffError`` (message without foreign text) if it cannot be used."""
+    p = Path(path)
+    try:
+        resolved = p.resolve()
+        data = _read_policy(resolved)
+    except Exception as exc:         # a policy that does not load must not become a traceback
+        detail = f": {_v(exc, 300)}" if isinstance(exc, (OSError, ValueError)) else ""
+        raise DiffError(f"cannot load the policy {_v(path)}: {type(exc).__name__}{detail}") from None
+    side = side_from_bytes(resolved, data)
+    side.path = str(path)
+    return side
+
+
 # ----------------------------------------------------------------------------- the comparison
 class _Collector:
-    def __init__(self):
+    def __init__(self, manage: bool = False):
         self.changes: list[Change] = []
+        self.manage = manage
 
-    def add(self, kind, severity, parts, old=None, new=None, note="", section=None, key=None):
-        """``parts``: the raw path segments; the shown path joins their visible form."""
-        path = ".".join(_v(x, 80) for x in parts)
+    def v(self, x, limit: int = 200) -> str:
+        """A name, domain or pattern for output. In manage mode: not shortened and not masked (spec 4.2, 10.1 point 9)."""
+        return visible(str(x), 1_000_000) if self.manage else _v(x, limit)
+
+    def add(self, kind, severity, parts, old=None, new=None, note="", section=None, key=None, raw=None):
+        """``parts``: the raw path segments; the shown path joins their visible form (manage mode: the raw
+        parts, joined by dots)."""
+        path = ".".join(str(x) for x in parts) if self.manage else ".".join(_v(x, 80) for x in parts)
         sec = tuple(section) if section is not None else tuple(parts[:-1])
-        self.changes.append(Change(kind, severity, path, old, new, note, sec, key if key is not None else str(parts[-1])))
+        self.changes.append(Change(kind, severity, path, old, new, note, sec, key if key is not None else str(parts[-1]),
+                                   raw))
 
 
 def _mask_cmd(argv: list[str]) -> list[str]:
@@ -159,9 +179,9 @@ def _set_changes(c: _Collector, kind: str, parts: tuple, old: set, new: set, *, 
     """One change per element that came or went; ``adding`` is the severity of an element that came."""
     gone = "narrowing" if adding == "widening" else "widening"
     for x in sorted(new - old):
-        c.add(kind + "_added", adding, parts, None, _v(x), note, section, key)
+        c.add(kind + "_added", adding, parts, None, c.v(x), note, section, key, x)
     for x in sorted(old - new):
-        c.add(kind + "_removed", gone, parts, _v(x), None, note, section, key)
+        c.add(kind + "_removed", gone, parts, c.v(x), None, note, section, key, x)
 
 
 def _eff_labels(t: ToolPolicy | None) -> set[str]:
@@ -281,10 +301,12 @@ def _server_summary(s) -> dict:
             "env": sorted(_v(k, 80) for k in s.env), "env_passthrough": sorted(_v(k, 80) for k in s.env_passthrough)}
 
 
-def compare(old: Side, new: Side) -> list[Change]:
-    """The changes from ``old`` to ``new``, sorted (widening first, then by path and kind)."""
+def compare(old: Side, new: Side, *, manage: bool = False) -> list[Change]:
+    """The changes from ``old`` to ``new``, sorted (widening first, then by path and kind).
+
+    ``manage=True``: untruncated, unmasked dotted paths and name/domain values (spec 10.1 point 9)."""
     po, pn = old.policy, new.policy
-    c = _Collector()
+    c = _Collector(manage)
     owner_changed = po.owner != pn.owner
 
     # ---- servers
@@ -354,6 +376,14 @@ def compare(old: Side, new: Side) -> list[Change]:
             what = "a new profile" if a is None else ("profile removed" if b is None else "")
             _set_changes(c, "profile_tool", base, set(a or ()), set(b or ()), adding="widening", note=what,
                          section=("profiles", p), key="allow")
+    for p in sorted(set(po.profile_resources) | set(pn.profile_resources)):
+        _set_changes(c, "profile_resource", ("profiles", p, "allow_resources"), set(po.profile_resources.get(p, ())),
+                     set(pn.profile_resources.get(p, ())), adding="widening",
+                     note="resource URI patterns the profile may read", section=("profiles", p), key="allow_resources")
+    for p in sorted(set(po.profile_prompts) | set(pn.profile_prompts)):
+        _set_changes(c, "profile_prompt", ("profiles", p, "allow_prompts"), set(po.profile_prompts.get(p, ())),
+                     set(pn.profile_prompts.get(p, ())), adding="widening",
+                     note="prompt name patterns the profile may use", section=("profiles", p), key="allow_prompts")
 
     # ---- gateway table
     _set_changes(c, "egress_allow", ("gateway", "egress_allow"), set(po.egress_allow), set(pn.egress_allow),
@@ -388,6 +418,21 @@ def compare(old: Side, new: Side) -> list[Change]:
         else:
             severity, note = "widening", "the directory the servers start in"
         c.add(f"{name}_changed", severity, ("gateway", name), a, b, note)
+
+    # spec 10.1 point 1: a missing key counts as the weakest value (click, escalation off)
+    if po.manage_confirm != pn.manage_confirm:
+        weaker = pn.manage_confirm == "click"
+        c.add("manage_confirm_changed", "widening" if weaker else "narrowing", ("gateway", "manage_confirm"),
+              po.manage_confirm, pn.manage_confirm,
+              "widening changes are applied by a click in the dashboard, without confirmation in the terminal"
+              if weaker else "the dashboard needs the terminal for every change")
+    if po.manage_escalate_after != pn.manage_escalate_after:
+        def _strength(n: int) -> float:         # 0 means off: the weakest
+            return float("inf") if n == 0 else n
+        weaker = _strength(pn.manage_escalate_after) > _strength(po.manage_escalate_after)
+        c.add("manage_escalate_after_changed", "widening" if weaker else "narrowing",
+              ("gateway", "manage_escalate_after"), po.manage_escalate_after, pn.manage_escalate_after,
+              "after this many widening entries applied by click the next one needs the terminal (0: off)")
 
     ua, ub = bool(rawo.get("state_dir_unsafe_ok") is True), bool(rawn.get("state_dir_unsafe_ok") is True)
     if ua != ub:
