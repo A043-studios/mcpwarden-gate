@@ -27,6 +27,7 @@ import threading
 import urllib.parse
 
 from .stdio import MAX_NOTIFICATIONS, MAX_TOOL_PAGES, PROTOCOL_VERSION, RpcError, UpstreamDisconnected
+from . import secret as _secret
 
 USER_AGENT = "mcpwarden-gate/1.1.0"
 _ENV_VAR_RE = re.compile(r'\$\{([^}]+)\}')
@@ -44,6 +45,10 @@ def resolve_headers(headers: dict[str, str], env_passthrough: list[str], server_
         env = os.environ
     result = {}
     for name, value in headers.items():
+        if _secret.is_secret(value):
+            # G2: resolve secret: URI — value is never logged
+            result[name] = _secret.resolve_secret(value, server_name=server_name)
+            continue
         def _replacer(m, _env=env, _name=server_name):
             var = m.group(1)
             val = _env.get(var)
