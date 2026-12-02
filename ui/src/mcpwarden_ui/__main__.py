@@ -26,6 +26,7 @@ import secrets
 import signal
 import sys
 import threading
+import time
 from pathlib import Path
 
 from . import __version__
@@ -51,6 +52,10 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--bind-in-container", action="store_true",
                    help="bind to 0.0.0.0 instead of 127.0.0.1 (container use only; requires /.dockerenv or "
                         "MCPWARDEN_IN_CONTAINER=1; map only 127.0.0.1:PORT:PORT on the host)")
+    p.add_argument("--manage", action="store_true",
+                   help="enable the settings page (write endpoints; POSIX only; requires --policy and a TTY)")
+    p.add_argument("--manage-dir", default=None,
+                   help="override the manage directory (default: ~/.local/state/mcpwarden-gate/manage/<hash>)")
     p.add_argument("--version", action="version", version=f"mcpwarden-ui {__version__}")
     return p
 
@@ -90,6 +95,52 @@ def main(argv: list[str] | None = None) -> int:
         print("mcpwarden-ui: --inbox needs --policy (its state_dir) or --state-dir", file=sys.stderr)
         return 2
 
+    manager = None
+    tty_fd = -1
+    if args.manage:
+        # Platform check
+        if os.name != "posix":
+            print("mcpwarden-ui: --manage is not supported on Windows", file=sys.stderr)
+            return 2
+        # Policy required
+        if not args.policy:
+            print("mcpwarden-ui: --manage requires --policy", file=sys.stderr)
+            return 2
+        # TTY check
+        try:
+            tty_fd = os.open("/dev/tty", os.O_RDWR | os.O_NOCTTY)
+        except OSError:
+            print("mcpwarden-ui: --manage requires a terminal: start in the foreground with a TTY",
+                  file=sys.stderr)
+            return 2
+        # Background check
+        try:
+            if os.tcgetpgrp(tty_fd) != os.getpgrp():
+                os.close(tty_fd)
+                print("mcpwarden-ui: --manage must run in the foreground (not background)", file=sys.stderr)
+                return 2
+        except OSError:
+            os.close(tty_fd)
+            print("mcpwarden-ui: --manage requires a terminal: start in the foreground with a TTY",
+                  file=sys.stderr)
+            return 2
+        # Resolve manage_dir and open manager
+        from mcpwarden_gate.manage import resolve_manage_dir, open_manage, ManageStartError
+        try:
+            manage_dir = resolve_manage_dir(args.policy, args.manage_dir)
+        except ManageStartError as exc:
+            os.close(tty_fd)
+            print(f"mcpwarden-ui: cannot start manage: {_safe(exc.message)}", file=sys.stderr)
+            return 2
+        try:
+            manager = open_manage(args.policy, manage_dir=manage_dir,
+                                  state_dir=args.state_dir if args.inbox else None,
+                                  inbox=args.inbox, via="ui")
+        except ManageStartError as exc:
+            os.close(tty_fd)
+            print(f"mcpwarden-ui: cannot start manage: {_safe(exc.message)}", file=sys.stderr)
+            return 2
+
     policy = None
     if args.policy:
         try:
@@ -128,11 +179,16 @@ def main(argv: list[str] | None = None) -> int:
     token = secrets.token_urlsafe(32)
     hub = api.Hub(log, stale_after=args.stale_after, allow=policy.egress_allow if policy else None,
                   policy_path=args.policy)
-    handoff = Handoff()
+    handoff = Handoff(count_only=args.manage)
     try:
-        server = UIServer(args.port, hub, token, policy_json, handoff, service, static, bind_host=bind_host)
+        server = UIServer(args.port, hub, token, policy_json, handoff, service, static, bind_host=bind_host,
+                          manage=manager, policy=policy)
     except OSError as exc:
         why = "port in use" if exc.errno == errno.EADDRINUSE else _safe(exc.strerror or type(exc).__name__)
+        if tty_fd >= 0:
+            os.close(tty_fd)
+        if manager is not None:
+            manager.close()
         print(f"mcpwarden-ui: cannot listen on {bind_host}:{args.port}: {why}", file=sys.stderr)
         return 2
 
@@ -147,20 +203,40 @@ def main(argv: list[str] | None = None) -> int:
             signal.signal(sig, stop)
         except (ValueError, OSError):
             pass
+    # SIGHUP: terminal close (also relevant with --manage)
+    try:
+        signal.signal(signal.SIGHUP, stop)  # type: ignore[attr-defined]
+    except (ValueError, OSError, AttributeError):
+        pass
     hub.start()                                                   # reads the log once before the first answer
     display_host = "localhost" if bind_host == "0.0.0.0" else "127.0.0.1"
-    url = f"http://{display_host}:{server.port}/#t={token}"
-    print(f"mcpwarden-ui listening on {url}", flush=True)
+    if args.manage:
+        # With --manage: no token in stdout, no browser open
+        print(f"mcpwarden-ui listening on http://127.0.0.1:{server.port}/", flush=True)
+        print(f"mcpwarden-ui: --manage is on: this dashboard is NOT read-only; it can change "
+              f"{_safe(args.policy)}", file=sys.stderr, flush=True)
+        print(f"mcpwarden-ui: manage data in {_safe(manage_dir)}", file=sys.stderr, flush=True)
+        print("mcpwarden-ui: press Enter in this terminal for a one-time login link "
+              "(valid 30 s, single use)", file=sys.stderr, flush=True)
+        tty_file = os.fdopen(tty_fd, "r+", buffering=1)
+        tty_fd = -1  # ownership transferred to tty_file
+        threading.Thread(target=_login_thread, args=(tty_file, handoff, server.port, stop),
+                         daemon=True, name="mcpwarden-ui-login").start()
+    else:
+        url = f"http://{display_host}:{server.port}/#t={token}"
+        print(f"mcpwarden-ui listening on {url}", flush=True)
+        if not args.no_open:                                      # the browser gets a one-time code, not the token
+            code_url = f"http://127.0.0.1:{server.port}/#c={handoff.issue()}"
+            threading.Thread(target=_open, args=(code_url,), daemon=True).start()
     if service is not None:
         print("mcpwarden-ui: --inbox is on: this dashboard is NOT read-only; it can record decisions on approvals "
               f"({_safe(service.state_dir)})", file=sys.stderr, flush=True)
-    if not args.no_open:                                          # the browser gets a one-time code, not the token
-        code_url = f"http://127.0.0.1:{server.port}/#c={handoff.issue()}"
-        threading.Thread(target=_open, args=(code_url,), daemon=True).start()
     try:
         server.serve_forever(poll_interval=0.25)
     finally:
         hub.close()
+        if manager is not None:
+            manager.close()
         server.server_close()
     return 0
 
@@ -171,6 +247,41 @@ def _open(url: str) -> None:
         webbrowser.open(url)
     except Exception:
         pass
+
+
+def _login_thread(tty_file, handoff, port: int, stop_fn) -> None:
+    """Reads Enter presses from /dev/tty and prints one-time login links (spec 1.1 point 4)."""
+    _last_code: str | None = None
+    _last_time: float = 0.0
+    try:
+        while True:
+            try:
+                line = tty_file.readline()
+            except (OSError, EOFError, ValueError):
+                stop_fn()
+                return
+            if not line:
+                stop_fn()
+                return
+            now = time.monotonic()
+            if _last_code is not None and now - _last_time < 2.0:
+                code = _last_code  # re-print same code, do not issue a new one
+            else:
+                code = handoff.issue()
+                _last_code = code
+            _last_time = now
+            msg = f"mcpwarden-ui: open http://127.0.0.1:{port}/#c={code}  (valid 30 s, single use)\n"
+            try:
+                tty_file.write(msg)
+                tty_file.flush()
+            except OSError:
+                stop_fn()
+                return
+    finally:
+        try:
+            tty_file.close()
+        except OSError:
+            pass
 
 
 if __name__ == "__main__":
