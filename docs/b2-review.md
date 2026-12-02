@@ -8,6 +8,11 @@ Dateien: `docs/SPEC-b2.md`, `src/mcpwarden_gate/http_server.py`, `src/mcpwarden_
 
 Die drei bekannten Spec-Test-Failures werden unten einzeln begründet.
 
+> **Stand main (02.12.2026):** Alle hier genannten Befunde sind in der aktuellen
+> Implementierung behoben (Connection-Timeout, SIGTERM, unbekannte Session-ID,
+> `--max-sessions` CLI-Flag, Größenprüfung ohne Content-Length, Connection-Close
+> nach 413, Host-Header-Port, Rate-Limiter-Eviction, 405-Status, IPv6).
+
 ---
 
 ## Spec-Test-Failures (bestätigt)

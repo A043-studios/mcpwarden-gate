@@ -8,6 +8,9 @@
 
 **Result:** 0 CRITICAL · 2 IMPORTANT · 5 MINOR
 
+> **Stand main (02.12.2026):** Beide IMPORTANT-Befunde sind behoben — `b3-limits.md`
+> dokumentiert `nbf` korrekt als optional; `scope` als JSON-Array wird akzeptiert.
+
 ---
 
 ## Positive findings

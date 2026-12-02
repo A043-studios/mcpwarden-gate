@@ -31,6 +31,7 @@ from . import secret as _secret
 
 USER_AGENT = "mcpwarden-gate/1.1.0"
 _ENV_VAR_RE = re.compile(r'\$\{([^}]+)\}')
+_MAX_RESPONSE = 10 * 1024 * 1024   # 10 MB: cap on a single JSON response body
 
 
 def resolve_headers(headers: dict[str, str], env_passthrough: list[str], server_name: str = "",
@@ -93,6 +94,8 @@ def _parse_sse_stream(resp, request_id, notifications: queue.Queue) -> dict:
             pass  # event type is not used for routing; JSON-RPC content determines dispatch
         elif line.startswith("data:"):
             data_lines.append(line[5:].lstrip(" "))
+            if sum(len(l) for l in data_lines) > _MAX_RESPONSE:
+                raise RpcError(-32001, "SSE event too large")
         elif line == "":
             # End of SSE event
             if data_lines:
@@ -163,8 +166,11 @@ class HttpUpstream:
             "User-Agent": USER_AGENT,
         }
         h.update(self._headers)
-        if include_session and self._session_id is not None:
-            h["Mcp-Session-Id"] = self._session_id
+        if include_session:
+            with self._lock:
+                sid = self._session_id
+            if sid is not None:
+                h["Mcp-Session-Id"] = sid
         return h
 
     def _post_raw(self, body_bytes: bytes, path: str, headers: dict,
@@ -248,9 +254,13 @@ class HttpUpstream:
                     continue  # follow redirect
 
                 # Store session ID from response header (never log its value)
+                # Lock guards the read-then-write to avoid a race when two
+                # concurrent callers both see _session_id is None and both set it.
                 sid = resp.getheader("Mcp-Session-Id")
                 if sid and self._session_id is None:
-                    self._session_id = sid
+                    with self._lock:
+                        if self._session_id is None:
+                            self._session_id = sid
 
                 if is_notification:
                     try:
@@ -264,7 +274,9 @@ class HttpUpstream:
                     result = _parse_sse_stream(resp, request_id, self.notifications)
                     return result
                 else:
-                    data = resp.read()
+                    data = resp.read(_MAX_RESPONSE + 1)
+                    if len(data) > _MAX_RESPONSE:
+                        raise RpcError(-32001, "http_error: response too large")
                     if resp.status >= 400:
                         raise RpcError(-32001, f"http_error: HTTP {resp.status}")
                     try:
