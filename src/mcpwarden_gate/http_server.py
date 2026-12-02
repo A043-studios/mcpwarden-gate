@@ -339,6 +339,27 @@ class _McpHandler(http.server.BaseHTTPRequestHandler):
                                              session.session_id)
             return
 
+        # G3: quota check — only for tool calls, only in multi-client mode
+        if method == "tools/call" and client_id and self.server.quota_tracker is not None:
+            client_cfg = next(
+                (c for c in self.server.policy.clients if c.name == client_id), None
+            )
+            if client_cfg is not None:
+                allowed, reason, limit = self.server.quota_tracker.check_and_consume(
+                    client_id,
+                    client_cfg.max_calls_per_minute,
+                    client_cfg.max_calls_per_day,
+                )
+                if not allowed:
+                    self.server.server_audit.log(
+                        "quota_exceeded",
+                        client_id=client_id,
+                        reason=reason,
+                        limit=limit,
+                    )
+                    self._reply(429, {"error": f"quota exceeded ({reason})"})
+                    return
+
         from .stdio import RpcError
         try:
             result = session.handle(method, params)
@@ -625,6 +646,14 @@ class _McpServer(socketserver.ThreadingTCPServer):
         self.server_audit = Audit.for_policy(policy)
         self.timeout = _READ_TIMEOUT
         self.jwt_verifier = jwt_verifier   # None → static token mode; set → OAuth mode
+        # G3: quota tracker (None when no [[client]] entries define any limits)
+        if policy.clients and any(
+            c.max_calls_per_minute or c.max_calls_per_day for c in policy.clients
+        ):
+            from .quota import QuotaTracker
+            self.quota_tracker = QuotaTracker(policy_path=getattr(policy, "lockfile", None))
+        else:
+            self.quota_tracker = None
 
 
 # ─── entry point ─────────────────────────────────────────────────────────────
