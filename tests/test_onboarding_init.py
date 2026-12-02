@@ -110,7 +110,10 @@ def test_init_policy_file_is_readable_toml(ws, capsys):
     policy_out = ws.tmp / "out.toml"
     run(capsys, base_init(ws, policy_out=policy_out))
     if policy_out.exists():
-        import tomllib
+        try:
+            import tomllib
+        except ImportError:
+            import tomli as tomllib  # type: ignore[no-redef]
         text = policy_out.read_text(encoding="utf-8")
         doc = tomllib.loads(text)
         assert isinstance(doc, dict)
