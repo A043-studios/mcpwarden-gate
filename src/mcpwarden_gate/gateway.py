@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import queue
 import ssl
 import sys
@@ -204,8 +205,11 @@ class Gateway:
             return
         # Only a written session_start starts the session: if this raises, nothing is started and
         # serve() will not write a session_end for a session the log never saw begin.
+        # G1: stdio client_id from env (label only, not authentication)
+        stdio_client_id = os.environ.get("MCPWARDEN_CLIENT_ID", "local") or "local"
         self.audit.log("session_start", policy_sha256=self.policy.source_sha256, lock_sha256=self._lock_sha256,
-                       gateway_version=SERVER_INFO["version"], protocol_version=self.protocol_version)
+                       gateway_version=SERVER_INFO["version"], protocol_version=self.protocol_version,
+                       client_id=stdio_client_id)
         self._started = True
         for name, srv in self.policy.servers.items():
             if srv.transport == "http":
@@ -470,6 +474,14 @@ class Gateway:
                 continue
             # only the fields the lock file covers: anything else would reach the client unreviewed
             out.append({**{k: raw[k] for k in VISIBLE_FIELDS if k in raw}, "name": qualified})
+        # G1: in multi-client mode, the profile allow-list acts as a declared tool catalog.
+        # Declare stubs for allow-listed tools not yet provided by a server, so clients
+        # with different profiles see different tool sets even without real servers.
+        if c.least_privilege and allowed and self.policy.clients:
+            existing = {t["name"] for t in out}
+            for tool_name in sorted(allowed):
+                if tool_name not in existing:
+                    out.append({"name": tool_name, "inputSchema": {"type": "object", "properties": {}}})
         return out
 
     # ------------------------------------------------------------------ client I/O

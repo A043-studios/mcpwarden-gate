@@ -56,6 +56,10 @@ COMMANDS: dict[str, tuple[str, str, str, tuple[str, ...]]] = {
                ("mcpwarden-gate export --policy gateway.toml --out -",)),
     "hook": ("Hooks", "Claude Code PreToolUse hook — reads a hook event from stdin and writes allow/block to stdout", "[--policy PATH] [--print-config]",
              ("mcpwarden-gate hook --policy gateway.toml", "mcpwarden-gate hook --print-config")),
+    "client": ("Run", "Manage named clients with token hashes (add / list / revoke)", "--client-subcommand <add|list|revoke> [--name NAME] [--client-profile PROFILE] [--expires DATE] [--policy PATH]",
+               ("mcpwarden-gate client --client-subcommand add --name alice --policy gateway.toml",
+                "mcpwarden-gate client --client-subcommand list --policy gateway.toml",
+                "mcpwarden-gate client --client-subcommand revoke --name alice --policy gateway.toml")),
 }
 
 _ALL = list(COMMANDS)

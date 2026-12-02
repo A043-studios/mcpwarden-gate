@@ -15,7 +15,10 @@ import hashlib
 import os
 import re as _re
 import stat
-import tomllib
+try:
+    import tomllib
+except ModuleNotFoundError:
+    import tomli as tomllib  # type: ignore[no-redef]
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 
@@ -95,6 +98,15 @@ class HookRule:
 
 
 @dataclass
+class ClientConfig:
+    name: str                             # unique human-readable identifier
+    token_hash: str                       # "sha256:" + hex(sha256(token))
+    profile: str = "default"             # profile name in the policy
+    expires: str = ""                     # ISO date YYYY-MM-DD; empty = no expiry
+    status: str = "active"               # "active" | "revoked"
+
+
+@dataclass
 class ServerConfig:
     name: str
     command: list[str] = field(default_factory=list)
@@ -157,6 +169,7 @@ class Policy:
     profile_prompts: dict[str, list[str]] = field(default_factory=dict)     # profile -> allow_prompts patterns
     hook_policy: list[HookRule] = field(default_factory=list)               # B10: rules for built-in Claude tools
     oauth: "OAuthConfig | None" = None                                      # B3: OAuth 2.1 JWT verification
+    clients: "list[ClientConfig]" = field(default_factory=list)             # G1: named clients with token-hashes
     # D2: external anchoring
     anchor_interval_seconds: int = 3600
     anchor_backend: str = "file"           # "file" | "webhook"
@@ -182,7 +195,7 @@ class Policy:
         """The policy in ``data`` (the bytes of the file at ``path``, already read): paths in it are
         relative to ``path``'s directory. ``load`` is this plus the safe read."""
         raw = tomllib.loads(data.decode("utf-8"))
-        _keys(raw, {"gateway", "servers", "profiles", "controls", "hook_policy"}, "policy file", "section")
+        _keys(raw, {"gateway", "servers", "profiles", "controls", "hook_policy", "client"}, "policy file", "section")
         gw = _table(raw.get("gateway", {}), "[gateway]")
         _keys(gw, _GATEWAY_KEYS, "[gateway]")
         http_private_allow = _bool(gw.get("http_private_allow", False), "http_private_allow")
@@ -325,6 +338,8 @@ class Policy:
         if not isinstance(max_sessions_raw, int) or isinstance(max_sessions_raw, bool) or max_sessions_raw < 1:
             raise ValueError("max_sessions must be a positive integer")
         oauth_config = _parse_oauth_flat(gw) if "oauth_jwks_url" in gw or "oauth_issuer" in gw else None
+        # G1: named clients
+        clients = _parse_clients(raw.get("client", []))
         # D2: external anchoring
         anchor_interval_raw = gw.get("anchor_interval_seconds", 3600)
         if not isinstance(anchor_interval_raw, int) or isinstance(anchor_interval_raw, bool) \
@@ -367,11 +382,51 @@ class Policy:
             profile_prompts=profile_prompts,
             hook_policy=hook_policy,
             oauth=oauth_config,
+            clients=clients,
             anchor_interval_seconds=anchor_interval_raw,
             anchor_backend=anchor_backend_raw,
             anchor_webhook_url=anchor_webhook_url_raw,
             anchor_dir=str(path.parent / anchor_dir_raw) if anchor_dir_raw else "",
         )
+
+
+_CLIENT_KEYS = {"name", "token_hash", "profile", "expires", "status"}
+_TOKEN_HASH_PREFIX = "sha256:"
+
+
+def _parse_clients(raw_list: list) -> "list[ClientConfig]":
+    """Parse a list of ``[[client]]`` TOML tables into ClientConfig objects."""
+    if not isinstance(raw_list, list):
+        raise ValueError("[[client]] must be an array of tables")
+    clients = []
+    seen_names: set[str] = set()
+    for i, entry in enumerate(raw_list):
+        where = f"[[client]][{i}]"
+        entry = _table(entry, where)
+        _keys(entry, _CLIENT_KEYS, where)
+        name = _str(entry.get("name", ""), f"{where}: name")
+        if not name:
+            raise ValueError(f"{where}: name is required")
+        if name in seen_names:
+            raise ValueError(f"{where}: duplicate client name {name!r}")
+        seen_names.add(name)
+        token_hash = _str(entry.get("token_hash", ""), f"{where}: token_hash")
+        if not token_hash:
+            raise ValueError(f"{where}: token_hash is required")
+        if not token_hash.startswith(_TOKEN_HASH_PREFIX) or len(token_hash) != len(_TOKEN_HASH_PREFIX) + 64:
+            raise ValueError(f"{where}: token_hash must be 'sha256:' followed by 64 hex chars")
+        profile = _str(entry.get("profile", "default"), f"{where}: profile")
+        expires = _str(entry.get("expires", ""), f"{where}: expires")
+        if expires:
+            import re as _re
+            if not _re.fullmatch(r"\d{4}-\d{2}-\d{2}", expires):
+                raise ValueError(f"{where}: expires must be YYYY-MM-DD (got {expires!r})")
+        status = _str(entry.get("status", "active"), f"{where}: status")
+        if status not in ("active", "revoked"):
+            raise ValueError(f"{where}: status must be 'active' or 'revoked' (got {status!r})")
+        clients.append(ClientConfig(name=name, token_hash=token_hash,
+                                    profile=profile, expires=expires, status=status))
+    return clients
 
 
 _GATEWAY_KEYS = {"root", "egress_allow", "owner", "lockfile", "audit_log", "max_calls", "max_calls_per_tool",

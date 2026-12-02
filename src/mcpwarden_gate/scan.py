@@ -18,7 +18,10 @@ import posixpath
 import re
 import shlex
 import stat as statmod
-import tomllib
+try:
+    import tomllib
+except ModuleNotFoundError:
+    import tomli as tomllib  # type: ignore[no-redef]
 import unicodedata
 from dataclasses import dataclass, field
 from urllib.parse import quote, unquote, urlsplit
