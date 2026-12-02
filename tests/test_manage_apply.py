@@ -525,9 +525,12 @@ def test_T16_policy_changed_by_hand_after_a_crash_is_observed_once(env):
 
 # ------------------------------------------------------------------------------------------ T-32 signals
 CHILD_SIGNAL = r"""
-import json, os, signal, sys, threading
+import json, os, signal, site, sys, threading
 cfg = json.loads(sys.argv[1])
 sys.path.insert(0, cfg["src"])
+_usp = site.getusersitepackages() if hasattr(site, "getusersitepackages") else []
+for _p in ([_usp] if isinstance(_usp, str) else _usp):
+    if _p not in sys.path: sys.path.append(_p)
 from mcpwarden_gate import manage
 mgr = manage.open_manage(cfg["policy"], manage_dir=cfg["manage_dir"], clock=lambda: cfg["t"], stderr=sys.stderr)
 res = {}
@@ -574,7 +577,10 @@ def test_T32_signal_during_apply_the_apply_finishes_then_the_process_ends(env, s
     m2.close()
 
 
-CLI_CODE_SIGNAL = ("import os, signal, sys; sys.path.insert(0, %r); from mcpwarden_gate import manage; "
+CLI_CODE_SIGNAL = ("import os, signal, site, sys; sys.path.insert(0, %r); "
+                   "_usp=site.getusersitepackages() if hasattr(site,'getusersitepackages') else []; "
+                   "[sys.path.append(p) for p in ([_usp] if isinstance(_usp,str) else _usp) if p not in sys.path]; "
+                   "from mcpwarden_gate import manage; "
                    "manage.HOOKS['H8'] = lambda: os.kill(os.getpid(), signal.SIGTERM); "
                    "from mcpwarden_gate.manage_cli import main; sys.exit(main(sys.argv[1:]))" % str(mk.SRC))
 

@@ -98,10 +98,10 @@ def test_T44_manager_methods():
 @pytest.mark.parametrize("cls, fields, frozen", [
     ("Proposal", {"id": str, "base_sha256": str, "new_sha256": str, "changes": list[dict], "notes": list[dict],
                   "widening": bool, "unrated": bool, "display_sha256": str, "confirm": str, "confirm_reason": str,
-                  "expires_in_s": int, "command": str | None}, True),
+                  "expires_in_s": int, "command": typing.Optional[str]}, True),
     ("ApplyResult", {"new_sha256": str, "log": str, "dir_fsync": bool}, True),
-    ("Escalation", {"n": int, "z": int | None}, True),
-    ("LogStatus", {"valid": bool, "lines": int, "torn_tail": bool, "reason": str | None}, True),
+    ("Escalation", {"n": int, "z": typing.Optional[int]}, True),
+    ("LogStatus", {"valid": bool, "lines": int, "torn_tail": bool, "reason": typing.Optional[str]}, True),
     ("EditResult", {"text": bytes, "edits": list[tuple[int, int, bytes]]}, True),
 ])
 def test_T44_dataclasses(cls, fields, frozen):
@@ -117,7 +117,7 @@ def test_T44_dataclasses(cls, fields, frozen):
 def test_T44_exceptions():
     assert issubclass(manage.ManageStartError, Exception) and issubclass(manage.ManageError, Exception)
     he = typing.get_type_hints(manage.ManageError)
-    assert he["code"] is str and he["reason"] == str | None and he["line"] == int | None and he["http"] is int
+    assert he["code"] is str and he["reason"] == typing.Optional[str] and he["line"] == typing.Optional[int] and he["http"] is int
     hs = typing.get_type_hints(manage.ManageStartError)
     assert hs["reason"] is str and hs["message"] is str
 
@@ -125,9 +125,12 @@ def test_T44_exceptions():
 def test_T44_hooks_is_dict_and_empty_in_production():
     assert isinstance(manage.HOOKS, dict)
     # a fresh interpreter, nothing set by a test: empty
-    out = subprocess.run([sys.executable, "-I", "-c",
-                          f"import sys; sys.path.insert(0, {str(mk.SRC)!r}); from mcpwarden_gate import manage; "
-                          "print(type(manage.HOOKS).__name__, len(manage.HOOKS))"],
+    _site_code = ("import site, sys; sys.path.insert(0, %r); "
+                  "_usp=site.getusersitepackages() if hasattr(site,'getusersitepackages') else []; "
+                  "[sys.path.append(p) for p in ([_usp] if isinstance(_usp,str) else _usp) if p not in sys.path]; "
+                  "from mcpwarden_gate import manage; "
+                  "print(type(manage.HOOKS).__name__, len(manage.HOOKS))" % str(mk.SRC))
+    out = subprocess.run([sys.executable, "-I", "-c", _site_code],
                          capture_output=True, text=True, timeout=60)
     assert out.stdout.split() == ["dict", "0"], out.stderr
 
@@ -203,7 +206,10 @@ def test_T47_compare_manage_paths_unmasked_and_default_masked():
 def test_T47_oracle_same_paths_and_exact_set():
     old, new = _sides(OLD47, NEW47)
     got = {(c.kind, c.path, c.severity) for c in policydiff.compare(old, new, manage=True)}
-    import tomllib
+    try:
+        import tomllib
+    except ImportError:
+        import tomli as tomllib  # type: ignore[no-redef]
     exp = manage_oracle.expected(tomllib.loads(OLD47), [mk.remove_server("s")])
     assert exp == got
     assert ("profile_tool_removed", f"profiles.{SK}.allow", "narrowing") in exp
@@ -212,7 +218,10 @@ def test_T47_oracle_same_paths_and_exact_set():
 
 def test_T47_oracle_remove_server_single_profile_exact():
     old = '[servers.s]\ncommand = ["true"]\n\n[profiles.PROF]\nallow = ["s.a"]\n'
-    import tomllib
+    try:
+        import tomllib
+    except ImportError:
+        import tomli as tomllib  # type: ignore[no-redef]
     exp = manage_oracle.expected(tomllib.loads(old), [mk.remove_server("s")])
     assert exp == {("server_removed", "servers.s", "narrowing"), ("profile_tool_removed", "profiles.PROF.allow", "narrowing")}
 

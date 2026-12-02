@@ -527,7 +527,10 @@ def test_T08_independence_of_model_and_oracle_by_ast(module, forbidden):
 
 
 def test_T08_independence_of_model_and_oracle_at_runtime():
-    code = ("import sys; sys.path.insert(0, %r); import mcpwarden_gate.manage_oracle, mcpwarden_gate.manage_model; "
+    code = ("import site, sys; sys.path.insert(0, %r); "
+            "_usp=site.getusersitepackages() if hasattr(site,'getusersitepackages') else []; "
+            "[sys.path.append(p) for p in ([_usp] if isinstance(_usp,str) else _usp) if p not in sys.path]; "
+            "import mcpwarden_gate.manage_oracle, mcpwarden_gate.manage_model; "
             "bad=[m for m in ('manage_edit','manage_lexer') if 'mcpwarden_gate.'+m in sys.modules]; print(bad)" % str(mk.SRC))
     out = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, timeout=60)
     assert out.stdout.strip() == "[]", out.stderr or out.stdout

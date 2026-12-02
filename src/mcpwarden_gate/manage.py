@@ -32,7 +32,7 @@ except ModuleNotFoundError:
     import tomli as tomllib  # type: ignore[no-redef]
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, TextIO
+from typing import Callable, Optional, TextIO
 
 from . import manage_grammar as G
 from . import manage_log as ML
@@ -1862,8 +1862,8 @@ class _SignalGuard:
 
 def open_manage(policy_path, *, manage_dir=None, state_dir=None, inbox: bool = False,
                 via: str = "ui", clock: Callable[[], float] = time.time,
-                editor: Editor | None = None, model: Model | None = None,
-                stderr: TextIO | None = None) -> Manager:
+                editor: Optional[Editor] = None, model: Optional[Model] = None,
+                stderr: Optional[TextIO] = None) -> Manager:
     """Start: key, reconcile, policy_observed, clean up (4.4, 5)."""
     return Manager(policy_path, manage_dir=manage_dir, state_dir=state_dir, inbox=inbox, via=via, clock=clock,
                    editor=editor, model=model, stderr=stderr)
