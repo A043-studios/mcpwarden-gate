@@ -3,6 +3,7 @@
 // without /api/v1/stats still shows the chain status and the sessions.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BAD, NetError, hasToken, realTransport, redeemCode, takeCredential, type Transport } from "@/lib/api";
+import { checkManageEnabled } from "@/lib/manage";
 import { defaultBucket, defaultPreset, fitBucket, resolveRange, type RangeChoice, type Resolved } from "@/lib/range";
 import { startStream } from "@/lib/stream";
 import { stableSig } from "@/lib/own";
@@ -24,6 +25,7 @@ export interface Dashboard {
   statsLoading: boolean;
   readErrors: number;
   inbox: InboxState; // enabled only when the server runs with --inbox
+  manageEnabled: boolean; // enabled only when the server runs with --manage
   transport: Transport;
   /** Rises with every stream hint and with reload(): data that is read on demand (events, policy) reads again. */
   version: number;
@@ -64,6 +66,8 @@ export function useDashboard(transport: Transport = realTransport, mock = false,
   // the stream says it: with --inbox every hint carries {inbox: {pending}}. Without it the page never asks (a 404 would
   // show up as an error line in the browser console)
   const inboxOn = useRef(false);
+  const [manageEnabled, setManageEnabled] = useState(false);
+  const manageChecked = useRef(false);
   const [dataEpoch, setDataEpoch] = useState(0);
   const [range, setRangeState] = useState<RangeChoice>({ kind: "preset", preset: "7d" });
   const rangeSettled = useRef(false); // true once the person chose a range or the default was judged against the log
@@ -112,6 +116,8 @@ export function useDashboard(transport: Transport = realTransport, mock = false,
         setFatal(null); setModel(null); setStats(null); setModelError(null); setStatsError(null); setConn("connecting");
         setInbox({ enabled: false, requests: [], invalid: 0, error: 0 });
         inboxOn.current = false;
+        setManageEnabled(false);
+        manageChecked.current = false;
         modelSig.current = "";
         setReady(true);
         setEpoch((e) => e + 1);
@@ -137,6 +143,13 @@ export function useDashboard(transport: Transport = realTransport, mock = false,
     return () => s.stop();
   }, [ready, mock, epoch]);
   useEffect(() => { if (mock) setConn("connected"); }, [mock]);
+
+  // ---- manage detection (once per ready/epoch: GET /api/v1/manage/csrf → 200 means --manage is active)
+  useEffect(() => {
+    if (!ready || mock || manageChecked.current) return;
+    manageChecked.current = true;
+    void checkManageEnabled().then((ok) => { if (ok) setManageEnabled(true); });
+  }, [ready, mock, epoch]);
 
   // ---- model (a model that did not change is not set again: the pages keep their focus, scroll and open details)
   const modelSeq = useRef(0);
@@ -255,7 +268,7 @@ export function useDashboard(transport: Transport = realTransport, mock = false,
   const reload = useCallback(() => setNonce((n) => n + 1), []);
 
   return {
-    conn, retryAt, fatal, model, modelError, stats, statsError, statsLoading, readErrors, inbox, transport, version: nonce, dataEpoch, fail,
+    conn, retryAt, fatal, model, modelError, stats, statsError, statsLoading, readErrors, inbox, manageEnabled, transport, version: nonce, dataEpoch, fail,
     range, setRange, resolved, bucket, bucketPref, setBucket: setBucketPref, profile, setProfile, profiles, reload,
   };
 }

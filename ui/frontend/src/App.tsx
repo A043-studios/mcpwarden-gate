@@ -16,6 +16,7 @@ import { pageTitle } from "@/lib/title";
 import type { Route } from "@/lib/safe-href";
 import { AboutPage } from "@/pages/about";
 import { InboxPage } from "@/pages/inbox";
+import { SettingsPage } from "@/pages/settings";
 import { LivePage } from "@/pages/live";
 import { ApprovalsPage, BlocksPage, EgressPage, QuarantinePage } from "@/pages/lists";
 import { OverviewPage } from "@/pages/overview";
@@ -35,6 +36,7 @@ function Page({ d, route }: { d: Dashboard; route: Route }) {
     case "quarantine": return <QuarantinePage d={d} />;
     case "policy": return <PolicyPage d={d} />;
     case "inbox": return <InboxPage d={d} />;
+    case "settings": return <SettingsPage d={d} />;
     case "about": return <AboutPage d={d} />;
   }
 }
@@ -50,6 +52,12 @@ function Frame({ d, route }: { d: Dashboard; route: Route }) {
         <div role="note" className="rounded-xl border border-warn/40 bg-warn-bg px-4 py-3 text-sm text-warn">
           <p className="font-semibold">{de.inbox.banner.title}</p>
           <p>{de.inbox.banner.body}</p>
+        </div>
+      ) : null}
+      {d.manageEnabled ? (
+        <div role="note" className="rounded-xl border border-warn/40 bg-warn-bg px-4 py-3 text-sm text-warn">
+          <p className="font-semibold">{de.settingsPage.banner.title}</p>
+          <p>{de.settingsPage.banner.body}</p>
         </div>
       ) : null}
       {d.modelError ? <ErrorNotice failure={d.modelError} onRetry={d.reload} /> : null}
@@ -98,7 +106,7 @@ export default function App({ transport, mock }: { transport?: Transport; mock?:
       <a href="#main" className="sr-only z-50 rounded-md bg-primary px-3 py-2 text-primary-foreground focus:not-sr-only focus:fixed focus:left-2 focus:top-2">{de.app.skip}</a>
       <LabelPatternDefs />
       <SeriesPatternDefs />
-      <AppSidebar route={route} model={d.model} conn={d.conn} retryAt={d.retryAt} inboxCount={d.inbox.enabled ? d.inbox.requests.length : null} open={menu} onClose={() => setMenu(false)} />
+      <AppSidebar route={route} model={d.model} conn={d.conn} retryAt={d.retryAt} inboxCount={d.inbox.enabled ? d.inbox.requests.length : null} manageEnabled={d.manageEnabled} open={menu} onClose={() => setMenu(false)} />
       <div className="flex min-w-0 flex-1 flex-col">
         <PageHeader
           title={title} showFilters={overview} range={d.range} onRange={d.setRange} rangeInvalid={!d.resolved.valid} rangeClamped={d.resolved.clamped}

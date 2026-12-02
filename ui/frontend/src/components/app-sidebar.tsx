@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { BadgeCheck, ExternalLink, FileText, Globe, Inbox, LayoutDashboard, Radio, Rows3, ShieldAlert, ShieldBan, X } from "lucide-react";
+import { BadgeCheck, ExternalLink, FileText, Globe, Inbox, LayoutDashboard, Radio, Rows3, Settings, ShieldAlert, ShieldBan, X } from "lucide-react";
 import { de } from "@/i18n/de";
 import { A043_NAME, A043_URL } from "@/lib/brand";
 import { chainState } from "@/lib/chain";
@@ -19,6 +19,7 @@ const ITEMS: { id: RouteId; icon: typeof Inbox }[] = [
   { id: "inbox", icon: Inbox },
   { id: "quarantine", icon: ShieldAlert },
   { id: "policy", icon: FileText },
+  { id: "settings", icon: Settings },
 ];
 
 interface Props {
@@ -27,6 +28,7 @@ interface Props {
   conn: ConnState;
   retryAt: number;
   inboxCount: number | null; // null: no inbox (the server runs without the inbox option)
+  manageEnabled: boolean;
   open: boolean;
   onClose(): void;
 }
@@ -41,7 +43,7 @@ function useCountdown(retryAt: number, active: boolean): number {
   return Math.max(0, Math.ceil((retryAt - now) / 1000));
 }
 
-export function AppSidebar({ route, model, conn, retryAt, inboxCount, open, onClose }: Props) {
+export function AppSidebar({ route, model, conn, retryAt, inboxCount, manageEnabled, open, onClose }: Props) {
   const secs = useCountdown(retryAt, conn === "disconnected");
   const state = chainState(model);
   // the names come from the model's `source`: file names only, already made visible and cut by the server
@@ -87,7 +89,11 @@ export function AppSidebar({ route, model, conn, retryAt, inboxCount, open, onCl
 
         <nav aria-label={de.nav.label} className="flex-1 overflow-y-auto">
           <ul className="flex flex-col gap-0.5">
-            {ITEMS.filter((it) => it.id !== "inbox" || inboxCount !== null).map(({ id, icon: Icon }) => {
+            {ITEMS.filter((it) => {
+              if (it.id === "inbox") return inboxCount !== null;
+              if (it.id === "settings") return manageEnabled;
+              return true;
+            }).map(({ id, icon: Icon }) => {
               const current = route.id === id || (id === "sessions" && route.id === "session");
               return (
                 <li key={id}>
