@@ -304,6 +304,7 @@ def build_stats(records, *, from_=None, to=None, bucket: str | None = None, prof
     foreign_other = (set(), set())                   # previous, untimed
     hmemo: dict[str, bool] = {}
     ctrl: dict[str, int] = {}
+    client_c: dict[str, list[int]] = {}   # client_id -> [calls, allowed, blocked, quota_exceeded]
     ser = [dict() for _ in range(5)]
     act_get = _ACT.get
     s_of = logmodel._s
@@ -367,6 +368,27 @@ def build_stats(records, *, from_=None, to=None, bucket: str | None = None, prof
                         ctrl[c] = ctrl.get(c, 0) + 1
                     else:
                         untracked["controls"] += 1
+                # O2: per-client call counters (current window only)
+                cid = rec.get("client_id")
+                if cid.__class__ is str and cid:
+                    cv = cid if len(cid) <= 200 else cid[:200]
+                    e_c = client_c.get(cv)
+                    if e_c is None:
+                        client_c[cv] = e_c = [0, 0, 0, 0]
+                    e_c[0] += 1               # calls
+                    if a == 0:
+                        e_c[1] += 1           # allowed
+                    elif a == 1 or a == 2:
+                        e_c[2] += 1           # blocked
+        # O2: track quota_exceeded events per client (not in _ACT, handled separately)
+        if w == 0 and rec.get("event") == "quota_exceeded":
+            cid = rec.get("client_id")
+            if cid.__class__ is str and cid:
+                cv = cid if len(cid) <= 200 else cid[:200]
+                e_c = client_c.get(cv)
+                if e_c is None:
+                    client_c[cv] = e_c = [0, 0, 0, 0]
+                e_c[3] += 1               # quota_exceeded
         dest = rec.get("destinations")
         if dest is not None:
             if dest.__class__ is str:
@@ -494,6 +516,18 @@ def build_stats(records, *, from_=None, to=None, bucket: str | None = None, prof
         if n:
             trunc[f"{key}_untracked"] = n
 
+    # O2: by_client table (current window only, sorted by calls desc)
+    vis_client = logmodel.visible
+    client_rows_sorted = sorted(client_c.items(), key=lambda kv: (-kv[1][0], kv[0]))
+    if len(client_rows_sorted) > MAX_ROWS:
+        trunc["by_client"] = len(client_rows_sorted) - MAX_ROWS
+        client_rows_sorted = client_rows_sorted[:MAX_ROWS]
+    client_rows = [
+        {"client": vis_client(c, logmodel.MAX_NAME), "calls": e[0], "allowed": e[1],
+         "blocked": e[2], "quota_exceeded": e[3]}
+        for c, e in client_rows_sorted
+    ]
+
     current = totals(0, foreign0)
     previous = totals(1, foreign_other[0]) if sess[1] else None      # null when there is no data in that period
     return {
@@ -508,5 +542,6 @@ def build_stats(records, *, from_=None, to=None, bucket: str | None = None, prof
         "tools": tool_rows,
         "hosts": host_rows,
         "profiles": profiles,
+        "by_client": client_rows,
         "truncated": trunc,
     }
