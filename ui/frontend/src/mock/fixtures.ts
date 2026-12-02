@@ -169,6 +169,7 @@ export function buildStats(world: World, p: StatsParams, mode: MockMode): Stats 
     tools: Array.from(tools.values()).sort((a, b) => b.calls - a.calls).slice(0, 20),
     hosts: Array.from(hosts.values()).sort((a, b) => b.count - a.count).slice(0, 20),
     profiles: Array.from(new Set(world.events.map((e) => e.profile))).sort(),
+    by_client: [],
     truncated: {},
   };
 }

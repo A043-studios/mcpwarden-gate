@@ -278,6 +278,8 @@ export interface Stats {
   tools: { tool: string; calls: number; blocked: number; asked: number; error?: number; duration_p50_ms?: number; duration_p95_ms?: number }[];
   hosts: { host: string; count: number; allowed: boolean | null; error?: number }[];
   profiles: string[];
+  /** O2: per-client call counts in the current window, sorted by calls desc. */
+  by_client: { client: string; calls: number; allowed: number; blocked: number; quota_exceeded: number }[];
   truncated: Record<string, number | boolean>;
 }
 

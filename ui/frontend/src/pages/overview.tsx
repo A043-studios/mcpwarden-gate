@@ -10,6 +10,7 @@ import { LabelHistory } from "@/components/label-history";
 import { SessionsTable } from "@/components/sessions-table";
 import { CardSkeleton, ErrorNotice } from "@/components/states";
 import { ToolsChart } from "@/components/tools-chart";
+import { ClientsCard } from "@/components/clients-card";
 
 /** The overview. The chain status, the error of the model and "what this dashboard does not prove" belong to the frame
  * (App.tsx) and stand on every page. */
@@ -47,6 +48,7 @@ export function OverviewPage({ d }: { d: Dashboard }) {
             <ControlsDonut stats={stats} />
             <div className="lg:col-span-2"><ToolsChart stats={stats} /></div>
             <HostsCard stats={stats} />
+            <div className="lg:col-span-3"><ClientsCard stats={stats} /></div>
           </div>
         )}
 

@@ -157,6 +157,13 @@ export const de = {
     tableCaption: "Top-Tools",
     colTool: "Tool",
   },
+  clients: {
+    title: "Aufrufe nach Client",
+    description: "Tool-Aufrufe je Client im gewählten Zeitraum.",
+    empty: "Keine Clients mit Aufrufen im gewählten Zeitraum.",
+    tableCaption: "Aufrufe nach Client",
+    colClient: "Client", colCalls: "Aufrufe", colBlocked: "blockiert", colQuota: "429 Quota",
+  },
   hosts: {
     title: "Ziele",
     description: "Hosts, an die Aufrufe gerichtet waren.",
