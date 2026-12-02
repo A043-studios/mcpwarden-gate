@@ -104,6 +104,9 @@ class ClientConfig:
     profile: str = "default"             # profile name in the policy
     expires: str = ""                     # ISO date YYYY-MM-DD; empty = no expiry
     status: str = "active"               # "active" | "revoked"
+    # G3: per-client quota (0 = no limit)
+    max_calls_per_minute: int = 0        # max tool calls per minute (token bucket)
+    max_calls_per_day: int = 0           # max tool calls per calendar day (UTC)
 
 
 @dataclass
@@ -400,7 +403,8 @@ class Policy:
         )
 
 
-_CLIENT_KEYS = {"name", "token_hash", "profile", "expires", "status"}
+_CLIENT_KEYS = {"name", "token_hash", "profile", "expires", "status",
+                "max_calls_per_minute", "max_calls_per_day"}
 _TOKEN_HASH_PREFIX = "sha256:"
 
 
@@ -434,8 +438,16 @@ def _parse_clients(raw_list: list) -> "list[ClientConfig]":
         status = _str(entry.get("status", "active"), f"{where}: status")
         if status not in ("active", "revoked"):
             raise ValueError(f"{where}: status must be 'active' or 'revoked' (got {status!r})")
+        max_per_min = _int(entry.get("max_calls_per_minute", 0), f"{where}: max_calls_per_minute")
+        max_per_day = _int(entry.get("max_calls_per_day", 0), f"{where}: max_calls_per_day")
+        if max_per_min < 0:
+            raise ValueError(f"{where}: max_calls_per_minute must be >= 0")
+        if max_per_day < 0:
+            raise ValueError(f"{where}: max_calls_per_day must be >= 0")
         clients.append(ClientConfig(name=name, token_hash=token_hash,
-                                    profile=profile, expires=expires, status=status))
+                                    profile=profile, expires=expires, status=status,
+                                    max_calls_per_minute=max_per_min,
+                                    max_calls_per_day=max_per_day))
     return clients
 
 
