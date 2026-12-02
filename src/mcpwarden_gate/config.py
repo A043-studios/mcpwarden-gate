@@ -298,9 +298,16 @@ class Policy:
                 if not isinstance(http_headers_raw, dict) or not all(
                         isinstance(k, str) and isinstance(v, str) for k, v in http_headers_raw.items()):
                     raise ValueError(f"{sname}: http_headers must be a table of strings")
-                # Validate that all ${VAR} references in header values are in env_passthrough
+                # Validate ${VAR} references; secret: URIs bypass this check (G2)
                 _allowed_vars = set(env_passthrough)
                 for _hk, _hv in http_headers_raw.items():
+                    if _hv.startswith("secret:"):
+                        # G2: secret:file: and secret:cmd: — resolved at runtime, never stored in env
+                        if not (_hv.startswith("secret:file:") or _hv.startswith("secret:cmd:")):
+                            raise ValueError(
+                                f"{sname}: http_headers[{_hk!r}]: "
+                                f"unknown secret: scheme (supported: secret:file: and secret:cmd:)")
+                        continue
                     for _m in _ENV_VAR_RE.finditer(_hv):
                         _var = _m.group(1)
                         if _var not in _allowed_vars:
