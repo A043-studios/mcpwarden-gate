@@ -7,6 +7,11 @@
 
 **Ergebnis: 0 CRITICAL · 2 IMPORTANT · 3 MINOR**
 
+> **Stand main (02.12.2026):** Beide IMPORTANT-Befunde und MINOR-Befund 1 (SSE-Größe)
+> in `http_upstream.py` behoben: `_MAX_RESPONSE = 10 MB`, `resp.read(_MAX_RESPONSE+1)`
+> mit Größenprüfung, SSE-`data_lines`-Akkumulation abgesichert, `_session_id`-Zugriff
+> unter `_lock` (double-checked locking in `_post`, Lock-Read in `_build_headers`).
+
 ---
 
 ## Positive findings
