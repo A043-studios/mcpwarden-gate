@@ -342,9 +342,13 @@ def new_text_of(env, pid: str) -> bytes:
 
 # ----------------------------------------------------------------------------------------------------- subprocesses
 CHILD_APPLY = r"""
-import json, os, sys
+import json, os, site, sys
 cfg = json.loads(sys.argv[1])
 sys.path.insert(0, cfg["src"])
+_usp = site.getusersitepackages() if hasattr(site, "getusersitepackages") else []
+for _p in ([_usp] if isinstance(_usp, str) else _usp):
+    if _p not in sys.path:
+        sys.path.append(_p)
 from mcpwarden_gate import manage
 t = cfg["t"]
 mgr = manage.open_manage(cfg["policy"], manage_dir=cfg["manage_dir"], clock=lambda: t, stderr=sys.stderr)
@@ -384,7 +388,10 @@ def child_apply(env: Env, proposal, *, hook: str | None = None, event: str | Non
     return subprocess.run([PY, "-I", "-c", CHILD_APPLY, json.dumps(cfg)], capture_output=True, timeout=timeout)
 
 
-CLI_CODE = ("import sys; sys.path.insert(0, %r); from mcpwarden_gate.manage_cli import main; "
+CLI_CODE = ("import site, sys; sys.path.insert(0, %r); "
+            "_usp=site.getusersitepackages() if hasattr(site,'getusersitepackages') else []; "
+            "[sys.path.append(p) for p in ([_usp] if isinstance(_usp,str) else _usp) if p not in sys.path]; "
+            "from mcpwarden_gate.manage_cli import main; "
             "sys.exit(main(sys.argv[1:]))" % str(SRC))
 
 

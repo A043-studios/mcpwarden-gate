@@ -170,8 +170,11 @@ def test_crash_at_a_hook_leaves_old_or_new(env, hook, policy_new):
     mdir = m.manage_dir
     m.close()
     code = textwrap.dedent(f"""
-        import os, sys
+        import os, site, sys
         sys.path.insert(0, {str(SRC)!r})
+        _usp = site.getusersitepackages() if hasattr(site, "getusersitepackages") else []
+        for _p in ([_usp] if isinstance(_usp, str) else _usp):
+            if _p not in sys.path: sys.path.append(_p)
         from mcpwarden_gate.manage import open_manage, HOOKS
         HOOKS[{hook!r}] = lambda: os._exit(1)
         open_manage({str(env)!r}).apply({p.id!r}, {p.display_sha256!r})

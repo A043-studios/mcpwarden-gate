@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Optional
 
 _HTTP = {"unauthorized": 401, "forbidden": 403, "not_found": 404, "method_not_allowed": 405, "bad_request": 400,
          "not_allowed": 422, "cannot_edit_safely": 422, "stale": 409, "display_mismatch": 409,
@@ -32,11 +32,11 @@ class ManageError(Exception):
     """Failure of a proposal/apply (6.2)."""
     code: str        # bad_request, not_allowed, not_found, stale, display_mismatch, cannot_edit_safely, too_many,
                      # busy, write_failed, too_large
-    reason: str | None
-    line: int | None
+    reason: Optional[str]
+    line: Optional[int]
     http: int
 
-    def __init__(self, code: str, reason: str | None = None, line: int | None = None, http: int | None = None):
+    def __init__(self, code: str, reason: Optional[str] = None, line: Optional[int] = None, http: Optional[int] = None):
         super().__init__(f"{code}: {reason}" if reason else code)
         self.code = code
         self.reason = reason
@@ -57,7 +57,7 @@ class Proposal:
     confirm: str                 # "click" | "terminal"
     confirm_reason: str          # "policy" | "escalation"
     expires_in_s: int
-    command: str | None
+    command: Optional[str]
 
 
 @dataclass(frozen=True)
@@ -70,7 +70,7 @@ class ApplyResult:               # failures are exceptions; a result means: the 
 @dataclass(frozen=True)
 class Escalation:
     n: int                       # manage_escalate_after
-    z: int | None                # counter Z; None means infinity (4.6)
+    z: Optional[int]             # counter Z; None means infinity (4.6)
 
 
 @dataclass(frozen=True)
@@ -78,7 +78,7 @@ class LogStatus:
     valid: bool
     lines: int
     torn_tail: bool
-    reason: str | None           # None | "bad_mac" | "bad_prev" | "parse" | "no_key"
+    reason: Optional[str]        # None | "bad_mac" | "bad_prev" | "parse" | "no_key"
 
 
 @dataclass(frozen=True)
