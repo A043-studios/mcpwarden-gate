@@ -38,6 +38,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from mcpwarden_gate.inbox import DecisionError, load_json
+from mcpwarden_gate.manage import ManageError
 
 from . import api
 from .inbox import InboxService
@@ -88,6 +89,9 @@ _DECISION_PATH = re.compile(r"/api/v1/inbox/([^/?#]{0,80})/decision\Z")
 _REQUEST_ID = re.compile(r"[0-9a-f]{32}\Z")
 MAX_POST_BODY = 1024
 _DECISION_STATUS = {"expired": 410, "not_found": 404, "already_decided": 409, "bad_request": 400, "unavailable": 503}
+_MANAGE_PROPOSAL_APPLY = re.compile(r"/api/v1/manage/proposals/([0-9a-f]{32})/apply\Z")
+_MANAGE_PROPOSAL_ID = re.compile(r"/api/v1/manage/proposals/([0-9a-f]{32})\Z")
+MAX_MANAGE_POST_BODY = 16384
 
 
 def build_response(status: int, body: bytes = b"", *, content_type: str = "application/json",
@@ -107,8 +111,32 @@ def build_response(status: int, body: bytes = b"", *, content_type: str = "appli
     return head if head_only else head + body
 
 
-def error_response(status: int, code: str, *, extra: tuple = (), head_only: bool = False) -> bytes:
-    return build_response(status, json.dumps({"error": code}).encode("ascii"), extra=extra, head_only=head_only)
+def error_response(status: int, code: str, *, reason=None, extra: tuple = (), head_only: bool = False) -> bytes:
+    body = {"error": code}
+    if reason is not None:
+        body["reason"] = reason
+    return build_response(status, json.dumps(body).encode("ascii"), extra=extra, head_only=head_only)
+
+
+def _manage_error_response(exc: ManageError) -> bytes:
+    body: dict = {"error": exc.code}
+    if exc.reason is not None:
+        body["reason"] = exc.reason
+    if exc.line is not None:
+        body["line"] = exc.line
+    return build_response(exc.http, json.dumps(body).encode("ascii"))
+
+
+def _proposal_to_dict(p) -> dict:
+    return {"id": p.id, "base_sha256": p.base_sha256, "new_sha256": p.new_sha256,
+            "changes": p.changes, "notes": p.notes, "widening": p.widening,
+            "unrated": p.unrated, "display_sha256": p.display_sha256,
+            "confirm": p.confirm, "confirm_reason": p.confirm_reason,
+            "expires_in_s": p.expires_in_s}
+
+
+def _escalation_to_dict(e) -> dict:
+    return {"n": e.n, "z": e.z}
 
 
 class StaticError(Exception):
@@ -193,12 +221,13 @@ class Handoff:
     TTL = 30.0
     MAX_FAIL = 5
 
-    def __init__(self, clock=time.monotonic):
+    def __init__(self, clock=time.monotonic, count_only: bool = False):
         self._clock = clock
         self._lock = threading.Lock()
         self._code: bytes | None = None
         self._issued = 0.0
         self._fails = 0
+        self._count_only = count_only
 
     def issue(self) -> str:
         code = secrets.token_urlsafe(16)
@@ -221,7 +250,7 @@ class Handoff:
                 self._code = None
                 return True
             self._fails += 1
-            if self._fails >= self.MAX_FAIL:
+            if not self._count_only and self._fails >= self.MAX_FAIL:
                 self._code = None
             return False
 
@@ -260,13 +289,23 @@ class UIServer(ThreadingHTTPServer):
 
     def __init__(self, port: int, hub: api.Hub, token: str, policy_json: bytes, handoff: Handoff | None = None,
                  inbox: InboxService | None = None, static: dict[str, tuple[bytes, str]] | None = None,
-                 *, bind_host: str = "127.0.0.1"):
+                 *, bind_host: str = "127.0.0.1", manage=None, policy=None):
         if port and port_taken(port):
             raise OSError(errno.EADDRINUSE, "Address already in use")
         self.hub = hub
         self.inbox = inbox                                       # None: no POST anywhere, no key, no state directory
+        self.manage = manage                                     # None: no write endpoints; Manager: settings page active
+        self.policy = policy                                     # Policy object for manage_confirm / manage_escalate_after
         self.handoff = handoff
-        self.token = token.encode("ascii")
+        self._token_lock = threading.Lock()
+        if manage is not None:
+            self.token = secrets.token_urlsafe(32).encode("ascii")  # unknown initial token; replaced on first handoff
+        else:
+            self.token = token.encode("ascii")
+        self.csrf = secrets.token_urlsafe(16)                   # process-bound CSRF token
+        self._manage_has_session = False                        # for "previous session ended" message
+        self._rate: dict = {}                                   # bucket_name -> (count, window_start)
+        self._rate_lock = threading.Lock()
         self.policy_json = policy_json
         self.static = static if static is not None else load_static()   # StaticError: nothing is served
         self._slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
@@ -318,6 +357,25 @@ class UIServer(ThreadingHTTPServer):
 
     def handle_error(self, request, client_address):             # no traceback, no address on stderr
         self.counters["errors"] += 1
+
+    def rotate_token(self) -> str:
+        """Generate a new session token (called on each successful handoff when --manage)."""
+        new_tok = secrets.token_urlsafe(32)
+        with self._token_lock:
+            self.token = new_tok.encode("ascii")
+        return new_tok
+
+    def _rate_ok(self, bucket: str, limit: int) -> bool:
+        """Simple 1-second sliding window rate limiter per bucket."""
+        with self._rate_lock:
+            now = time.monotonic()
+            count, start = self._rate.get(bucket, (0, 0.0))
+            if now - start >= 1.0:
+                count, start = 0, now
+            if count >= limit:
+                return False
+            self._rate[bucket] = (count + 1, start)
+            return True
 
     def shutdown_all(self) -> None:
         self.hub.close()                                         # wakes the streams: they end by themselves
@@ -437,9 +495,11 @@ class Handler(BaseHTTPRequestHandler):
             return send(error_response(403, "forbidden", head_only=head_only))
         if headers.get("sec-fetch-site", "").lower() == "cross-site":
             return send(error_response(403, "forbidden", head_only=head_only))
-        # 2. the method: only GET and HEAD, and with --inbox the one decision endpoint
+        # 2. the method: only GET and HEAD, and with --inbox the one decision endpoint, with --manage the write endpoints
         path, _, query = target.partition("?")
         if method not in ("GET", "HEAD"):
+            if srv.manage is not None and method in ("POST", "DELETE") and path.startswith("/api/v1/manage/"):
+                return self._manage_write(srv, sock, method, path, query, headers, send)
             m = _DECISION_PATH.match(path) if (srv.inbox is not None and method == "POST") else None
             if m is None:
                 if srv.inbox is not None and method == "POST" and (path == "/api/v1/inbox" or path.startswith("/api/v1/inbox/")):
@@ -457,6 +517,8 @@ class Handler(BaseHTTPRequestHandler):
                                            head_only=head_only))
             if path == "/api/v1/stream":
                 return self._stream(srv, sock, head_only, send)
+            if srv.manage is not None and path.startswith("/api/v1/manage/"):
+                return self._manage_read(srv, path, query, headers, head_only, send)
             try:
                 body = api.route(srv.hub, srv.policy_json, path, query, srv.inbox)
             except api.ApiError as exc:
@@ -534,7 +596,203 @@ class Handler(BaseHTTPRequestHandler):
             return send(error_response(405, "method_not_allowed", extra=(("Allow", "GET"),), head_only=True))
         if srv.handoff is None or not srv.handoff.redeem(headers.get("x-handoff")):
             return send(error_response(401, "unauthorized", extra=(("WWW-Authenticate", "Bearer"),)))
+        if srv.manage is not None:
+            new_token = srv.rotate_token()
+            with srv._token_lock:
+                was_first = not srv._manage_has_session
+                srv._manage_has_session = True
+            suffix = "" if was_first else " (previous session ended)"
+            msg = f"mcpwarden-ui: browser login {time.strftime('%H:%M:%S')}{suffix}\n"
+            try:
+                import sys as _sys
+                _sys.stderr.write(msg)
+                _sys.stderr.flush()
+            except OSError:
+                pass
+            try:
+                with open("/dev/tty", "w") as _tty:
+                    _tty.write(msg)
+            except OSError:
+                pass
+            return send(build_response(200, json.dumps({"token": new_token}).encode("ascii")))
         return send(build_response(200, json.dumps({"token": srv.token.decode("ascii")}).encode("ascii")))
+
+    # ------------------------------------------------------------------ manage read (GET)
+    def _manage_read(self, srv: UIServer, path: str, query: str, headers: dict, head_only: bool, send) -> None:
+        """GET endpoints under /api/v1/manage/ (bearer token already verified by caller)."""
+        if path == "/api/v1/manage/state":
+            return self._manage_state(srv, head_only, send)
+        if path == "/api/v1/manage/csrf":
+            body = json.dumps({"csrf": srv.csrf}).encode("ascii")
+            return send(build_response(200, body, head_only=head_only))
+        # Known write-only paths: return 405
+        if path == "/api/v1/manage/proposals":
+            return send(error_response(405, "method_not_allowed", extra=(("Allow", "POST"),), head_only=head_only))
+        if path == "/api/v1/manage/undo":
+            return send(error_response(405, "method_not_allowed", extra=(("Allow", "POST"),), head_only=head_only))
+        if _MANAGE_PROPOSAL_APPLY.match(path):
+            return send(error_response(405, "method_not_allowed", extra=(("Allow", "POST"),), head_only=head_only))
+        if _MANAGE_PROPOSAL_ID.match(path):
+            return send(error_response(405, "method_not_allowed", extra=(("Allow", "DELETE"),), head_only=head_only))
+        return send(error_response(404, "not_found", head_only=head_only))
+
+    def _manage_state(self, srv: UIServer, head_only: bool, send) -> None:
+        manager = srv.manage
+        try:
+            sha256 = manager.policy_sha256
+            proposals = manager.list_proposals()
+            esc = manager.escalation_state()
+        except ManageError as exc:
+            return send(_manage_error_response(exc))
+        policy = srv.policy
+        confirm = policy.manage_confirm if policy else "click"
+        escalate = policy.manage_escalate_after if policy else 0
+        body = json.dumps({
+            "policy_sha256": sha256,
+            "proposals": [_proposal_to_dict(p) for p in proposals],
+            "manage_confirm": confirm,
+            "manage_escalate_after": escalate,
+            "escalation": _escalation_to_dict(esc),
+        }).encode("ascii")
+        return send(build_response(200, body, head_only=head_only))
+
+    # ------------------------------------------------------------------ manage write (POST/DELETE)
+    def _manage_write(self, srv: UIServer, sock: socket.socket, method: str, path: str, query: str,
+                      headers: dict, send) -> None:
+        """POST/DELETE endpoints under /api/v1/manage/."""
+        # Determine path kind; return 405 for wrong method on known paths
+        is_state_or_csrf = path in ("/api/v1/manage/state", "/api/v1/manage/csrf")
+        is_proposals = path == "/api/v1/manage/proposals"
+        is_undo = path == "/api/v1/manage/undo"
+        m_apply = _MANAGE_PROPOSAL_APPLY.match(path)
+        m_id = _MANAGE_PROPOSAL_ID.match(path)
+
+        if is_state_or_csrf:
+            return send(error_response(405, "method_not_allowed", extra=(("Allow", "GET, HEAD"),)))
+        if is_proposals and method != "POST":
+            return send(error_response(405, "method_not_allowed", extra=(("Allow", "POST"),)))
+        if is_undo and method != "POST":
+            return send(error_response(405, "method_not_allowed", extra=(("Allow", "POST"),)))
+        if m_apply and method != "POST":
+            return send(error_response(405, "method_not_allowed", extra=(("Allow", "POST"),)))
+        if m_id and method != "DELETE":
+            return send(error_response(405, "method_not_allowed", extra=(("Allow", "DELETE"),)))
+        if not (is_proposals or is_undo or m_apply or m_id):
+            return send(error_response(404, "not_found"))
+
+        body, err = self._check_manage_write_guards(srv, sock, method, path, query, headers)
+        if err is not None:
+            return send(err)
+        if body is None:
+            return  # client disconnected while reading body
+
+        if is_proposals:
+            return self._manage_propose(srv, body, send)
+        if m_apply:
+            return self._manage_apply(srv, m_apply.group(1), body, send)
+        if m_id:
+            return self._manage_discard(srv, m_id.group(1), send)
+        if is_undo:
+            return self._manage_undo(srv, body, send)
+
+    def _check_manage_write_guards(self, srv: UIServer, sock: socket.socket, method: str, path: str,
+                                   query: str, headers: dict):
+        """Check all write guards in spec order. Returns (body_bytes_or_none, error_response_or_none).
+        body is None when client disconnected; body is b"" for DELETE (no body read)."""
+        host = headers.get("host", "").lower()
+        # 1. Origin must equal http://{host} exactly
+        if headers.get("origin", "").lower() != f"http://{host}":
+            return None, error_response(403, "forbidden")
+        # 2. Bearer token
+        sent = headers.get("authorization", "")
+        given = sent[7:] if sent[:7].lower() == "bearer " else ""
+        if not hmac.compare_digest(given.encode("latin-1", "replace"), srv.token):
+            return None, error_response(401, "unauthorized", extra=(("WWW-Authenticate", "Bearer"),))
+        # 3. Content-Type for POST
+        if method == "POST" and headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+            return None, error_response(415, "unsupported_media_type")
+        # 4. CSRF
+        if not hmac.compare_digest(headers.get("x-mwg-csrf", "").encode("latin-1", "replace"),
+                                   srv.csrf.encode("ascii")):
+            return None, error_response(403, "forbidden")
+        # 5. Sec-Fetch-Site must not be cross-site or same-site
+        sfs = headers.get("sec-fetch-site", "").lower()
+        if sfs in ("cross-site", "same-site"):
+            return None, error_response(403, "forbidden")
+        # 6. No query string
+        if query:
+            return None, error_response(400, "bad_request")
+        # DELETE has no body
+        if method == "DELETE":
+            return b"", None
+        # 7. Content-Length for POST: must be present, integer, <= 16384
+        length = headers.get("content-length", "")
+        if ("transfer-encoding" in headers or not (length.isascii() and length.isdigit())
+                or len(length) > 6):
+            return None, error_response(400, "bad_request")
+        n = int(length)
+        if n > MAX_MANAGE_POST_BODY:
+            return None, error_response(413, "too_large")
+        # 8. Read body
+        body = self._read_body(sock, n)
+        if body is not None and len(body) > MAX_MANAGE_POST_BODY:
+            return None, error_response(413, "too_large")
+        return body, None
+
+    def _manage_propose(self, srv: UIServer, body: bytes, send) -> None:
+        try:
+            doc = json.loads(body.decode("utf-8")) if body else {}
+        except (ValueError, UnicodeError):
+            return send(error_response(400, "bad_request"))
+        if not (isinstance(doc, dict) and isinstance(doc.get("base_sha256"), str)
+                and isinstance(doc.get("ops"), list)):
+            return send(error_response(400, "bad_request"))
+        if not srv._rate_ok("proposals", 5):
+            return send(error_response(429, "too_many_requests", extra=(("Retry-After", "1"),)))
+        try:
+            proposal = srv.manage.propose(doc["base_sha256"], doc["ops"])
+        except ManageError as exc:
+            return send(_manage_error_response(exc))
+        return send(build_response(201, json.dumps(_proposal_to_dict(proposal)).encode("ascii")))
+
+    def _manage_apply(self, srv: UIServer, proposal_id: str, body: bytes, send) -> None:
+        try:
+            doc = json.loads(body.decode("utf-8")) if body else {}
+        except (ValueError, UnicodeError):
+            return send(error_response(400, "bad_request"))
+        if not (isinstance(doc, dict) and isinstance(doc.get("display_sha256"), str)):
+            return send(error_response(400, "bad_request"))
+        if not srv._rate_ok("apply", 2):
+            return send(error_response(429, "too_many_requests", extra=(("Retry-After", "1"),)))
+        try:
+            result = srv.manage.apply(proposal_id, doc["display_sha256"])
+        except ManageError as exc:
+            return send(_manage_error_response(exc))
+        return send(build_response(200, json.dumps({"new_sha256": result.new_sha256,
+                                                    "log": result.log}).encode("ascii")))
+
+    def _manage_discard(self, srv: UIServer, proposal_id: str, send) -> None:
+        if not srv._rate_ok("proposals", 5):
+            return send(error_response(429, "too_many_requests", extra=(("Retry-After", "1"),)))
+        try:
+            srv.manage.discard(proposal_id)
+        except ManageError as exc:
+            return send(_manage_error_response(exc))
+        return send(build_response(200, b"{}"))
+
+    def _manage_undo(self, srv: UIServer, body: bytes, send) -> None:
+        if body:
+            try:
+                json.loads(body.decode("utf-8"))
+            except (ValueError, UnicodeError):
+                return send(error_response(400, "bad_request"))
+        if not srv._rate_ok("proposals", 5):
+            return send(error_response(429, "too_many_requests", extra=(("Retry-After", "1"),)))
+        try:
+            proposal = srv.manage.undo()
+        except ManageError as exc:
+            return send(_manage_error_response(exc))
+        return send(build_response(201, json.dumps(_proposal_to_dict(proposal)).encode("ascii")))
 
     # ------------------------------------------------------------------ the stream
     def _stream(self, srv: UIServer, sock: socket.socket, head_only: bool, send) -> None:
