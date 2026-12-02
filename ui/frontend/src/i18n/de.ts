@@ -413,6 +413,15 @@ export const de = {
     banner: { title: "Dieses Dashboard ist nicht nur lesend (--manage)", body: "Auf der Seite Einstellungen k\u00f6nnen Sie Server entfernen und Egress-Eintr\u00e4ge hinzuf\u00fcgen oder entfernen. Jede \u00c4nderung ist ein Vorschlag, den Sie best\u00e4tigen m\u00fcssen; nichts wird automatisch gesendet." },
     intro: "Server entfernen und Egress-Eintr\u00e4ge verwalten. Jede \u00c4nderung ist ein Vorschlag \u2014 Sie sehen den Unterschied und best\u00e4tigen, bevor er in die Policy geschrieben wird.",
     servers: { title: "Server", remove: "Entfernen", empty: "Keine Server in der Policy." },
+    profiles: {
+      title: "Profile (Tool-Freigaben)",
+      empty: "Keine Profile in der Policy.",
+      emptyAllow: "Keine Einschr\u00e4nkung \u2014 alle Tools dieses Profils erlaubt.",
+      addLabel: "Tool hinzuf\u00fcgen",
+      addBtn: "Hinzuf\u00fcgen",
+      placeholder: "server.tool_name",
+      remove: "Entfernen",
+    },
     egress: {
       title: "Egress-Allowlist",
       remove: "Entfernen",
@@ -439,6 +448,7 @@ export const de = {
       allow_tool: "Tool erlauben",
       disallow_tool: "Tool sperren",
     } as Record<string, string>,
+    undo: "Letzte \u00c4nderung r\u00fckg\u00e4ngig",
     loadError: "Die Einstellungen konnten nicht geladen werden.",
     sendError: "Die Anfrage ist fehlgeschlagen.",
     noPolicy: "Keine Policy angegeben (--policy fehlt); die Einstellungsseite ist nur mit --policy verf\u00fcgbar.",
