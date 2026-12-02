@@ -13,6 +13,8 @@ Env vars:
   FAKE_LOG             path to request log file
 """
 
+from __future__ import annotations
+
 import json
 import os
 import sys
