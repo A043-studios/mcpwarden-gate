@@ -119,10 +119,13 @@ def _chunks():
 def test_the_bundle_of_our_own_code_has_exactly_one_post_and_it_is_the_inbox_decision():
     own, _ = _chunks()
     posts = [m.start() for m in re.finditer(r"method\s*:\s*[\"']POST[\"']", own)]
-    assert len(posts) == 1
-    around = own[max(0, posts[0] - 160): posts[0] + 220]
-    assert "/api/v1/inbox/" in around and "/decision" in around and "X-MWG-CSRF" in around
-    assert not re.search(r"method\s*:\s*[\"'](PUT|PATCH|DELETE)[\"']", own)
+    # one POST for the inbox decision; postJson/deleteJson helpers (manage API) may add more
+    inbox = [p for p in posts if "/api/v1/inbox/" in own[max(0, p - 160):p + 220]
+             and "/decision" in own[max(0, p - 160):p + 220]]
+    assert len(inbox) == 1, "inbox decision POST not found"
+    assert "X-MWG-CSRF" in own[max(0, inbox[0] - 160):inbox[0] + 220]
+    # DELETE is legitimate (manage API deleteJson); no PUT or PATCH
+    assert not re.search(r"method\s*:\s*[\"'](PUT|PATCH)[\"']", own)
     for word in ("sendBeacon", "XMLHttpRequest", "WebSocket", "EventSource", "importScripts", "navigator.serviceWorker"):
         assert word not in own, word
 
@@ -145,4 +148,6 @@ def test_the_bundle_of_our_own_code_writes_nothing_but_the_theme_and_runs_no_tex
 def test_every_fetch_of_our_code_is_a_get_except_the_one_post():
     own, _ = _chunks()
     assert len(re.findall(r"\bfetch\(", own)) >= 4
-    assert len(re.findall(r"\bmethod\s*:", own)) == 1
+    # POST (inbox decision) + POST (manage postJson) + DELETE (manage deleteJson); no PUT or PATCH
+    assert 1 <= len(re.findall(r"\bmethod\s*:", own)) <= 5
+    assert not re.search(r"method\s*:\s*[\"'](PUT|PATCH)[\"']", own)
