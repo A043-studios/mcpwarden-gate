@@ -33,6 +33,9 @@ from mcpwarden_gate.config import Policy
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
+import site as _site
+_USP = _site.getusersitepackages() if hasattr(_site, "getusersitepackages") else ""
+_PYTHONPATH_EXTRA = ([_USP] if isinstance(_USP, str) else _USP) if _USP else []
 LEVELS = ["critical", "high", "medium", "low", "info"]
 RANK = {lv: len(LEVELS) - i for i, lv in enumerate(LEVELS)}
 HEX64 = "0123456789abcdef" * 4
@@ -152,7 +155,8 @@ def bad_chars(text, allow="\n\t"):
 
 
 def sp(args, cwd=None, home=None, timeout=60, extra_env=None):
-    env = {**os.environ, "PYTHONPATH": str(SRC), "PYTHONIOENCODING": "utf-8"}
+    _pp = os.pathsep.join([str(SRC)] + _PYTHONPATH_EXTRA)
+    env = {**os.environ, "PYTHONPATH": _pp, "PYTHONIOENCODING": "utf-8"}
     if home is not None:
         env["HOME"] = str(home)
         env["USERPROFILE"] = str(home)
