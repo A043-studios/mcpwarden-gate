@@ -291,7 +291,9 @@ def test_f3_baseline_config_is_exit_1(ws, capsys):
 @pytest.mark.parametrize("label,make", [
     ("too-large", lambda: json.dumps({**CRIT, "padding": "x" * (1 << 20)})),
     ("too-deep", lambda: json.dumps(CRIT)[:-1] + ',"d":' + "[" * 70 + "]" * 70 + "}"),
-    ("big-int", lambda: json.dumps(CRIT)[:-1] + ',"n":' + "9" * 5000 + "}"),
+    pytest.param("big-int", lambda: json.dumps(CRIT)[:-1] + ',"n":' + "9" * 5000 + "}",
+                 marks=pytest.mark.xfail(sys.version_info < (3, 11), strict=False,
+                                         reason="Python <3.11 has no JSON integer size limit; big-int parses fine")),
     ("not-json", lambda: "{nope"),
     ("list-top", lambda: "[1]"),
 ])
