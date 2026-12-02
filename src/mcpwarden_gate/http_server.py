@@ -282,7 +282,7 @@ class _McpHandler(http.server.BaseHTTPRequestHandler):
         if not self._check_host():
             self._reply(400, {"error": "invalid host header"})
             return
-        auth_ok, client_id = self._check_auth()
+        auth_ok, client_id, profile_override = self._check_auth()
         if not auth_ok:
             self.server.server_audit.log("auth_failed", ip=self._client_ip(), path=self.path)
             if self.server.jwt_verifier is not None:
@@ -323,7 +323,8 @@ class _McpHandler(http.server.BaseHTTPRequestHandler):
                 return
         else:
             session = self.server.session_manager.create(
-                self.server.policy, self.server.profile, client_id=client_id)
+                self.server.policy, profile_override or self.server.profile,
+                client_id=client_id)
 
         if session is None:
             self._reply(503, {"error": "max sessions reached; try again later"})
@@ -396,15 +397,18 @@ class _McpHandler(http.server.BaseHTTPRequestHandler):
         # No port in header: assume default HTTP port 80; must match configured port
         return host.lower() == expected_host and "80" == expected_port
 
-    def _check_auth(self) -> "tuple[bool, str]":
-        """Return (ok, client_id).
+    def _check_auth(self) -> "tuple[bool, str, str | None]":
+        """Return (ok, client_id, profile_override).
 
-        client_id is the ``sub`` claim from a JWT, or ``""`` for static-token mode.
-        On failure returns (False, "").
+        client_id is the ``sub`` claim from a JWT, the client name in multi-client
+        mode, or ``""`` for static-token mode.
+        profile_override is the client's profile in multi-client mode, else None.
+        On failure returns (False, "", None).
         """
+        import datetime as _dt
         auth = self.headers.get("Authorization", "")
         if not auth.startswith("Bearer "):
-            return False, ""
+            return False, "", None
 
         if self.server.jwt_verifier is not None:
             # OAuth mode: validate JWT
@@ -413,18 +417,49 @@ class _McpHandler(http.server.BaseHTTPRequestHandler):
             try:
                 claims = self.server.jwt_verifier.verify(token_value)
                 sub = claims.get("sub", "")
-                return True, sub
+                return True, sub, None
             except AuthError:
-                return False, ""
-        else:
-            # Static token mode
+                return False, "", None
+
+        # G1: multi-client mode (named clients with token hashes)
+        if self.server.policy.clients:
             provided = auth[len("Bearer "):].encode("utf-8")
-            expected = self.server.token_bytes
-            ok = hmac.compare_digest(
-                hashlib.sha256(provided).digest(),
-                hashlib.sha256(expected).digest(),
-            )
-            return ok, ""
+            provided_hash = "sha256:" + hashlib.sha256(provided).hexdigest()
+            today = _dt.date.today().isoformat()
+            matched: "str | None" = None
+            matched_profile: "str | None" = None
+            matched_reason: "str | None" = None
+            # Always compare all hashes (timing-safe: no early exit after first match)
+            for client in self.server.policy.clients:
+                hash_ok = hmac.compare_digest(provided_hash, client.token_hash)
+                if hash_ok and matched is None:
+                    if client.status == "revoked":
+                        matched_reason = "revoked"
+                    elif client.expires and client.expires < today:
+                        matched_reason = "expired"
+                    else:
+                        matched = client.name
+                        matched_profile = client.profile
+            if matched is None:
+                if matched_reason:
+                    self.server.server_audit.log("auth_failed", reason=matched_reason)
+                return False, "", None
+            # G1: validate that the client's profile exists in the policy (spec: no fallback)
+            # "default" is always valid; any other profile must be declared in [profiles]
+            if matched_profile != "default" and matched_profile not in self.server.policy.profiles:
+                self.server.server_audit.log("auth_failed", reason="profile_not_found",
+                                             client_id=matched)
+                return False, "", None
+            return True, matched, matched_profile
+
+        # Static token mode (fallback when no [[client]] entries)
+        provided = auth[len("Bearer "):].encode("utf-8")
+        expected = self.server.token_bytes
+        ok = hmac.compare_digest(
+            hashlib.sha256(provided).digest(),
+            hashlib.sha256(expected).digest(),
+        )
+        return ok, "", None
 
     def _reply_401_bearer(self) -> None:
         """401 with WWW-Authenticate: Bearer error="invalid_token" (OAuth mode)."""
