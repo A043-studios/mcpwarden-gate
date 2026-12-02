@@ -8,7 +8,10 @@ Three primitives only: (A) replace or add the value of a key in a simply written
 from __future__ import annotations
 
 import re
-import tomllib
+try:
+    import tomllib
+except ModuleNotFoundError:
+    import tomli as tomllib  # type: ignore[no-redef]
 from pathlib import Path
 
 from . import manage_grammar as G
