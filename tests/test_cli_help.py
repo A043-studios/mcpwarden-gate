@@ -26,7 +26,7 @@ def test_overview_lists_every_command_with_one_line_and_no_option_dump():
     for c in commands():
         assert f"\n  {c} " in r.stdout
     assert "--suggest-policy" not in r.stdout and "--fail-on" not in r.stdout
-    assert len(r.stdout.splitlines()) < 45  # grows with commands; last checked at 40
+    assert len(r.stdout.splitlines()) < 50  # grows with commands; last checked at 45
 
 
 def test_every_parser_command_has_a_help_page():

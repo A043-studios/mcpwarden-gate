@@ -60,6 +60,8 @@ COMMANDS: dict[str, tuple[str, str, str, tuple[str, ...]]] = {
                ("mcpwarden-gate client --client-subcommand add --name alice --policy gateway.toml",
                 "mcpwarden-gate client --client-subcommand list --policy gateway.toml",
                 "mcpwarden-gate client --client-subcommand revoke --name alice --policy gateway.toml")),
+    "log": ("Inspect", "Manage audit log segments: delete rotated segments older than audit_retention_days", "prune [--policy PATH]",
+            ("mcpwarden-gate log prune --policy gateway.toml",)),
 }
 
 # commands that ``manage_cli`` parses itself (their own ``--help`` page comes from there)
