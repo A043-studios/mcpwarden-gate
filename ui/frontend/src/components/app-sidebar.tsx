@@ -82,7 +82,7 @@ export function AppSidebar({ route, model, conn, retryAt, inboxCount, manageEnab
           ) : null}
           <p className="mt-2 flex items-center gap-2 text-xs">
             <span aria-hidden className={cn("size-2 shrink-0 rounded-full", dot)} />
-            <span role="status">{connText}</span>
+            <span role="status" aria-live="polite">{connText}</span>
           </p>
           <p className="mt-1 text-xs text-muted-foreground">{de.source.chain[state]}</p>
         </section>

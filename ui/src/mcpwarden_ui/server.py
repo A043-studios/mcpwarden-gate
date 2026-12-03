@@ -365,12 +365,12 @@ class UIServer(ThreadingHTTPServer):
             self.token = new_tok.encode("ascii")
         return new_tok
 
-    def _rate_ok(self, bucket: str, limit: int) -> bool:
-        """Simple 1-second sliding window rate limiter per bucket."""
+    def _rate_ok(self, bucket: str, limit: int, window: float = 1.0) -> bool:
+        """Simple fixed-window rate limiter per bucket."""
         with self._rate_lock:
             now = time.monotonic()
             count, start = self._rate.get(bucket, (0, 0.0))
-            if now - start >= 1.0:
+            if now - start >= window:
                 count, start = 0, now
             if count >= limit:
                 return False
@@ -519,6 +519,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._stream(srv, sock, head_only, send)
             if srv.manage is not None and path.startswith("/api/v1/manage/"):
                 return self._manage_read(srv, path, query, headers, head_only, send)
+            if path == "/api/v1/stats" and not srv._rate_ok("stats", 120, window=10.0):
+                return send(error_response(429, "too_many_requests", head_only=head_only))
             try:
                 body = api.route(srv.hub, srv.policy_json, path, query, srv.inbox)
             except api.ApiError as exc:

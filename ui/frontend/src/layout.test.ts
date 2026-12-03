@@ -20,8 +20,8 @@ describe("V4 layout", () => {
     expect(t).toMatch(/<TableCell className="[^"]*hidden[^"]*xl:table-cell[^"]*">\s*<EndLabels/);
     expect(t).toMatch(/<TableCell className="[^"]*hidden[^"]*xl:table-cell[^"]*">\{formatInt\(s\.granted\)\}/);
   });
-  it("the timeline has seven columns: the mode moved into the event column", () => {
-    expect(Object.keys(de.session.timeline.cols)).toHaveLength(7);
+  it("the timeline has eight columns: the mode moved into the event column", () => {
+    expect(Object.keys(de.session.timeline.cols)).toHaveLength(8);
     expect(Object.keys(de.session.timeline.cols)).not.toContain("mode");
     const s = src("pages/session.tsx");
     expect(s).not.toMatch(/\{e\.mode \|\| <Dash \/>\}<\/TableCell>/);
