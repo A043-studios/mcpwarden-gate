@@ -8,6 +8,7 @@ import { formatDateTime, formatInt } from "@/lib/format";
 import { own } from "@/lib/own";
 import { anchorHref, sessionHref, validSid } from "@/lib/safe-href";
 import type { SessionRow } from "@/lib/types";
+import { cn } from "@/lib/utils";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -48,12 +49,19 @@ const NUMERIC: Col[] = ["events", "calls", "blocked", "asked", "stamped", "grant
 export function SessionsPage({ d }: { d: Dashboard }) {
   const [sort, setSort] = useState<{ key: Col; dir: 1 | -1 }>({ key: "start_ts", dir: -1 });
   const [query, setQuery] = useState("");
+  const [onlyErrors, setOnlyErrors] = useState(false);
+  const [onlyBlocked, setOnlyBlocked] = useState(false);
   const model = d.model;
 
   const list = useMemo(() => {
     if (!model) return [];
     const q = query.trim().toLowerCase();
-    const rows = model.sessions.filter((s) => !q || [s.sid, s.profile ?? "", s.file ?? ""].some((t) => t.toLowerCase().includes(q)));
+    const rows = model.sessions.filter((s) => {
+      if (q && ![s.sid, s.profile ?? "", s.file ?? ""].some((t) => t.toLowerCase().includes(q))) return false;
+      if (onlyErrors && !(s.blocked > 0 || s.state === "error")) return false;
+      if (onlyBlocked && !(s.blocked > 0)) return false;
+      return true;
+    });
     const { key, dir } = sort;
     return rows.slice().sort((a, b) => {
       const va = value(a, key);
@@ -61,7 +69,7 @@ export function SessionsPage({ d }: { d: Dashboard }) {
       const missing = cmp(va, vb) !== 0 && (va === null || va === undefined || va === "" || vb === null || vb === undefined || vb === "");
       return cmp(va, vb) * (missing ? 1 : dir) || cmp(a.start_ts, b.start_ts);
     });
-  }, [model, sort, query]);
+  }, [model, sort, query, onlyErrors, onlyBlocked]);
 
   if (!model) return <CardSkeleton lines={6} />;
   const trunc = model.summary.truncated;
@@ -76,6 +84,21 @@ export function SessionsPage({ d }: { d: Dashboard }) {
         <span className="label-caps text-[13px]">{de.sessionsPage.search}</span>
         <Input type="search" value={query} maxLength={80} autoComplete="off" spellCheck={false} placeholder={de.sessionsPage.searchHint} onChange={(e) => setQuery(e.target.value)} className="text-foreground" />
       </label>
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setOnlyErrors((v) => !v)}
+          className={cn("rounded-full px-3 py-1 text-xs border", onlyErrors ? "bg-bad/10 border-bad text-bad" : "border-border text-muted-foreground")}
+        >{de.session.filterErrors}</button>
+        <button
+          type="button"
+          onClick={() => setOnlyBlocked((v) => !v)}
+          className={cn("rounded-full px-3 py-1 text-xs border", onlyBlocked ? "bg-warn/10 border-warn text-warn" : "border-border text-muted-foreground")}
+        >{de.session.filterBlocked}</button>
+        {(query || onlyErrors || onlyBlocked) && (
+          <button type="button" onClick={() => { setQuery(""); setOnlyErrors(false); setOnlyBlocked(false); }} className="text-xs text-muted-foreground underline">{de.session.filterReset}</button>
+        )}
+      </div>
       <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
         {list.length === model.sessions.length ? de.sessionsPage.count(list.length) : de.sessionsPage.countOf(list.length, model.sessions.length)}
       </p>
