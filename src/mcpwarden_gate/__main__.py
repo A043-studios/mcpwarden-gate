@@ -1167,7 +1167,8 @@ def main(argv: list[str] | None = None) -> int:
                                 usage="mcpwarden-gate <command> [options]   (options per command: mcpwarden-gate <command> --help)")
     p.add_argument("command", choices=["run", "review", "lock", "probe", "approve",
                                         "derive", "test", "export", "evidence", "report", "scan", "diff", "explain",
-                                        "init", "add", "update", "hook", "serve", "anchor", "client", "log"])
+                                        "init", "add", "update", "hook", "serve", "anchor", "client", "log",
+                                        "install-client"])
     p.add_argument("files", nargs="*", help="diff: OLD NEW (two policy files; or use --old and --new)")
     p.add_argument("--policy", default=None, help="policy file (default gateway.toml); report: the allowlist is only used when given")
     p.add_argument("--profile", default="default")
@@ -1235,6 +1236,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--client-subcommand", default=None, dest="client_subcommand",
                    choices=["add", "list", "revoke"],
                    help="client: subcommand (add|list|revoke)")
+    p.add_argument("--gateway-url", default="http://127.0.0.1:8080/mcp", dest="gateway_url",
+                   help="install-client: gateway URL to write into client configs (default http://127.0.0.1:8080/mcp)")
+    p.add_argument("--dry-run", action="store_true", dest="dry_run",
+                   help="install-client: show what would change without writing any files")
     p.add_argument("--name", default=None, dest="client_name",
                    help="client add/revoke: client name")
     p.add_argument("--client-profile", default=None, dest="client_profile",
@@ -1252,7 +1257,7 @@ def main(argv: list[str] | None = None) -> int:
         a.fail_on = "widening" if a.command == "diff" else "high"
     elif a.fail_on not in fail_levels:
         p.error(f"argument --fail-on: invalid choice: {a.fail_on!r} (choose from {', '.join(fail_levels)})")
-    if a.files and a.command not in ("diff", "add", "update", "client", "log"):
+    if a.files and a.command not in ("diff", "add", "update", "client", "log", "install-client"):
         p.error("unrecognized arguments: " + " ".join(a.files))
     policy_given = a.policy is not None
     a.policy = a.policy or "gateway.toml"
@@ -1278,6 +1283,10 @@ def main(argv: list[str] | None = None) -> int:
         return explain_cmd(a, policy_given)
     if a.command == "init":
         return init_cmd(a, policy_given)
+    if a.command == "install-client":
+        from .install_client import install_client as _install_client
+        clients = a.client or ["all"]
+        return _install_client(clients, a.gateway_url, a.dry_run)
     if a.command == "report":
         try:
             pol = Policy.load(a.policy) if (policy_given or not a.log) else None
