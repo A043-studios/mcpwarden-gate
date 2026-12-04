@@ -98,6 +98,7 @@ _SERVER_PATH = re.compile(r"/api/v1/servers/([A-Za-z0-9_-]{1,80})\Z")
 _TOOL_CALL_PATH = re.compile(r"/api/v1/servers/([A-Za-z0-9_-]{1,80})/tool-call\Z")
 _OAUTH_PATH = re.compile(r"/api/v1/servers/([A-Za-z0-9_-]{1,80})/oauth\Z")
 _OAUTH_START_PATH = re.compile(r"/api/v1/servers/([A-Za-z0-9_-]{1,80})/oauth/start\Z")
+_POLICY_DRYRUN_PATH = "/api/v1/policy/dry-run"
 MAX_PROBE_POST_BODY = 4096
 MAX_MANAGE_POST_BODY = 16384
 _MANAGE_RATE_LIMIT = 30
@@ -519,6 +520,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._servers_probe(srv, sock, query, headers, send)
                 if method == "POST" and path == "/api/v1/servers/probe-config":
                     return self._probe_config(srv, sock, query, headers, send)
+                if method == "POST" and path == _POLICY_DRYRUN_PATH:
+                    return self._policy_dry_run(srv, sock, query, headers, send)
                 _m = _SERVER_PATH.match(path)
                 if method == "DELETE" and _m:
                     return self._server_delete(srv, sock, _m.group(1), query, headers, send)
@@ -845,6 +848,45 @@ class Handler(BaseHTTPRequestHandler):
                     up.close()
             toml = _build_toml_snippet(name, transport, trust, command, url)
             return send(build_response(200, json.dumps({"ok": True, "tools": tools, "toml_snippet": toml}).encode()))
+        except Exception as exc:
+            return send(build_response(200, json.dumps({"ok": False, "error": str(exc)[:500]}).encode()))
+
+    def _policy_dry_run(self, srv: UIServer, sock: socket.socket, query: str, headers: dict, send) -> None:
+        """POST /api/v1/policy/dry-run: simulate policy decision for a tool call."""
+        if not self._write_guards(srv, query, headers, send): return
+        raw = self._get_body(sock, headers, MAX_PROBE_POST_BODY, send)
+        if raw is None: return
+        try:
+            doc = json.loads(raw.decode("utf-8"))
+        except (ValueError, UnicodeError):
+            return send(error_response(400, "bad_request"))
+        if (not isinstance(doc, dict) or not isinstance(doc.get("tool"), str)
+                or not isinstance(doc.get("profile"), str)
+                or not isinstance(doc.get("arguments"), dict)):
+            return send(error_response(400, "bad_request"))
+        if srv.policy is None:
+            return send(error_response(503, "no_policy"))
+        try:
+            from mcpwarden_gate.explain import dry_run, ExplainError
+            policy_path = str(srv.manage._policy_arg) if srv.manage is not None else ""
+            result = dry_run(
+                srv.policy,
+                policy_path,
+                doc["profile"] or "default",
+                doc["tool"],
+                doc["arguments"],
+                calls=int(doc.get("calls") or 0),
+                calls_tool=int(doc.get("calls_tool") or 0),
+            )
+            return send(build_response(200, json.dumps({
+                "ok": True,
+                "decision": result.doc.get("decision", result.decision),
+                "control": result.doc.get("control", ""),
+                "reason": result.doc.get("reason", ""),
+                "notes": result.doc.get("notes", []),
+            }).encode()))
+        except ExplainError as exc:
+            return send(build_response(200, json.dumps({"ok": False, "error": str(exc)}).encode()))
         except Exception as exc:
             return send(build_response(200, json.dumps({"ok": False, "error": str(exc)[:500]}).encode()))
 

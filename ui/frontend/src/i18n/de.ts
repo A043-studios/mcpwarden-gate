@@ -9,6 +9,8 @@ export const de = {
     approvals: "Freigaben", inbox: "Inbox", quarantine: "Quarantäne", policy: "Policy",
     settings: "Einstellungen", health: "Server-Health", about: "Über das Projekt",
     setup: "Setup",
+    playground: "Tool Playground",
+    "policy-dryrun": "Policy Dry-Run",
     inboxOpen: "offene Anfragen:",
     open: "Menü öffnen", close: "Menü schließen", collapse: "Seitenleiste einklappen",
   },
@@ -39,6 +41,7 @@ export const de = {
     approvals: "Freigaben", inbox: "Inbox", quarantine: "Quarantäne", policy: "Policy",
     settings: "Einstellungen", health: "Server-Health", server: "Server",
     about: "Über das Projekt", session: "Session", setup: "Einrichtung",
+    playground: "Tool Playground", "policy-dryrun": "Policy Dry-Run",
   },
   chain: {
     heading: { ok: "Chain-Status: ok", warn: "Chain-Status: ok, mit Hinweisen", broken: "Chain-Status: GEBROCHEN", unknown: "Chain-Status: unbekannt" },
