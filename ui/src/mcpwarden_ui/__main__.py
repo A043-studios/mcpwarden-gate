@@ -48,6 +48,9 @@ def _parser() -> argparse.ArgumentParser:
                    help="also show the open approvals of the inbox and let a person decide them (not read-only any more; "
                         "needs --policy or --state-dir)")
     p.add_argument("--state-dir", help="--inbox: the state directory of the gateway (default: state_dir of the policy)")
+    p.add_argument("--manage", action="store_true",
+                   help="enable the write layer (propose/apply policy changes, run tools); needs --policy; "
+                        "the dashboard is NOT read-only any more")
     p.add_argument("--bind-in-container", action="store_true",
                    help="bind to 0.0.0.0 instead of 127.0.0.1 (container use only; requires /.dockerenv or "
                         "MCPWARDEN_IN_CONTAINER=1; map only 127.0.0.1:PORT:PORT on the host)")
@@ -83,6 +86,9 @@ def main(argv: list[str] | None = None) -> int:
               file=sys.stderr)
         return 2
 
+    if args.manage and not args.policy:
+        print("mcpwarden-ui: --manage needs --policy", file=sys.stderr)
+        return 2
     if args.state_dir and not args.inbox:
         print("mcpwarden-ui: --state-dir is only for --inbox", file=sys.stderr)
         return 2
@@ -125,12 +131,25 @@ def main(argv: list[str] | None = None) -> int:
             print(f"mcpwarden-ui: the inbox cannot be used: {_safe(exc)}", file=sys.stderr)
             return 2
 
+    manager = None
+    if args.manage:
+        from mcpwarden_gate.manage import Manager, ManageStartError
+        try:
+            manager = Manager(args.policy, via="ui")
+        except ManageStartError as exc:
+            print(f"mcpwarden-ui: --manage cannot start: {_safe(exc.message)}", file=sys.stderr)
+            return 2
+        except Exception as exc:
+            print(f"mcpwarden-ui: --manage cannot start: {_safe(exc)}", file=sys.stderr)
+            return 2
+
     token = secrets.token_urlsafe(32)
     hub = api.Hub(log, stale_after=args.stale_after, allow=policy.egress_allow if policy else None,
                   policy_path=args.policy)
     handoff = Handoff()
     try:
-        server = UIServer(args.port, hub, token, policy_json, handoff, service, static, bind_host=bind_host)
+        server = UIServer(args.port, hub, token, policy_json, handoff, service, static, bind_host=bind_host,
+                          manage=manager, policy=policy)
     except OSError as exc:
         why = "port in use" if exc.errno == errno.EADDRINUSE else _safe(exc.strerror or type(exc).__name__)
         print(f"mcpwarden-ui: cannot listen on {bind_host}:{args.port}: {why}", file=sys.stderr)
@@ -162,6 +181,8 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         hub.close()
         server.server_close()
+        if manager is not None:
+            manager.close()
     return 0
 
 

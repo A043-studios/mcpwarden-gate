@@ -15,13 +15,16 @@ import { shortSid } from "@/lib/format";
 import { pageTitle } from "@/lib/title";
 import type { Route } from "@/lib/safe-href";
 import { AboutPage } from "@/pages/about";
+import { HealthPage } from "@/pages/health";
 import { InboxPage } from "@/pages/inbox";
 import { LivePage } from "@/pages/live";
 import { ApprovalsPage, BlocksPage, EgressPage, QuarantinePage } from "@/pages/lists";
 import { OverviewPage } from "@/pages/overview";
 import { PolicyPage } from "@/pages/policy";
+import { ServerDetailPage } from "@/pages/server-detail";
 import { SessionPage } from "@/pages/session";
 import { SessionsPage } from "@/pages/sessions";
+import { SettingsPage } from "@/pages/settings";
 
 function Page({ d, route }: { d: Dashboard; route: Route }) {
   switch (route.id) {
@@ -35,6 +38,9 @@ function Page({ d, route }: { d: Dashboard; route: Route }) {
     case "quarantine": return <QuarantinePage d={d} />;
     case "policy": return <PolicyPage d={d} />;
     case "inbox": return <InboxPage d={d} />;
+    case "settings": return <SettingsPage d={d} />;
+    case "health": return <HealthPage />;
+    case "server": return <ServerDetailPage d={d} serverName={route.name} />;
     case "about": return <AboutPage d={d} />;
   }
 }
@@ -90,7 +96,7 @@ export default function App({ transport, mock }: { transport?: Transport; mock?:
     return () => window.removeEventListener("keydown", on);
   }, [menu]);
 
-  const title = route.id === "session" ? `${de.pages.session} ${shortSid(route.sid)}` : de.pages[route.id]; // sid: checked hex
+  const title = route.id === "session" ? `${de.pages.session} ${shortSid(route.sid)}` : route.id === "server" ? `${de.pages.server} ${route.name}` : de.pages[route.id];
   const overview = route.id === "overview";
 
   return (

@@ -6,7 +6,8 @@ export const de = {
   nav: {
     label: "Hauptnavigation",
     overview: "Übersicht", live: "Live", sessions: "Sessions", blocks: "Blockierungen", egress: "Ziele",
-    approvals: "Freigaben", inbox: "Inbox", quarantine: "Quarantäne", policy: "Policy", about: "Über das Projekt",
+    approvals: "Freigaben", inbox: "Inbox", quarantine: "Quarantäne", policy: "Policy",
+    settings: "Einstellungen", health: "Server-Health", about: "Über das Projekt",
     inboxOpen: "offene Anfragen:",
     open: "Menü öffnen", close: "Menü schließen", collapse: "Seitenleiste einklappen",
   },
@@ -34,7 +35,9 @@ export const de = {
   },
   pages: {
     overview: "Übersicht", live: "Live", sessions: "Sessions", blocks: "Blockierungen", egress: "Ziele",
-    approvals: "Freigaben", inbox: "Inbox", quarantine: "Quarantäne", policy: "Policy", about: "Über das Projekt", session: "Session",
+    approvals: "Freigaben", inbox: "Inbox", quarantine: "Quarantäne", policy: "Policy",
+    settings: "Einstellungen", health: "Server-Health", server: "Server",
+    about: "Über das Projekt", session: "Session",
   },
   chain: {
     heading: { ok: "Chain-Status: ok", warn: "Chain-Status: ok, mit Hinweisen", broken: "Chain-Status: GEBROCHEN", unknown: "Chain-Status: unbekannt" },
@@ -408,6 +411,16 @@ export const de = {
     sentDeny: (tool: string) => `Ablehnung für ${tool} gesendet.`,
   },
   info: { show: "Quelle und Hinweis anzeigen", hide: "Quelle und Hinweis ausblenden" },
+  healthPage: {
+    title: "Server-Erreichbarkeit",
+    loading: "Prüfe …",
+    reachable: "erreichbar",
+    unreachable: "nicht erreichbar",
+    lastChecked: "Zuletzt geprüft:",
+    refresh: "Aktualisieren",
+    noServers: "Keine Server in der Policy.",
+    colServer: "Server", colTransport: "Transport", colStatus: "Status", colDetail: "Meldung",
+  },
   common: { yes: "ja", no: "nein", none: "keine", total: "gesamt", empty: "(leer)", noReason: "(keine Begründung)" },
 } as const;
 

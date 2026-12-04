@@ -3,6 +3,7 @@
 // without /api/v1/stats still shows the chain status and the sessions.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BAD, NetError, hasToken, realTransport, redeemCode, takeCredential, type Transport } from "@/lib/api";
+import { checkManageEnabled } from "@/lib/manage";
 import { defaultBucket, defaultPreset, fitBucket, resolveRange, type RangeChoice, type Resolved } from "@/lib/range";
 import { startStream } from "@/lib/stream";
 import { stableSig } from "@/lib/own";
@@ -41,6 +42,8 @@ export interface Dashboard {
   setProfile(p: string): void;
   profiles: string[];
   reload(): void;
+  /** True when the server runs with --manage (the write layer is active). */
+  manageEnabled: boolean;
 }
 
 const failure = (e: unknown): Failure => ({ status: e instanceof NetError ? e.status : -1 });
@@ -73,6 +76,7 @@ export function useDashboard(transport: Transport = realTransport, mock = false,
   const [ready, setReady] = useState(mock);
   const [epoch, setEpoch] = useState(0); // a new credential
   const [nonce, setNonce] = useState(0); // bumped by every stream hint and by reload()
+  const [manageEnabled, setManageEnabled] = useState(false);
 
   const firstTs = typeof model?.summary.first_ts === "number" ? model.summary.first_ts : null;
   // the first model decides the default range once: a log whose newest record is old would open on an empty overview
@@ -160,6 +164,12 @@ export function useDashboard(transport: Transport = realTransport, mock = false,
       }
     })();
   }, [ready, transport, nonce, epoch]);
+
+  // ---- manage write layer (exists only with --manage: 404 means read-only)
+  useEffect(() => {
+    if (!ready) return;
+    void checkManageEnabled().then(setManageEnabled);
+  }, [ready, epoch]);
 
   // ---- the approvals inbox (exists only with --inbox: a 404 means "not switched on" and nothing of it is shown)
   const inboxSeq = useRef(0);
@@ -256,7 +266,7 @@ export function useDashboard(transport: Transport = realTransport, mock = false,
 
   return {
     conn, retryAt, fatal, model, modelError, stats, statsError, statsLoading, readErrors, inbox, transport, version: nonce, dataEpoch, fail,
-    range, setRange, resolved, bucket, bucketPref, setBucket: setBucketPref, profile, setProfile, profiles, reload,
+    range, setRange, resolved, bucket, bucketPref, setBucket: setBucketPref, profile, setProfile, profiles, reload, manageEnabled,
   };
 }
 
