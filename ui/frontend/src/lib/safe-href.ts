@@ -17,17 +17,25 @@ export function anchorHref(anchor: unknown): string | undefined {
   return validAnchor(anchor) ? `#${anchor}` : undefined;
 }
 
-export const ROUTES = ["overview", "live", "sessions", "blocks", "egress", "approvals", "inbox", "quarantine", "policy", "settings", "about"] as const;
+export const ROUTES = ["overview", "live", "sessions", "blocks", "egress", "approvals", "inbox", "quarantine", "policy", "settings", "health", "about"] as const;
 export type RouteId = (typeof ROUTES)[number];
-export type Route = { id: RouteId } | { id: "session"; sid: string; anchor?: string };
+export type Route = { id: RouteId } | { id: "session"; sid: string; anchor?: string } | { id: "server"; name: string };
 
 const ROUTE_HASH: Record<RouteId, string> = {
   overview: "#/", live: "#/live", sessions: "#/sessions", blocks: "#/blocks", egress: "#/egress",
   approvals: "#/approvals", inbox: "#/inbox", quarantine: "#/quarantine", policy: "#/policy",
-  settings: "#/settings", about: "#/about",
+  settings: "#/settings", health: "#/health", about: "#/about",
 };
 export function routeHref(id: RouteId): string {
   return ROUTE_HASH[id];
+}
+
+const SERVER_NAME = /^[A-Za-z0-9_-]{1,80}$/;
+export function validServerName(name: unknown): name is string {
+  return typeof name === "string" && SERVER_NAME.test(name);
+}
+export function serverHref(name: unknown): string | undefined {
+  return validServerName(name) ? `#/server/${name}` : undefined;
 }
 
 /** The route of an address fragment; null for another fragment (the skip link): keep the view. */
@@ -38,5 +46,7 @@ export function parseRoute(hash: string): Route | null {
   if (m?.[1]) return { id: "session", sid: m[1] };
   m = /^#(s-([0-9a-f]{16}|n1)(?:-[A-Za-z0-9-]{1,24})?)$/.exec(hash);
   if (m?.[1] && m[2] && validAnchor(m[1])) return { id: "session", sid: m[2], anchor: m[1] };
+  m = /^#\/server\/([A-Za-z0-9_-]{1,80})$/.exec(hash);
+  if (m?.[1]) return { id: "server", name: m[1] };
   return null;
 }

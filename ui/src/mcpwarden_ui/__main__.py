@@ -49,13 +49,14 @@ def _parser() -> argparse.ArgumentParser:
                    help="also show the open approvals of the inbox and let a person decide them (not read-only any more; "
                         "needs --policy or --state-dir)")
     p.add_argument("--state-dir", help="--inbox: the state directory of the gateway (default: state_dir of the policy)")
+    p.add_argument("--manage", action="store_true",
+                   help="enable the write layer (propose/apply policy changes, run tools); "
+                        "POSIX only; requires --policy and a TTY; the dashboard is NOT read-only any more")
+    p.add_argument("--manage-dir", default=None,
+                   help="override the manage directory (default: ~/.local/state/mcpwarden-gate/manage/<hash>)")
     p.add_argument("--bind-in-container", action="store_true",
                    help="bind to 0.0.0.0 instead of 127.0.0.1 (container use only; requires /.dockerenv or "
                         "MCPWARDEN_IN_CONTAINER=1; map only 127.0.0.1:PORT:PORT on the host)")
-    p.add_argument("--manage", action="store_true",
-                   help="enable the settings page (write endpoints; POSIX only; requires --policy and a TTY)")
-    p.add_argument("--manage-dir", default=None,
-                   help="override the manage directory (default: ~/.local/state/mcpwarden-gate/manage/<hash>)")
     p.add_argument("--version", action="version", version=f"mcpwarden-ui {__version__}")
     return p
 
@@ -88,6 +89,9 @@ def main(argv: list[str] | None = None) -> int:
               file=sys.stderr)
         return 2
 
+    if args.manage and not args.policy:
+        print("mcpwarden-ui: --manage needs --policy", file=sys.stderr)
+        return 2
     if args.state_dir and not args.inbox:
         print("mcpwarden-ui: --state-dir is only for --inbox", file=sys.stderr)
         return 2
@@ -179,7 +183,7 @@ def main(argv: list[str] | None = None) -> int:
     token = secrets.token_urlsafe(32)
     hub = api.Hub(log, stale_after=args.stale_after, allow=policy.egress_allow if policy else None,
                   policy_path=args.policy)
-    handoff = Handoff(count_only=args.manage)
+    handoff = Handoff()
     try:
         server = UIServer(args.port, hub, token, policy_json, handoff, service, static, bind_host=bind_host,
                           manage=manager, policy=policy)
@@ -238,6 +242,8 @@ def main(argv: list[str] | None = None) -> int:
         if manager is not None:
             manager.close()
         server.server_close()
+        if manager is not None:
+            manager.close()
     return 0
 
 
