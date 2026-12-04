@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { AppSidebar } from "@/components/app-sidebar";
 import { ChainBanner } from "@/components/chain-banner";
 import { LabelPatternDefs } from "@/components/label-strip";
-import { LimitsNote } from "@/components/limits-note";
 import { PageHeader } from "@/components/page-header";
 import { SeriesPatternDefs } from "@/components/series-patterns";
 import { CardSkeleton, ErrorNotice, InfoNotice } from "@/components/states";
@@ -23,6 +23,7 @@ import { ApprovalsPage, BlocksPage, EgressPage, QuarantinePage } from "@/pages/l
 import { OverviewPage } from "@/pages/overview";
 import { PolicyPage } from "@/pages/policy";
 import { ServerDetailPage } from "@/pages/server-detail";
+import { ServersPage } from "@/pages/servers";
 import { SessionPage } from "@/pages/session";
 import { SessionsPage } from "@/pages/sessions";
 import { SetupPage } from "@/pages/setup";
@@ -41,6 +42,7 @@ function Page({ d, route }: { d: Dashboard; route: Route }) {
     case "approvals": return <ApprovalsPage d={d} />;
     case "quarantine": return <QuarantinePage d={d} />;
     case "policy": return <PolicyPage d={d} />;
+    case "servers": return <ServersPage d={d} />;
     case "inbox": return <InboxPage d={d} />;
     case "settings": return <SettingsPage d={d} />;
     case "setup": return <SetupPage d={d} />;
@@ -67,8 +69,19 @@ function Frame({ d, route }: { d: Dashboard; route: Route }) {
       ) : null}
       {d.modelError ? <ErrorNotice failure={d.modelError} onRetry={d.reload} /> : null}
       {d.model && d.model.summary.sessions === 0 && route.id === "overview" ? <InfoNotice>{de.states.emptyLog}</InfoNotice> : null}
-      {unreadable ? null : <Page d={d} route={route} />}
-      <LimitsNote inbox={d.inbox.enabled} />
+      <AnimatePresence mode="wait">
+        {!unreadable && (
+          <motion.div
+            key={route.id}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.15, ease: "easeOut" }}
+          >
+            <Page d={d} route={route} />
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

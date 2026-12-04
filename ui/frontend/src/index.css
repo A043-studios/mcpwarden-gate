@@ -94,17 +94,19 @@
 }
 [data-theme="dark"] {
   color-scheme: dark;
-  --background: #0b0b0b;
-  --foreground: #ffffff;
-  --card: #131211;
-  --card-foreground: #ffffff;
-  --muted: #1b1a18;
+  /* Deeper, warmer dark: bg/card contrast creates real depth; beige becomes the
+     primary-button colour in dark mode (brand accent pops, like WIN uses Neongelb). */
+  --background: #0d0c0a;
+  --foreground: #f5f1eb;
+  --card: #1a1816;
+  --card-foreground: #f5f1eb;
+  --muted: #242118;
   --muted-foreground: #aaa49b;
   --accent: #d8cbb6;
   --accent-foreground: #0b0b0b;
-  --primary: #ffffff;
+  --primary: #d8cbb6;
   --primary-foreground: #0b0b0b;
-  --border: #2e2c29;
+  --border: #302c27;
   --input: #8a8580;
   --ring: #d8cbb6;
   --grey: #8a8580;
@@ -118,7 +120,7 @@
   --series-blocked: #e58b80;
   --series-asked: #dbae52;
   --series-other: #8a8580;
-  --chart-1: #ffffff;
+  --chart-1: #f5f1eb;
   --chart-2: #bdb7ad;
   --chart-3: #8a8580;
   --chart-4: #e58b80;
@@ -151,11 +153,11 @@
   --color-chart-3: var(--chart-3);
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
-  /* small rounding, as on www.a043.xyz (2 to 6 px) */
-  --radius-sm: 2px;
-  --radius-md: 3px;
-  --radius-lg: 4px;
-  --radius-xl: 6px;
+  /* rounding — stepped up for a more contemporary look */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
   --font-sans: "Jost Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-label: "Barlow Condensed", "Arial Narrow", ui-sans-serif, system-ui, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -214,12 +216,51 @@
 .recharts-wrapper, .recharts-surface { outline: none; }
 .recharts-wrapper:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 4px; }
 
+/* ---- motion & micro-interaction utilities ---- */
+
+/* Pulsing ring for the "connected" status dot: a soft halo radiates outward */
+@keyframes pulse-ring {
+  0%   { box-shadow: 0 0 0 0 color-mix(in oklab, var(--ok) 55%, transparent); }
+  70%  { box-shadow: 0 0 0 5px transparent; }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+/* Gentle blink for the "connecting" status dot */
+@keyframes dot-blink {
+  0%, 100% { opacity: 1; }
+  50%       { opacity: 0.35; }
+}
+/* Gradient sweep shimmer for skeleton placeholders (richer than opacity-pulse) */
+@keyframes shimmer {
+  0%   { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.dot-pulse { animation: pulse-ring 2.4s ease-out infinite; }
+.dot-blink { animation: dot-blink 1s ease-in-out infinite; }
+.skeleton-shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--muted) 25%,
+    var(--accent) 50%,
+    var(--muted) 75%
+  );
+  background-size: 400% 100%;
+  animation: shimmer 1.8s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
 @media print {
   aside, header button { display: none; }
 }
+/* Inbox approval dialog: frosted-glass backdrop so the pending call card stays readable behind it */
+dialog::backdrop {
+  background: rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
 /* A wide table scrolls sideways inside its card; a shadow at the edge says that there is more (background-attachment:
    local makes the cover scroll with the content, scroll keeps the shadow in place). Plain CSS, no script. */
 .scroll-shadow {

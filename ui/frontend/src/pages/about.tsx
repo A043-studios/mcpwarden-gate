@@ -45,12 +45,6 @@ export function AboutPage({ d }: { d: Dashboard }) {
       </Section>
       <Section id="about-brand" title={A.brandTitle}><p>{A.brand}</p></Section>
       <Section id="about-license" title={A.licenseTitle}><p>{A.license(A.shippedDirect, A.shippedTransitive)}</p></Section>
-      <Section id="about-limits" title={A.limitsTitle}>
-        <ul className="list-disc space-y-1 pl-5">
-          {de.limits.items.map((t) => <li key={t}>{t}</li>)}
-          <li>{d.inbox.enabled ? de.limits.writesInbox : de.limits.readOnly}</li>
-        </ul>
-      </Section>
     </div>
   );
 }

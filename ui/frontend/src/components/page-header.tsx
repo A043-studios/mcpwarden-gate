@@ -1,11 +1,13 @@
-import { Menu, Monitor, Moon, Sun } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import { Check, ChevronDown, Menu, Monitor, Moon, Sun, Users } from "lucide-react";
 import { de } from "@/i18n/de";
 import { formatDateInput } from "@/lib/format";
 import type { ThemePref } from "@/lib/prefs";
 import type { RangeChoice, RangePreset } from "@/lib/range";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Select } from "@/components/ui/select";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
 interface Props {
@@ -25,6 +27,110 @@ interface Props {
 }
 
 const PRESETS: RangePreset[] = ["1h", "24h", "7d", "30d", "all"];
+
+// ── Profile picker ────────────────────────────────────────────────────────────
+
+function ProfilePicker({ value, options, onChange }: {
+  value: string;
+  options: string[];
+  onChange(v: string): void;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const handler = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [open]);
+
+  const label = value || de.header.allProfiles;
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={de.header.profile}
+        className={cn(
+          "label-caps inline-flex h-8 items-center gap-2 rounded-md border border-input bg-background px-3 text-[13px] text-foreground transition-all duration-150 hover:bg-accent hover:text-accent-foreground active:scale-[0.97]",
+          open && "border-ring bg-accent text-accent-foreground",
+        )}
+      >
+        <Users aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+        <span className="max-w-[9rem] truncate">{label}</span>
+        <ChevronDown
+          aria-hidden
+          className={cn(
+            "size-3.5 shrink-0 text-muted-foreground transition-transform duration-200",
+            open && "rotate-180",
+          )}
+        />
+      </button>
+
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            role="listbox"
+            aria-label={de.header.profile}
+            initial={{ opacity: 0, y: -6, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -6, scale: 0.97 }}
+            transition={{ duration: 0.14, ease: "easeOut" }}
+            className="absolute right-0 top-full z-50 mt-1.5 min-w-52 rounded-xl border bg-card/95 p-1 shadow-xl backdrop-blur-sm"
+          >
+            {/* "Alle Profile" */}
+            <button
+              type="button"
+              role="option"
+              aria-selected={value === ""}
+              onClick={() => { onChange(""); setOpen(false); }}
+              className={cn(
+                "flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition-colors hover:bg-accent hover:text-accent-foreground",
+                value === "" && "text-foreground font-medium",
+              )}
+            >
+              <span className="flex size-4 shrink-0 items-center justify-center">
+                {value === "" && <Check aria-hidden className="size-3.5" />}
+              </span>
+              <span className="flex-1 truncate text-left">{de.header.allProfiles}</span>
+            </button>
+
+            {options.length > 0 && (
+              <div className="my-1 h-px bg-border" />
+            )}
+
+            {options.map((name) => (
+              <button
+                key={name}
+                type="button"
+                role="option"
+                aria-selected={value === name}
+                onClick={() => { onChange(name); setOpen(false); }}
+                className={cn(
+                  "flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition-colors hover:bg-accent hover:text-accent-foreground",
+                  value === name && "text-foreground font-medium",
+                )}
+              >
+                <span className="flex size-4 shrink-0 items-center justify-center">
+                  {value === name && <Check aria-hidden className="size-3.5" />}
+                </span>
+                <span className="flex-1 truncate text-left">{name}</span>
+              </button>
+            ))}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+// ── Page header ───────────────────────────────────────────────────────────────
 
 export function PageHeader(p: Props) {
   const current = p.range.kind === "preset" ? p.range.preset : "custom";
@@ -53,13 +159,7 @@ export function PageHeader(p: Props) {
               {PRESETS.map((k) => <ToggleGroupItem key={k} value={k}>{de.header.ranges[k]}</ToggleGroupItem>)}
               <ToggleGroupItem value="custom">{de.header.ranges.custom}</ToggleGroupItem>
             </ToggleGroup>
-            <label className="flex items-center gap-2 text-xs text-muted-foreground">
-              <span className="label-caps text-[13px]">{de.header.profile}</span>
-              <Select value={p.profile} onChange={(e) => p.onProfile(e.target.value)} className="max-w-48 text-foreground">
-                <option value="">{de.header.allProfiles}</option>
-                {p.profiles.map((name) => <option key={name} value={name}>{name}</option>)}
-              </Select>
-            </label>
+            <ProfilePicker value={p.profile} options={p.profiles} onChange={p.onProfile} />
           </>
         ) : null}
 

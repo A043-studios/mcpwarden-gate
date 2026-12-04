@@ -1,4 +1,5 @@
 import { AlertCircle, Info } from "lucide-react";
+import { motion } from "motion/react";
 import { de } from "@/i18n/de";
 import { BAD } from "@/lib/api";
 import type { Failure } from "@/hooks/use-dashboard";
@@ -15,23 +16,35 @@ export function failureText(f: Failure): string {
 
 export function ErrorNotice({ failure, onRetry, missing }: { failure: Failure; onRetry?(): void; missing?: boolean }) {
   return (
-    <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-bad/40 bg-bad-bg px-4 py-3 text-sm text-bad">
+    <motion.div
+      role="alert"
+      initial={{ opacity: 0, scale: 0.98 }}
+      animate={{ opacity: 1, scale: 1 }}
+      transition={{ duration: 0.2, ease: "easeOut" }}
+      className="flex flex-wrap items-center gap-3 rounded-xl border border-bad/40 bg-bad-bg px-4 py-3 text-sm text-bad"
+    >
       <AlertCircle aria-hidden className="size-5 shrink-0" />
       <div className="min-w-0 flex-1">
         <p className="font-semibold">{de.states.errorTitle}</p>
         <p>{missing ? de.states.statsMissing : failureText(failure)}</p>
       </div>
       {onRetry ? <Button variant="outline" size="sm" onClick={onRetry}>{de.states.retry}</Button> : null}
-    </div>
+    </motion.div>
   );
 }
 
 export function InfoNotice({ children, className }: { children: React.ReactNode; className?: string }) {
   return (
-    <p role="status" className={cn("flex items-start gap-2 rounded-xl border bg-muted px-4 py-3 text-sm text-muted-foreground", className)}>
+    <motion.p
+      role="status"
+      initial={{ opacity: 0, y: 4 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.2, ease: "easeOut" }}
+      className={cn("flex items-start gap-2 rounded-xl border bg-muted px-4 py-3 text-sm text-muted-foreground", className)}
+    >
       <Info aria-hidden className="mt-0.5 size-4 shrink-0" />
       <span>{children}</span>
-    </p>
+    </motion.p>
   );
 }
 
