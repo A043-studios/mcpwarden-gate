@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { BadgeCheck, ExternalLink, FileText, Globe, Inbox, LayoutDashboard, Radio, Rows3, Settings, ShieldAlert, ShieldBan, X } from "lucide-react";
+import { BadgeCheck, BookOpen, ExternalLink, FileText, Globe, Inbox, LayoutDashboard, Radio, Rows3, Settings, ShieldAlert, ShieldBan, X } from "lucide-react";
 import { de } from "@/i18n/de";
 import { A043_NAME, A043_URL } from "@/lib/brand";
 import { chainState } from "@/lib/chain";
@@ -19,6 +19,7 @@ const ITEMS: { id: RouteId; icon: typeof Inbox }[] = [
   { id: "inbox", icon: Inbox },
   { id: "quarantine", icon: ShieldAlert },
   { id: "policy", icon: FileText },
+  { id: "setup", icon: BookOpen },
   { id: "settings", icon: Settings },
 ];
 
