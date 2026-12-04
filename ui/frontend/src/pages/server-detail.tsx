@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Dashboard } from "@/hooks/use-dashboard";
 import type { PolicyView, PolicyServer, PolicyTool } from "@/lib/types";
 import { Card, CardContent } from "@/components/ui/card";
@@ -6,6 +6,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { CardSkeleton } from "@/components/states";
 import { getJson, NetError } from "@/lib/api";
 import { serversPost, manageDelete } from "@/lib/manage";
+import { useToast } from "@/components/toast";
 
 interface OAuthStatus {
   has_token: boolean;
@@ -47,6 +48,23 @@ function OAuthSection({ serverName, manageEnabled }: { serverName: string; manag
   const [loading, setLoading] = useState(true);
   const [revoking, setRevoking] = useState(false);
   const [revokeError, setRevokeError] = useState<string | null>(null);
+  const [loginOpen, setLoginOpen] = useState(false);
+  const [loginFields, setLoginFields] = useState({
+    auth_endpoint: "",
+    token_endpoint: "",
+    client_id: "",
+    scope: "",
+  });
+  const [polling, setPolling] = useState(false);
+  const pollingRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const toast = useToast();
+
+  const stopPolling = () => {
+    if (pollingRef.current !== null) {
+      clearInterval(pollingRef.current);
+      pollingRef.current = null;
+    }
+  };
 
   const load = () => {
     setLoading(true);
@@ -55,7 +73,10 @@ function OAuthSection({ serverName, manageEnabled }: { serverName: string; manag
       .catch(() => { setLoading(false); });
   };
 
-  useEffect(load, [serverName]);
+  useEffect(() => {
+    load();
+    return () => { stopPolling(); };
+  }, [serverName]);
 
   const revoke = async () => {
     setRevoking(true);
@@ -67,6 +88,34 @@ function OAuthSection({ serverName, manageEnabled }: { serverName: string; manag
       setRevokeError(e instanceof NetError ? `Fehler ${e.status}` : e instanceof Error ? e.message : "Fehler");
     } finally {
       setRevoking(false);
+    }
+  };
+
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const r = await serversPost(`/api/v1/servers/${serverName}/oauth/start`, loginFields);
+      const res = r as { auth_url?: string };
+      if (res.auth_url) {
+        window.open(res.auth_url, "_blank");
+      }
+      setPolling(true);
+      pollingRef.current = setInterval(() => {
+        void getJson(`/api/v1/servers/${serverName}/oauth`).then((result) => {
+          if (result && typeof result === "object") {
+            const s = result as OAuthStatus;
+            if (s.has_token) {
+              stopPolling();
+              setPolling(false);
+              setStatus(s);
+              setLoginOpen(false);
+              toast.show("Eingeloggt \u2713", "ok");
+            }
+          }
+        }).catch(() => {});
+      }, 3000);
+    } catch (e) {
+      toast.show(e instanceof NetError ? `Fehler ${e.status}` : e instanceof Error ? e.message : "Fehler", "error");
     }
   };
 
@@ -113,6 +162,72 @@ function OAuthSection({ serverName, manageEnabled }: { serverName: string; manag
             >
               {revoking ? "Wird gelöscht …" : "Token löschen"}
             </button>
+          )}
+          {!status?.has_token && manageEnabled && (
+            <div className="flex flex-col gap-2">
+              {!loginOpen ? (
+                <button
+                  type="button"
+                  onClick={() => setLoginOpen(true)}
+                  className="self-start rounded-md bg-foreground px-3 py-1.5 text-xs font-medium text-background"
+                >
+                  🔑 Einloggen
+                </button>
+              ) : (
+                <form onSubmit={(e) => { void handleLogin(e); }} className="flex flex-col gap-2">
+                  <input
+                    type="url"
+                    placeholder="Auth-Endpoint (https://...)"
+                    value={loginFields.auth_endpoint}
+                    onChange={(e) => setLoginFields((f) => ({ ...f, auth_endpoint: e.target.value }))}
+                    required
+                    className="rounded-md border bg-background px-2 py-1.5 text-xs focus:outline-none"
+                  />
+                  <input
+                    type="url"
+                    placeholder="Token-Endpoint (https://...)"
+                    value={loginFields.token_endpoint}
+                    onChange={(e) => setLoginFields((f) => ({ ...f, token_endpoint: e.target.value }))}
+                    required
+                    className="rounded-md border bg-background px-2 py-1.5 text-xs focus:outline-none"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Client-ID"
+                    value={loginFields.client_id}
+                    onChange={(e) => setLoginFields((f) => ({ ...f, client_id: e.target.value }))}
+                    required
+                    className="rounded-md border bg-background px-2 py-1.5 text-xs focus:outline-none"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Scope (optional)"
+                    value={loginFields.scope}
+                    onChange={(e) => setLoginFields((f) => ({ ...f, scope: e.target.value }))}
+                    className="rounded-md border bg-background px-2 py-1.5 text-xs focus:outline-none"
+                  />
+                  <div className="flex gap-2">
+                    {polling ? (
+                      <span className="text-xs text-muted-foreground">Warte auf Token …</span>
+                    ) : (
+                      <button
+                        type="submit"
+                        className="self-start rounded-md bg-foreground px-3 py-1.5 text-xs font-medium text-background"
+                      >
+                        Verbinden →
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => { stopPolling(); setPolling(false); setLoginOpen(false); }}
+                      className="self-start rounded-md border px-3 py-1.5 text-xs font-medium text-muted-foreground"
+                    >
+                      Abbrechen
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
           )}
         </CardContent>
       </Card>
