@@ -30,7 +30,7 @@ export function BlocksPage({ d }: { d: Dashboard }) {
   return (
     <div className="flex flex-col gap-4">
       <PageIntro>{de.blocksPage.intro}</PageIntro>
-      {m.blocks.length === 0 ? <Empty>{de.blocksPage.empty}</Empty> : (
+      {m.blocks.length === 0 ? <Empty>Noch keine Blockierungen — alle Tool-Calls wurden erlaubt.</Empty> : (
         <Card><CardContent>
           <Table label={de.blocksPage.tableLabel}>
             <TableHeader><TableRow><TableHead>{c.control}</TableHead><TableHead className="text-right">{c.count}</TableHead><TableHead>{c.tools}</TableHead><TableHead>{c.reasons}</TableHead></TableRow></TableHeader>
@@ -66,7 +66,7 @@ export function EgressPage({ d }: { d: Dashboard }) {
   return (
     <div className="flex flex-col gap-4">
       <PageIntro>{de.egressPage.intro}</PageIntro>
-      {m.egress.length === 0 ? <Empty>{de.egressPage.empty}</Empty> : (
+      {m.egress.length === 0 ? <Empty>Noch keine ausgehenden Verbindungen aufgezeichnet.</Empty> : (
         <Card><CardContent>
           <Table label={de.egressPage.tableLabel}>
             <TableHeader><TableRow><TableHead>{c.host}</TableHead><TableHead className="text-right">{c.count}</TableHead><TableHead className="text-right">{c.sent}</TableHead><TableHead>{c.allow}</TableHead><TableHead>{c.first}</TableHead></TableRow></TableHeader>
@@ -103,7 +103,7 @@ export function ApprovalsPage({ d }: { d: Dashboard }) {
   return (
     <div className="flex flex-col gap-4">
       <PageIntro>{de.approvalsPage.intro}</PageIntro>
-      {m.approvals.length === 0 ? <Empty>{de.approvalsPage.empty}</Empty> : (
+      {m.approvals.length === 0 ? <Empty>Keine offenen Freigabe-Anfragen.</Empty> : (
         <Card><CardContent>
           <Table label={de.approvalsPage.tableLabel}>
             <TableHeader><TableRow><TableHead>{c.control}</TableHead><TableHead className="text-right">{c.asked}</TableHead><TableHead className="text-right">{c.granted}</TableHead><TableHead className="text-right">{c.stamped}</TableHead><TableHead className="text-right">{c.rate}</TableHead><TableHead>{c.notes}</TableHead></TableRow></TableHeader>

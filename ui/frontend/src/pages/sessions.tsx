@@ -82,7 +82,7 @@ export function SessionsPage({ d }: { d: Dashboard }) {
       <Card>
         <CardContent>
           {model.sessions.length === 0 ? (
-            <p className="grid min-h-24 place-items-center text-sm text-muted-foreground">{de.sessionsPage.empty}</p>
+            <p className="grid min-h-24 place-items-center text-sm text-muted-foreground">Noch keine Sessions — Claude Code läuft noch nicht oder das Gateway ist noch nicht verbunden. Prüfe die Hook-Konfiguration in den Claude-Code-Einstellungen (<code>hooks</code>), um das Gateway einzubinden.</p>
           ) : list.length === 0 ? (
             <p className="grid min-h-24 place-items-center text-sm text-muted-foreground">{de.sessionsPage.noMatch}</p>
           ) : (
