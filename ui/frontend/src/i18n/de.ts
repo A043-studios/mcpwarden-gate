@@ -336,6 +336,13 @@ export const de = {
       cols: { seq: "seq", rel: "Zeit seit Start", event: "Ereignis (Modus)", tool: "Tool", outcome: "Ergebnis", why: "Warum", dur: "Dauer", labels: "Labels vorher → nachher" },
       empty: "Diese Session hat keine Ereignisse im gehaltenen Fenster.",
     },
+    expandToggle: "Details",
+    export: { json: "JSON", csv: "CSV" },
+    filterSearch: "Session-ID oder Profil...",
+    filterErrors: "Fehler",
+    filterBlocked: "Blockiert",
+    filterReset: "Zurücksetzen",
+    filterCount: (shown: number, total: number) => `${shown} von ${total} Sessions`,
   },
   blocksPage: {
     intro: "Je Kontrolle: wie oft sie einen Aufruf blockiert hat, bei welchen Tools und mit welcher Begründung (so wie sie im Log steht).",
@@ -443,6 +450,13 @@ export const de = {
     addHint: "Füge diesen Block in gateway.toml ein, dann: mcpwarden-gate add {name} --policy gateway.toml",
     retry: "Nochmal versuchen",
     close: "Schließen",
+  },
+  overview: {
+    flowTitle: "Request-Flow",
+    costTitle: "Kosten-Schätzung",
+    costPer: "≈ $0.013 pro Tool-Call",
+    costDisclaimer: "Schätzung. Token-Counts nicht in MCP-Logs verfügbar.",
+    costTotal: "Gesamt",
   },
   setupPage: {
     title: "mcpwarden-gate einrichten",
