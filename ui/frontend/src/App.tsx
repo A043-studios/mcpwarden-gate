@@ -27,6 +27,8 @@ import { SessionPage } from "@/pages/session";
 import { SessionsPage } from "@/pages/sessions";
 import { SetupPage } from "@/pages/setup";
 import { SettingsPage } from "@/pages/settings";
+import { PlaygroundPage } from "@/pages/playground";
+import { PolicyDryRunPage } from "@/pages/policy-dryrun";
 
 function Page({ d, route }: { d: Dashboard; route: Route }) {
   switch (route.id) {
@@ -42,6 +44,8 @@ function Page({ d, route }: { d: Dashboard; route: Route }) {
     case "inbox": return <InboxPage d={d} />;
     case "settings": return <SettingsPage d={d} />;
     case "setup": return <SetupPage d={d} />;
+    case "playground": return <PlaygroundPage d={d} />;
+    case "policy-dryrun": return <PolicyDryRunPage d={d} />;
     case "health": return <HealthPage />;
     case "server": return <ServerDetailPage d={d} serverName={route.name} />;
     case "about": return <AboutPage d={d} />;
