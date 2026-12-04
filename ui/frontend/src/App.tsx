@@ -108,7 +108,7 @@ export default function App({ transport, mock }: { transport?: Transport; mock?:
         <a href="#main" className="sr-only z-50 rounded-md bg-primary px-3 py-2 text-primary-foreground focus:not-sr-only focus:fixed focus:left-2 focus:top-2">{de.app.skip}</a>
         <LabelPatternDefs />
         <SeriesPatternDefs />
-        <AppSidebar route={route} model={d.model} conn={d.conn} retryAt={d.retryAt} inboxCount={d.inbox.enabled ? d.inbox.requests.length : null} open={menu} onClose={() => setMenu(false)} />
+        <AppSidebar route={route} model={d.model} conn={d.conn} retryAt={d.retryAt} inboxCount={d.inbox.enabled ? d.inbox.requests.length : null} manageEnabled={d.manageEnabled} open={menu} onClose={() => setMenu(false)} />
         <div className="flex min-w-0 flex-1 flex-col">
           <PageHeader
             title={title} showFilters={overview} range={d.range} onRange={d.setRange} rangeInvalid={!d.resolved.valid} rangeClamped={d.resolved.clamped}

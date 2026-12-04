@@ -97,43 +97,6 @@ export async function getJson(path: string, signal?: AbortSignal): Promise<unkno
   }
 }
 
-export async function postJson(path: string, body: unknown, extraHeaders?: Record<string, string>): Promise<unknown> {
-  let res: Response;
-  try {
-    res = await fetch(path, {
-      ...FETCH_BASE, method: "POST",
-      headers: { ...headers(), "Content-Type": "application/json", Accept: "application/json", ...(extraHeaders ?? {}) },
-      body: JSON.stringify(body),
-    });
-  } catch {
-    throw new NetError(0);
-  }
-  if (!res.ok) throw new NetError(res.status);
-  try {
-    return await res.json();
-  } catch {
-    throw new NetError(-1);
-  }
-}
-
-export async function deleteJson(path: string, extraHeaders?: Record<string, string>): Promise<unknown> {
-  let res: Response;
-  try {
-    res = await fetch(path, {
-      ...FETCH_BASE, method: "DELETE",
-      headers: { ...headers(), Accept: "application/json", ...(extraHeaders ?? {}) },
-    });
-  } catch {
-    throw new NetError(0);
-  }
-  if (!res.ok) throw new NetError(res.status);
-  try {
-    return await res.json();
-  } catch {
-    throw new NetError(-1);
-  }
-}
-
 /** Trades the one-time code for the token (the one endpoint that needs no bearer token). */
 export async function redeemCode(code: string): Promise<boolean> {
   try {
