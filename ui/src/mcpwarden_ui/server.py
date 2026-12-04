@@ -97,10 +97,22 @@ _MANAGE_PROPOSAL_ID = re.compile(r"/api/v1/manage/proposals/([0-9a-f]{32})\Z")
 _SERVER_PATH = re.compile(r"/api/v1/servers/([A-Za-z0-9_-]{1,80})\Z")
 _TOOL_CALL_PATH = re.compile(r"/api/v1/servers/([A-Za-z0-9_-]{1,80})/tool-call\Z")
 _OAUTH_PATH = re.compile(r"/api/v1/servers/([A-Za-z0-9_-]{1,80})/oauth\Z")
+_OAUTH_START_PATH = re.compile(r"/api/v1/servers/([A-Za-z0-9_-]{1,80})/oauth/start\Z")
 MAX_PROBE_POST_BODY = 4096
 MAX_MANAGE_POST_BODY = 16384
 _MANAGE_RATE_LIMIT = 30
 _MANAGE_RATE_WINDOW = 60.0
+
+
+def _build_toml_snippet(name: str, transport: str, trust: str, command: list, url: str) -> str:
+    lines = ["[[servers]]", f'name = "{name}"', f'trust = "{trust}"']
+    if transport == "http":
+        lines.append(f'transport = "http"')
+        lines.append(f'url = "{url}"')
+    else:
+        cmd_parts = ", ".join(f'"{c}"' for c in command)
+        lines.append(f"command = [{cmd_parts}]")
+    return "\n".join(lines) + "\n"
 
 
 def build_response(status: int, body: bytes = b"", *, content_type: str = "application/json",
@@ -306,6 +318,7 @@ class UIServer(ThreadingHTTPServer):
         self._stream_lock = threading.Lock()
         self.streams = 0
         self.counters = {"requests": 0, "errors": 0, "rejected": 0}
+        self._oauth_flows: dict = {}  # state -> {flow, server, token_endpoint, client_id, redirect_uri, created_at}
         self._bind_host = bind_host
         super().__init__((bind_host, port), Handler)
         self.port = self.server_address[1]
@@ -504,6 +517,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._manage_undo(srv, sock, query, headers, send)
                 if method == "POST" and path == "/api/v1/servers/probe":
                     return self._servers_probe(srv, sock, query, headers, send)
+                if method == "POST" and path == "/api/v1/servers/probe-config":
+                    return self._probe_config(srv, sock, query, headers, send)
                 _m = _SERVER_PATH.match(path)
                 if method == "DELETE" and _m:
                     return self._server_delete(srv, sock, _m.group(1), query, headers, send)
@@ -513,10 +528,15 @@ class Handler(BaseHTTPRequestHandler):
                 _m = _OAUTH_PATH.match(path)
                 if method == "DELETE" and _m:
                     return self._server_oauth_revoke(srv, sock, _m.group(1), query, headers, send)
+                _m = _OAUTH_START_PATH.match(path)
+                if method == "POST" and _m:
+                    return self._server_oauth_start(srv, sock, _m.group(1), query, headers, send)
             return send(error_response(405, "method_not_allowed", extra=(("Allow", "GET, HEAD"),)))
         # 3. the API (token) or a static file (no token, no data)
         if path == "/api/v1/handoff":
             return self._handoff(srv, headers, head_only, send)
+        if path == "/api/v1/oauth/callback":
+            return self._oauth_callback(srv, query, head_only, send)
         if path.startswith("/api/") or path == "/api":
             sent = headers.get("authorization", "")
             given = sent[7:] if sent[:7].lower() == "bearer " else ""
@@ -774,6 +794,60 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as exc:
             return send(build_response(200, json.dumps({"ok": False, "error": str(exc)[:500]}).encode()))
 
+    def _probe_config(self, srv: UIServer, sock: socket.socket, query: str, headers: dict, send) -> None:
+        """POST /api/v1/servers/probe-config: probe a new (not-yet-configured) server and return tools + TOML snippet."""
+        if not self._write_guards(srv, query, headers, send): return
+        raw = self._get_body(sock, headers, MAX_PROBE_POST_BODY, send)
+        if raw is None: return
+        try:
+            doc = json.loads(raw.decode("utf-8"))
+        except (ValueError, UnicodeError):
+            return send(error_response(400, "bad_request"))
+        if not isinstance(doc, dict):
+            return send(error_response(400, "bad_request"))
+        name = doc.get("name", "")
+        if not isinstance(name, str) or not (1 <= len(name) <= 80) or not re.fullmatch(r'[A-Za-z0-9_-]+', name):
+            return send(build_response(200, json.dumps({"ok": False, "error": "invalid name"}).encode()))
+        transport = doc.get("transport", "stdio")
+        if transport not in ("stdio", "http"):
+            return send(build_response(200, json.dumps({"ok": False, "error": "invalid transport"}).encode()))
+        trust = doc.get("trust", "third_party")
+        if trust not in ("official", "community", "third_party"):
+            trust = "third_party"
+        command: list = []
+        url: str = ""
+        if transport == "stdio":
+            command = doc.get("command", [])
+            if not isinstance(command, list) or not command or not all(isinstance(c, str) for c in command):
+                return send(build_response(200, json.dumps({"ok": False, "error": "invalid command"}).encode()))
+        else:
+            url = doc.get("url", "")
+            if not isinstance(url, str):
+                return send(build_response(200, json.dumps({"ok": False, "error": "invalid url"}).encode()))
+            if not (url.startswith("https://") or url.startswith("http://127.") or url.startswith("http://localhost")):
+                return send(build_response(200, json.dumps({"ok": False, "error": "invalid url"}).encode()))
+        try:
+            if transport == "stdio":
+                from mcpwarden_gate.stdio import Upstream
+                up = Upstream(name, command, timeout=20.0)
+                try:
+                    up.initialize()
+                    tools = up.list_tools()
+                finally:
+                    up.close()
+            else:
+                from mcpwarden_gate.http_upstream import HttpUpstream
+                up = HttpUpstream(name, url, {}, timeout=20.0)
+                try:
+                    up.initialize()
+                    tools = up.list_tools()
+                finally:
+                    up.close()
+            toml = _build_toml_snippet(name, transport, trust, command, url)
+            return send(build_response(200, json.dumps({"ok": True, "tools": tools, "toml_snippet": toml}).encode()))
+        except Exception as exc:
+            return send(build_response(200, json.dumps({"ok": False, "error": str(exc)[:500]}).encode()))
+
     def _server_delete(self, srv: UIServer, sock: socket.socket, name: str, query: str, headers: dict, send) -> None:
         """DELETE /api/v1/servers/<name>: propose a remove_server op (requires --manage and --policy)."""
         if not self._write_guards(srv, query, headers, send): return
@@ -867,6 +941,100 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as exc:
             return send(error_response(500, "internal_error"))
         return send(build_response(200, b'{"ok":true}'))
+
+    def _server_oauth_start(self, srv: UIServer, sock: socket.socket, name: str, query: str,
+                            headers: dict, send) -> None:
+        """``POST /api/v1/servers/<name>/oauth/start``: begin a PKCE flow for the named server."""
+        if not self._write_guards(srv, query, headers, send):
+            return
+        raw = self._get_body(sock, headers, MAX_PROBE_POST_BODY, send)
+        if raw is None:
+            return
+        try:
+            doc = json.loads(raw.decode("utf-8"))
+        except (ValueError, UnicodeError):
+            return send(error_response(400, "bad_request"))
+        if not isinstance(doc, dict):
+            return send(error_response(400, "bad_request"))
+        auth_endpoint = doc.get("auth_endpoint", "")
+        token_endpoint = doc.get("token_endpoint", "")
+        client_id = doc.get("client_id", "")
+        scope = doc.get("scope", "")
+        if not isinstance(auth_endpoint, str) or not auth_endpoint.startswith("https://"):
+            return send(error_response(400, "bad_request"))
+        if not isinstance(token_endpoint, str) or not token_endpoint.startswith("https://"):
+            return send(error_response(400, "bad_request"))
+        if not isinstance(client_id, str) or not client_id:
+            return send(error_response(400, "bad_request"))
+        if not isinstance(scope, str):
+            scope = ""
+        if srv.policy is None:
+            return send(error_response(503, "no_policy"))
+        server_cfg = srv.policy.servers.get(name)
+        if server_cfg is None:
+            return send(error_response(404, "not_found"))
+        if server_cfg.transport != "http":
+            return send(error_response(400, "not_http"))
+        from mcpwarden_gate.oauth_client import PKCEFlow
+        flow = PKCEFlow()
+        redirect_uri = f"http://127.0.0.1:{srv.port}/api/v1/oauth/callback"
+        auth_url = flow.auth_url(auth_endpoint, client_id, redirect_uri, scope)
+        cutoff = time.time() - 600
+        srv._oauth_flows = {k: v for k, v in srv._oauth_flows.items() if v["created_at"] > cutoff}
+        srv._oauth_flows[flow.state] = {
+            "flow": flow,
+            "server": name,
+            "token_endpoint": token_endpoint,
+            "client_id": client_id,
+            "redirect_uri": redirect_uri,
+            "created_at": time.time(),
+        }
+        body = json.dumps({"auth_url": auth_url, "state": flow.state}).encode("ascii")
+        return send(build_response(200, body))
+
+    def _oauth_callback(self, srv: UIServer, query: str, head_only: bool, send) -> None:
+        """``GET /api/v1/oauth/callback``: OAuth provider redirects here with code+state; no bearer needed."""
+        params = urllib.parse.parse_qs(query)
+        code_list = params.get("code", [])
+        state_list = params.get("state", [])
+        code = code_list[0] if code_list else ""
+        state = state_list[0] if state_list else ""
+
+        def _html(title: str, icon: str, body_html: str) -> bytes:
+            return (
+                f'<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>{title}</title>'
+                '<style>body{font-family:sans-serif;display:flex;align-items:center;justify-content:center;'
+                'height:100vh;margin:0}.card{text-align:center;padding:2rem;border:1px solid #ccc;'
+                'border-radius:8px}</style></head>'
+                f'<body><div class="card"><h1>{icon} {title}</h1>{body_html}'
+                '<p>Du kannst diesen Tab schließen.</p></div></body></html>'
+            ).encode("utf-8")
+
+        entry = srv._oauth_flows.get(state)
+        if not entry or not code:
+            html = _html("Fehler", "\u2717", "<p>Unbekannter State oder fehlender Code.</p>")
+            return send(build_response(400, html, content_type="text/html; charset=utf-8", head_only=head_only))
+        try:
+            from mcpwarden_gate.oauth_client import PKCEFlow, save_token, OAuthError
+            td = entry["flow"].exchange(entry["token_endpoint"], entry["client_id"],
+                                        entry["redirect_uri"], code)
+        except Exception as exc:
+            del srv._oauth_flows[state]
+            msg = str(exc)[:200]
+            html = _html("Fehler", "\u2717", f"<p>Token-Austausch fehlgeschlagen: {msg}</p>")
+            return send(build_response(400, html, content_type="text/html; charset=utf-8", head_only=head_only))
+        del srv._oauth_flows[state]
+        server_name = entry["server"]
+        try:
+            if srv.policy:
+                state_dir = srv.policy.resolved_state_dir()
+                save_token(state_dir, server_name, td)
+        except Exception:
+            html = _html("Warnung", "\u26A0", f"<p>Token f\u00fcr <strong>{server_name}</strong> erhalten, aber nicht gespeichert.</p>")
+            return send(build_response(200, html, content_type="text/html; charset=utf-8", head_only=head_only))
+        html = _html("Angemeldet", "\u2713",
+                     f"<p>Token f\u00fcr <strong>{server_name}</strong> wurde gespeichert.</p>")
+        return send(build_response(200, html, content_type="text/html; charset=utf-8", head_only=head_only))
 
     # ------------------------------------------------------------------ the stream
     def _stream(self, srv: UIServer, sock: socket.socket, head_only: bool, send) -> None:

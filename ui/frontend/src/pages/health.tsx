@@ -4,11 +4,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { de } from "@/i18n/de";
 import { getJson, NetError } from "@/lib/api";
+import { checkManageEnabled } from "@/lib/manage";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { PageIntro } from "@/components/bits";
 import { CardSkeleton } from "@/components/states";
+import { ServerAddWizard } from "@/pages/server-add";
 
 const H = de.healthPage;
 const AUTO_REFRESH_MS = 30_000;
@@ -71,6 +73,12 @@ export function HealthPage() {
   const [checkedAt, setCheckedAt] = useState<Date | null>(null);
   const [nonce, setNonce] = useState(0);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [manageEnabled, setManageEnabled] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
+
+  useEffect(() => {
+    void checkManageEnabled().then(setManageEnabled);
+  }, []);
 
   const refresh = useCallback(() => {
     setNonce((n) => n + 1);
@@ -130,11 +138,19 @@ export function HealthPage() {
         ) : (
           <span />
         )}
-        <Button variant="outline" size="sm" onClick={refresh} disabled={loading}>
-          <RefreshCw aria-hidden className={loading ? "mr-1.5 size-3.5 animate-spin" : "mr-1.5 size-3.5"} />
-          {H.refresh}
-        </Button>
+        <div className="flex items-center gap-2">
+          {manageEnabled && (
+            <Button variant="outline" size="sm" onClick={() => setAddOpen(true)}>
+              + {de.serverAdd.title}
+            </Button>
+          )}
+          <Button variant="outline" size="sm" onClick={refresh} disabled={loading}>
+            <RefreshCw aria-hidden className={loading ? "mr-1.5 size-3.5 animate-spin" : "mr-1.5 size-3.5"} />
+            {H.refresh}
+          </Button>
+        </div>
       </div>
+      {addOpen && <ServerAddWizard onClose={() => setAddOpen(false)} />}
 
       {loading && !result ? <CardSkeleton lines={3} /> : null}
 
