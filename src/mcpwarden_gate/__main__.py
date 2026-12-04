@@ -1277,7 +1277,8 @@ def main(argv: list[str] | None = None) -> int:
     if a.command == "explain":
         return explain_cmd(a, policy_given)
     if a.command == "init":
-        return init_cmd(a, policy_given)
+        from .init_wizard import run_init_wizard
+        return run_init_wizard(a.policy, a.force)
     if a.command == "report":
         try:
             pol = Policy.load(a.policy) if (policy_given or not a.log) else None
