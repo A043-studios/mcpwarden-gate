@@ -1,3 +1,4 @@
+from __future__ import annotations
 """Tests for POST /api/v1/servers/probe-config — validation and TOML snippet generation."""
 import re
 

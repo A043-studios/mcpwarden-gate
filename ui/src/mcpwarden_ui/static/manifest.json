@@ -33,10 +33,10 @@
       "sha256": "fec876d8904abf0f5c15f8f7184039aab246003c799b7187ef73bb4bb44c1ade"
     },
     {
-      "path": "assets/index-CePkDF0u.js",
+      "path": "assets/index-lgGbvZgH.js",
       "content_type": "text/javascript; charset=utf-8",
-      "size": 233607,
-      "sha256": "4dda47505411b528df10a0e9f74c3fd7deec5bf2aba70a27313e730c2f669e07"
+      "size": 244768,
+      "sha256": "13369158098aaf3a62c8d45ac36747841892dfc144bbdccf3e45a7aca4820b21"
     },
     {
       "path": "assets/jost-latin-ext-wght-normal-BDUtSsKd.woff2",
@@ -57,10 +57,10 @@
       "sha256": "6fdeeec54b1df05188b966b61fbe3e635390a4e4a0adba1c9b323b6fc9fe153b"
     },
     {
-      "path": "assets/style-B9dYQKkq.css",
+      "path": "assets/style-BY7MaLp3.css",
       "content_type": "text/css; charset=utf-8",
-      "size": 39755,
-      "sha256": "aa79e11b2332ba8b451d9a7aa436e62853da710a30cd5dcc53ef0a545a2620fb"
+      "size": 41018,
+      "sha256": "c8f72208d4c2ff1657baacf949ec84f9653bd100bb146fa72f1cd60f060ca68a"
     },
     {
       "path": "brand/a43-logo-sm.webp",
@@ -90,7 +90,7 @@
       "path": "index.html",
       "content_type": "text/html; charset=utf-8",
       "size": 1014,
-      "sha256": "3548cd97548e81346d41cef110bfd3e93e22bb594bfb99a37b745f32ed3f64b4"
+      "sha256": "1ed6e600aeff782fc91db2c3de05dbee10ea9497b6187e4da53c202c3e55a2ca"
     },
     {
       "path": "theme-init.js",
