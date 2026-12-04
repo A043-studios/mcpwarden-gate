@@ -14,6 +14,7 @@ import type { Transport } from "@/lib/api";
 import { shortSid } from "@/lib/format";
 import { pageTitle } from "@/lib/title";
 import type { Route } from "@/lib/safe-href";
+import { ToastProvider } from "@/components/toast";
 import { AboutPage } from "@/pages/about";
 import { HealthPage } from "@/pages/health";
 import { InboxPage } from "@/pages/inbox";
@@ -24,6 +25,7 @@ import { PolicyPage } from "@/pages/policy";
 import { ServerDetailPage } from "@/pages/server-detail";
 import { SessionPage } from "@/pages/session";
 import { SessionsPage } from "@/pages/sessions";
+import { SetupPage } from "@/pages/setup";
 import { SettingsPage } from "@/pages/settings";
 
 function Page({ d, route }: { d: Dashboard; route: Route }) {
@@ -39,6 +41,7 @@ function Page({ d, route }: { d: Dashboard; route: Route }) {
     case "policy": return <PolicyPage d={d} />;
     case "inbox": return <InboxPage d={d} />;
     case "settings": return <SettingsPage d={d} />;
+    case "setup": return <SetupPage d={d} />;
     case "health": return <HealthPage />;
     case "server": return <ServerDetailPage d={d} serverName={route.name} />;
     case "about": return <AboutPage d={d} />;
@@ -100,27 +103,29 @@ export default function App({ transport, mock }: { transport?: Transport; mock?:
   const overview = route.id === "overview";
 
   return (
-    <div className="flex min-h-svh">
-      <a href="#main" className="sr-only z-50 rounded-md bg-primary px-3 py-2 text-primary-foreground focus:not-sr-only focus:fixed focus:left-2 focus:top-2">{de.app.skip}</a>
-      <LabelPatternDefs />
-      <SeriesPatternDefs />
-      <AppSidebar route={route} model={d.model} conn={d.conn} retryAt={d.retryAt} inboxCount={d.inbox.enabled ? d.inbox.requests.length : null} open={menu} onClose={() => setMenu(false)} />
-      <div className="flex min-w-0 flex-1 flex-col">
-        <PageHeader
-          title={title} showFilters={overview} range={d.range} onRange={d.setRange} rangeInvalid={!d.resolved.valid} rangeClamped={d.resolved.clamped}
-          profile={d.profile} profiles={d.profiles} onProfile={d.setProfile} theme={theme} onTheme={setTheme} onMenu={() => setMenu((v) => !v)} menuOpen={menu}
-        />
-        <main id="main" ref={main} tabIndex={-1} className="flex-1 px-4 py-5 outline-none lg:px-8">
-          <div className="mx-auto flex max-w-[1400px] flex-col gap-4">
-            {mock !== undefined ? <InfoNotice>{de.states.mockBanner}</InfoNotice> : null}
-            {d.fatal ? (
-              <p role="alert" className="rounded-xl border border-bad/40 bg-bad-bg px-4 py-3 text-sm text-bad">{d.fatal}</p>
-            ) : (
-              <Frame d={d} route={route} />
-            )}
-          </div>
-        </main>
+    <ToastProvider>
+      <div className="flex min-h-svh">
+        <a href="#main" className="sr-only z-50 rounded-md bg-primary px-3 py-2 text-primary-foreground focus:not-sr-only focus:fixed focus:left-2 focus:top-2">{de.app.skip}</a>
+        <LabelPatternDefs />
+        <SeriesPatternDefs />
+        <AppSidebar route={route} model={d.model} conn={d.conn} retryAt={d.retryAt} inboxCount={d.inbox.enabled ? d.inbox.requests.length : null} open={menu} onClose={() => setMenu(false)} />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <PageHeader
+            title={title} showFilters={overview} range={d.range} onRange={d.setRange} rangeInvalid={!d.resolved.valid} rangeClamped={d.resolved.clamped}
+            profile={d.profile} profiles={d.profiles} onProfile={d.setProfile} theme={theme} onTheme={setTheme} onMenu={() => setMenu((v) => !v)} menuOpen={menu}
+          />
+          <main id="main" ref={main} tabIndex={-1} className="flex-1 px-4 py-5 outline-none lg:px-8">
+            <div className="mx-auto flex max-w-[1400px] flex-col gap-4">
+              {mock !== undefined ? <InfoNotice>{de.states.mockBanner}</InfoNotice> : null}
+              {d.fatal ? (
+                <p role="alert" className="rounded-xl border border-bad/40 bg-bad-bg px-4 py-3 text-sm text-bad">{d.fatal}</p>
+              ) : (
+                <Frame d={d} route={route} />
+              )}
+            </div>
+          </main>
+        </div>
       </div>
-    </div>
+    </ToastProvider>
   );
 }

@@ -17,14 +17,14 @@ export function anchorHref(anchor: unknown): string | undefined {
   return validAnchor(anchor) ? `#${anchor}` : undefined;
 }
 
-export const ROUTES = ["overview", "live", "sessions", "blocks", "egress", "approvals", "inbox", "quarantine", "policy", "settings", "health", "about"] as const;
+export const ROUTES = ["overview", "live", "sessions", "blocks", "egress", "approvals", "inbox", "quarantine", "policy", "settings", "health", "about", "setup"] as const;
 export type RouteId = (typeof ROUTES)[number];
 export type Route = { id: RouteId } | { id: "session"; sid: string; anchor?: string } | { id: "server"; name: string };
 
 const ROUTE_HASH: Record<RouteId, string> = {
   overview: "#/", live: "#/live", sessions: "#/sessions", blocks: "#/blocks", egress: "#/egress",
   approvals: "#/approvals", inbox: "#/inbox", quarantine: "#/quarantine", policy: "#/policy",
-  settings: "#/settings", health: "#/health", about: "#/about",
+  settings: "#/settings", health: "#/health", about: "#/about", setup: "#/setup",
 };
 export function routeHref(id: RouteId): string {
   return ROUTE_HASH[id];

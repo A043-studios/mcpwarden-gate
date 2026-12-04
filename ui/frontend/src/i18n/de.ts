@@ -8,6 +8,7 @@ export const de = {
     overview: "Übersicht", live: "Live", sessions: "Sessions", blocks: "Blockierungen", egress: "Ziele",
     approvals: "Freigaben", inbox: "Inbox", quarantine: "Quarantäne", policy: "Policy",
     settings: "Einstellungen", health: "Server-Health", about: "Über das Projekt",
+    setup: "Setup",
     inboxOpen: "offene Anfragen:",
     open: "Menü öffnen", close: "Menü schließen", collapse: "Seitenleiste einklappen",
   },
@@ -37,7 +38,7 @@ export const de = {
     overview: "Übersicht", live: "Live", sessions: "Sessions", blocks: "Blockierungen", egress: "Ziele",
     approvals: "Freigaben", inbox: "Inbox", quarantine: "Quarantäne", policy: "Policy",
     settings: "Einstellungen", health: "Server-Health", server: "Server",
-    about: "Über das Projekt", session: "Session",
+    about: "Über das Projekt", session: "Session", setup: "Einrichtung",
   },
   chain: {
     heading: { ok: "Chain-Status: ok", warn: "Chain-Status: ok, mit Hinweisen", broken: "Chain-Status: GEBROCHEN", unknown: "Chain-Status: unbekannt" },
@@ -422,6 +423,16 @@ export const de = {
     colServer: "Server", colTransport: "Transport", colStatus: "Status", colDetail: "Meldung",
   },
   common: { yes: "ja", no: "nein", none: "keine", total: "gesamt", empty: "(leer)", noReason: "(keine Begründung)" },
+  setupPage: {
+    title: "mcpwarden-gate einrichten",
+    lead: "Verbinde Claude Code mit dem Gateway — in 4 Schritten.",
+    step1: { label: "Gateway starten", desc: "Starte das Gateway mit deiner Policy-Datei. Das Gateway prüft dann alle Tool-Calls gegen die Policy und schreibt ein Audit-Log." },
+    step2: { label: "Hook einrichten", desc: "Füge den folgenden Eintrag in deine ~/.claude/settings.json ein. Der Hook leitet alle Tool-Aufrufe von Claude Code durch das Gateway." },
+    step3: { label: "Verbindung prüfen", desc: "Prüfe, ob das Gateway läuft und erreichbar ist.", btnCheck: "Verbindung prüfen", ok: "Gateway erreichbar", error: "Gateway nicht erreichbar" },
+    step4: { label: "Dashboard öffnen", done: "Alles bereit. Claude Code sendet jetzt alle Tool-Calls durch das Gateway. Du siehst sie im Dashboard unter Sessions." },
+    copyBtn: "Kopieren",
+    copied: "Kopiert",
+  },
 } as const;
 
 export type Strings = typeof de;
