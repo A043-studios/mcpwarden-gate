@@ -4,6 +4,9 @@ import { shortSid } from "@/lib/format";
 import type { Route } from "@/lib/safe-href";
 
 export function pageTitle(route: Route): string {
-  const name = route.id === "session" ? `${de.pages.session} ${shortSid(route.sid)}` : de.pages[route.id]; // sid: checked hex
+  let name: string;
+  if (route.id === "session") name = `${de.pages.session} ${shortSid(route.sid)}`;
+  else if (route.id === "server") name = `${de.pages.server} ${route.name}`;
+  else name = de.pages[route.id];
   return `${name} · ${de.app.name}`;
 }

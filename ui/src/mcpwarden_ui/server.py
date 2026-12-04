@@ -35,6 +35,10 @@ import threading
 import time
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
 from pathlib import Path
 
 from mcpwarden_gate.inbox import DecisionError, load_json
@@ -88,6 +92,15 @@ _DECISION_PATH = re.compile(r"/api/v1/inbox/([^/?#]{0,80})/decision\Z")
 _REQUEST_ID = re.compile(r"[0-9a-f]{32}\Z")
 MAX_POST_BODY = 1024
 _DECISION_STATUS = {"expired": 410, "not_found": 404, "already_decided": 409, "bad_request": 400, "unavailable": 503}
+_MANAGE_PROPOSAL_APPLY = re.compile(r"/api/v1/manage/proposals/([0-9a-f]{32})/apply\Z")
+_MANAGE_PROPOSAL_ID = re.compile(r"/api/v1/manage/proposals/([0-9a-f]{32})\Z")
+_SERVER_PATH = re.compile(r"/api/v1/servers/([A-Za-z0-9_-]{1,80})\Z")
+_TOOL_CALL_PATH = re.compile(r"/api/v1/servers/([A-Za-z0-9_-]{1,80})/tool-call\Z")
+_OAUTH_PATH = re.compile(r"/api/v1/servers/([A-Za-z0-9_-]{1,80})/oauth\Z")
+MAX_PROBE_POST_BODY = 4096
+MAX_MANAGE_POST_BODY = 16384
+_MANAGE_RATE_LIMIT = 30
+_MANAGE_RATE_WINDOW = 60.0
 
 
 def build_response(status: int, body: bytes = b"", *, content_type: str = "application/json",
@@ -109,6 +122,21 @@ def build_response(status: int, body: bytes = b"", *, content_type: str = "appli
 
 def error_response(status: int, code: str, *, extra: tuple = (), head_only: bool = False) -> bytes:
     return build_response(status, json.dumps({"error": code}).encode("ascii"), extra=extra, head_only=head_only)
+
+
+def _manage_err(exc) -> bytes:
+    return error_response(getattr(exc, "http", 400), getattr(exc, "code", "manage_error"))
+
+
+def _proposal_dict(p) -> dict:
+    return {"id": p.id, "base_sha256": p.base_sha256, "new_sha256": p.new_sha256,
+            "changes": p.changes, "notes": p.notes, "widening": p.widening, "unrated": p.unrated,
+            "display_sha256": p.display_sha256, "confirm": p.confirm, "confirm_reason": p.confirm_reason,
+            "expires_in_s": p.expires_in_s, "command": p.command}
+
+
+def _escalation_dict(e) -> dict:
+    return {"n": e.n, "z": e.z}
 
 
 class StaticError(Exception):
@@ -260,7 +288,7 @@ class UIServer(ThreadingHTTPServer):
 
     def __init__(self, port: int, hub: api.Hub, token: str, policy_json: bytes, handoff: Handoff | None = None,
                  inbox: InboxService | None = None, static: dict[str, tuple[bytes, str]] | None = None,
-                 *, bind_host: str = "127.0.0.1"):
+                 *, bind_host: str = "127.0.0.1", manage=None, policy=None):
         if port and port_taken(port):
             raise OSError(errno.EADDRINUSE, "Address already in use")
         self.hub = hub
@@ -268,6 +296,11 @@ class UIServer(ThreadingHTTPServer):
         self.handoff = handoff
         self.token = token.encode("ascii")
         self.policy_json = policy_json
+        self.policy = policy                                     # config.Policy | None; updated after apply/undo
+        self.manage = manage                                     # manage.Manager | None; None means read-only
+        self.csrf = secrets.token_urlsafe(16)                   # CSRF token for --manage write endpoints
+        self._rate: list[float] = []
+        self._rate_lock = threading.Lock()
         self.static = static if static is not None else load_static()   # StaticError: nothing is served
         self._slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
         self._stream_lock = threading.Lock()
@@ -318,6 +351,16 @@ class UIServer(ThreadingHTTPServer):
 
     def handle_error(self, request, client_address):             # no traceback, no address on stderr
         self.counters["errors"] += 1
+
+    def _rate_ok(self) -> bool:
+        """True when the write-rate limit has not been reached (at most _MANAGE_RATE_LIMIT per _MANAGE_RATE_WINDOW)."""
+        now = time.monotonic()
+        with self._rate_lock:
+            self._rate = [t for t in self._rate if now - t < _MANAGE_RATE_WINDOW]
+            if len(self._rate) >= _MANAGE_RATE_LIMIT:
+                return False
+            self._rate.append(now)
+            return True
 
     def shutdown_all(self) -> None:
         self.hub.close()                                         # wakes the streams: they end by themselves
@@ -437,15 +480,40 @@ class Handler(BaseHTTPRequestHandler):
             return send(error_response(403, "forbidden", head_only=head_only))
         if headers.get("sec-fetch-site", "").lower() == "cross-site":
             return send(error_response(403, "forbidden", head_only=head_only))
-        # 2. the method: only GET and HEAD, and with --inbox the one decision endpoint
+        # 2. the method: GET/HEAD always; POST and DELETE only on specific write endpoints
         path, _, query = target.partition("?")
         if method not in ("GET", "HEAD"):
-            m = _DECISION_PATH.match(path) if (srv.inbox is not None and method == "POST") else None
-            if m is None:
-                if srv.inbox is not None and method == "POST" and (path == "/api/v1/inbox" or path.startswith("/api/v1/inbox/")):
-                    return send(error_response(404, "not_found"))        # no such route under the inbox
-                return send(error_response(405, "method_not_allowed", extra=(("Allow", "GET, HEAD"),)))
-            return self._decision(srv, sock, m.group(1), query, headers, send)
+            # inbox decision (only with --inbox)
+            if srv.inbox is not None and method == "POST":
+                m = _DECISION_PATH.match(path)
+                if m is not None:
+                    return self._decision(srv, sock, m.group(1), query, headers, send)
+                if path == "/api/v1/inbox" or path.startswith("/api/v1/inbox/"):
+                    return send(error_response(404, "not_found"))
+            # manage write endpoints (only with --manage)
+            if srv.manage is not None:
+                if method == "POST" and path == "/api/v1/manage/proposals":
+                    return self._manage_propose(srv, sock, query, headers, send)
+                _m = _MANAGE_PROPOSAL_APPLY.match(path)
+                if method == "POST" and _m:
+                    return self._manage_apply(srv, sock, _m.group(1), query, headers, send)
+                _m = _MANAGE_PROPOSAL_ID.match(path)
+                if method == "DELETE" and _m:
+                    return self._manage_discard(srv, sock, _m.group(1), query, headers, send)
+                if method == "POST" and path == "/api/v1/manage/undo":
+                    return self._manage_undo(srv, sock, query, headers, send)
+                if method == "POST" and path == "/api/v1/servers/probe":
+                    return self._servers_probe(srv, sock, query, headers, send)
+                _m = _SERVER_PATH.match(path)
+                if method == "DELETE" and _m:
+                    return self._server_delete(srv, sock, _m.group(1), query, headers, send)
+                _m = _TOOL_CALL_PATH.match(path)
+                if method == "POST" and _m:
+                    return self._tool_call(srv, sock, _m.group(1), query, headers, send)
+                _m = _OAUTH_PATH.match(path)
+                if method == "DELETE" and _m:
+                    return self._server_oauth_revoke(srv, sock, _m.group(1), query, headers, send)
+            return send(error_response(405, "method_not_allowed", extra=(("Allow", "GET, HEAD"),)))
         # 3. the API (token) or a static file (no token, no data)
         if path == "/api/v1/handoff":
             return self._handoff(srv, headers, head_only, send)
@@ -457,6 +525,14 @@ class Handler(BaseHTTPRequestHandler):
                                            head_only=head_only))
             if path == "/api/v1/stream":
                 return self._stream(srv, sock, head_only, send)
+            if srv.manage is not None:
+                if path == "/api/v1/manage/csrf":
+                    return self._manage_csrf(srv, head_only, send)
+                if path == "/api/v1/manage/state":
+                    return self._manage_state(srv, head_only, send)
+            _m = _OAUTH_PATH.match(path)
+            if _m:
+                return self._server_oauth_status(srv, _m.group(1), head_only, send)
             try:
                 body = api.route(srv.hub, srv.policy_json, path, query, srv.inbox)
             except api.ApiError as exc:
@@ -535,6 +611,262 @@ class Handler(BaseHTTPRequestHandler):
         if srv.handoff is None or not srv.handoff.redeem(headers.get("x-handoff")):
             return send(error_response(401, "unauthorized", extra=(("WWW-Authenticate", "Bearer"),)))
         return send(build_response(200, json.dumps({"token": srv.token.decode("ascii")}).encode("ascii")))
+
+    # ------------------------------------------------------------------ write guard helpers
+    def _write_guards(self, srv: UIServer, query: str, headers: dict, send) -> bool:
+        """Origin, bearer token, CSRF, no-query, rate limit. Returns True on pass, False after sending error."""
+        host = headers.get("host", "").lower()
+        if headers.get("origin", "").lower() != f"http://{host}":
+            send(error_response(403, "forbidden"))
+            return False
+        sent = headers.get("authorization", "")
+        given = sent[7:] if sent[:7].lower() == "bearer " else ""
+        if not hmac.compare_digest(given.encode("latin-1", "replace"), srv.token):
+            send(error_response(401, "unauthorized", extra=(("WWW-Authenticate", "Bearer"),)))
+            return False
+        if not hmac.compare_digest(headers.get("x-mwg-csrf", "").encode("latin-1", "replace"),
+                                   srv.csrf.encode("ascii")):
+            send(error_response(403, "forbidden"))
+            return False
+        if query:
+            send(error_response(400, "bad_request"))
+            return False
+        if not srv._rate_ok():
+            send(error_response(429, "too_many_requests", extra=(("Retry-After", "1"),)))
+            return False
+        return True
+
+    def _get_body(self, sock: socket.socket, headers: dict, max_body: int, send) -> bytes | None:
+        """Content-Type + Content-Length validation, then body read. Returns bytes or None (error sent or client gone)."""
+        if headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+            send(error_response(415, "unsupported_media_type"))
+            return None
+        length = headers.get("content-length", "")
+        if ("transfer-encoding" in headers or not (length.isascii() and length.isdigit())
+                or len(length) > 7 or int(length) > max_body):
+            send(error_response(400, "bad_request"))
+            return None
+        return self._read_body(sock, int(length))                # None if client gone (no error needed)
+
+    def _reload_policy(self, srv: UIServer) -> None:
+        """Reload policy and policy_json after a successful apply/undo."""
+        try:
+            from mcpwarden_gate.config import Policy
+            from . import policyview
+            new_policy = Policy.load(srv.manage._policy_arg)
+            srv.policy = new_policy
+            srv.policy_json = api.dumps(policyview.summarize(new_policy))
+        except Exception:
+            pass                                                  # stale view is better than a 500
+
+    # ------------------------------------------------------------------ manage GET endpoints
+    def _manage_csrf(self, srv: UIServer, head_only: bool, send) -> None:
+        body = json.dumps({"csrf": srv.csrf}).encode("ascii")
+        return send(build_response(200, body, head_only=head_only))
+
+    def _manage_state(self, srv: UIServer, head_only: bool, send) -> None:
+        try:
+            from mcpwarden_gate.manage import ManageError
+            sha = srv.manage.policy_sha256
+            proposals = [_proposal_dict(p) for p in srv.manage.list_proposals()]
+            esc = _escalation_dict(srv.manage.escalation_state())
+            body = json.dumps({"policy_sha256": sha, "proposals": proposals, "escalation": esc}).encode()
+            return send(build_response(200, body, head_only=head_only))
+        except Exception as exc:
+            from mcpwarden_gate.manage import ManageError
+            if isinstance(exc, ManageError):
+                return send(_manage_err(exc))
+            return send(error_response(500, "internal", head_only=head_only))
+
+    # ------------------------------------------------------------------ manage write endpoints
+    def _manage_propose(self, srv: UIServer, sock: socket.socket, query: str, headers: dict, send) -> None:
+        if not self._write_guards(srv, query, headers, send): return
+        raw = self._get_body(sock, headers, MAX_MANAGE_POST_BODY, send)
+        if raw is None: return
+        try:
+            doc = json.loads(raw.decode("utf-8"))
+        except (ValueError, UnicodeError):
+            return send(error_response(400, "bad_request"))
+        if not isinstance(doc, dict) or not isinstance(doc.get("base_sha256"), str) or not isinstance(doc.get("ops"), list):
+            return send(error_response(400, "bad_request"))
+        try:
+            from mcpwarden_gate.manage import ManageError
+            p = srv.manage.propose(doc["base_sha256"], doc["ops"])
+            return send(build_response(200, json.dumps({"proposal": _proposal_dict(p)}).encode()))
+        except ManageError as exc:
+            return send(_manage_err(exc))
+        except Exception:
+            return send(error_response(500, "internal"))
+
+    def _manage_apply(self, srv: UIServer, sock: socket.socket, rid: str, query: str, headers: dict, send) -> None:
+        if not self._write_guards(srv, query, headers, send): return
+        raw = self._get_body(sock, headers, MAX_MANAGE_POST_BODY, send)
+        if raw is None: return
+        try:
+            doc = json.loads(raw.decode("utf-8"))
+        except (ValueError, UnicodeError):
+            return send(error_response(400, "bad_request"))
+        if not isinstance(doc, dict) or not isinstance(doc.get("display_sha256"), str):
+            return send(error_response(400, "bad_request"))
+        try:
+            from mcpwarden_gate.manage import ManageError
+            result = srv.manage.apply(rid, doc["display_sha256"])
+            self._reload_policy(srv)
+            return send(build_response(200, json.dumps({"ok": True, "new_sha256": result.new_sha256}).encode()))
+        except ManageError as exc:
+            return send(_manage_err(exc))
+        except Exception:
+            return send(error_response(500, "internal"))
+
+    def _manage_discard(self, srv: UIServer, sock: socket.socket, rid: str, query: str, headers: dict, send) -> None:
+        if not self._write_guards(srv, query, headers, send): return
+        # DELETE: no body required
+        try:
+            from mcpwarden_gate.manage import ManageError
+            srv.manage.discard(rid)
+            return send(build_response(200, b'{"ok":true}'))
+        except ManageError as exc:
+            return send(_manage_err(exc))
+        except Exception:
+            return send(error_response(500, "internal"))
+
+    def _manage_undo(self, srv: UIServer, sock: socket.socket, query: str, headers: dict, send) -> None:
+        if not self._write_guards(srv, query, headers, send): return
+        raw = self._get_body(sock, headers, 128, send)
+        if raw is None: return
+        try:
+            from mcpwarden_gate.manage import ManageError
+            p = srv.manage.undo()
+            self._reload_policy(srv)
+            return send(build_response(200, json.dumps({"proposal": _proposal_dict(p)}).encode()))
+        except ManageError as exc:
+            return send(_manage_err(exc))
+        except Exception:
+            return send(error_response(500, "internal"))
+
+    # ------------------------------------------------------------------ server management endpoints
+    def _servers_probe(self, srv: UIServer, sock: socket.socket, query: str, headers: dict, send) -> None:
+        if not self._write_guards(srv, query, headers, send): return
+        raw = self._get_body(sock, headers, MAX_PROBE_POST_BODY, send)
+        if raw is None: return
+        try:
+            doc = json.loads(raw.decode("utf-8"))
+        except (ValueError, UnicodeError):
+            return send(error_response(400, "bad_request"))
+        if not isinstance(doc, dict) or not isinstance(doc.get("name"), str):
+            return send(error_response(400, "bad_request"))
+        name = doc["name"]
+        if srv.policy is None:
+            return send(error_response(503, "no_policy"))
+        server_cfg = srv.policy.servers.get(name)
+        if server_cfg is None:
+            return send(error_response(404, "not_found"))
+        try:
+            from mcpwarden_gate.stdio import Upstream
+            up = Upstream(name, server_cfg.command, env=server_cfg.env, cwd=str(srv.policy.base_dir),
+                          env_passthrough=server_cfg.env_passthrough, timeout=30.0)
+            try:
+                up.initialize()
+                tools = up.list_tools()
+            finally:
+                up.close()
+            return send(build_response(200, json.dumps({"ok": True, "tools": tools}).encode()))
+        except Exception as exc:
+            return send(build_response(200, json.dumps({"ok": False, "error": str(exc)[:500]}).encode()))
+
+    def _server_delete(self, srv: UIServer, sock: socket.socket, name: str, query: str, headers: dict, send) -> None:
+        """DELETE /api/v1/servers/<name>: propose a remove_server op (requires --manage and --policy)."""
+        if not self._write_guards(srv, query, headers, send): return
+        # DELETE: no body required; name already validated by the path regex
+        try:
+            from mcpwarden_gate.manage import ManageError
+            sha = srv.manage.policy_sha256
+            p = srv.manage.propose(sha, [{"op": "remove_server", "server": name}])
+            return send(build_response(200, json.dumps({"proposal": _proposal_dict(p)}).encode()))
+        except ManageError as exc:
+            return send(_manage_err(exc))
+        except Exception:
+            return send(error_response(500, "internal"))
+
+    def _tool_call(self, srv: UIServer, sock: socket.socket, name: str, query: str, headers: dict, send) -> None:
+        """POST /api/v1/servers/<name>/tool-call: start the server, call one tool, return result."""
+        if not self._write_guards(srv, query, headers, send): return
+        raw = self._get_body(sock, headers, MAX_PROBE_POST_BODY, send)
+        if raw is None: return
+        try:
+            doc = json.loads(raw.decode("utf-8"))
+        except (ValueError, UnicodeError):
+            return send(error_response(400, "bad_request"))
+        if (not isinstance(doc, dict) or not isinstance(doc.get("tool"), str)
+                or not isinstance(doc.get("arguments"), dict)):
+            return send(error_response(400, "bad_request"))
+        if srv.policy is None:
+            return send(error_response(503, "no_policy"))
+        server_cfg = srv.policy.servers.get(name)
+        if server_cfg is None:
+            return send(error_response(404, "not_found"))
+        try:
+            from mcpwarden_gate.stdio import Upstream, RpcError
+            up = Upstream(name, server_cfg.command, env=server_cfg.env, cwd=str(srv.policy.base_dir),
+                          env_passthrough=server_cfg.env_passthrough, timeout=30.0)
+            try:
+                up.initialize()
+                result = up.request("tools/call", {"name": doc["tool"], "arguments": doc["arguments"]})
+            finally:
+                up.close()
+            return send(build_response(200, json.dumps({"ok": True, "result": result}).encode()))
+        except Exception as exc:
+            from mcpwarden_gate.stdio import RpcError
+            msg = exc.message if isinstance(exc, RpcError) else str(exc)[:500]
+            return send(build_response(200, json.dumps({"ok": False, "error": msg}).encode()))
+
+    # ------------------------------------------------------------------ OAuth status / revoke
+    def _server_oauth_status(self, srv: UIServer, name: str, head_only: bool, send) -> None:
+        """``GET /api/v1/servers/<name>/oauth``: OAuth token status for a server (read-only, no --manage needed)."""
+        if srv.policy is None:
+            return send(error_response(503, "no_policy", head_only=head_only))
+        if name not in srv.policy.servers:
+            return send(error_response(404, "not_found", head_only=head_only))
+        try:
+            state_dir = srv.policy.resolved_state_dir()
+        except Exception:
+            # No state_dir configured: respond with no token rather than an error
+            body = json.dumps({"has_token": False}).encode()
+            return send(build_response(200, body, head_only=head_only))
+        try:
+            from mcpwarden_gate import oauth_client
+            td = oauth_client.get_token(state_dir, name)
+        except Exception:
+            body = json.dumps({"has_token": False}).encode()
+            return send(build_response(200, body, head_only=head_only))
+        if td is None:
+            body = json.dumps({"has_token": False}).encode()
+        else:
+            expired = oauth_client.is_expired(td)
+            expires_at = td.expires_at if td.expires_at != 0.0 else None
+            body = json.dumps({"has_token": True, "expired": expired,
+                               "expires_at": expires_at, "scope": td.scope}).encode()
+        return send(build_response(200, body, head_only=head_only))
+
+    def _server_oauth_revoke(self, srv: UIServer, sock: socket.socket, name: str, query: str,
+                             headers: dict, send) -> None:
+        """``DELETE /api/v1/servers/<name>/oauth``: revoke/delete the stored OAuth token (requires --manage)."""
+        if not self._write_guards(srv, sock, query, headers, send):
+            return
+        if srv.policy is None:
+            return send(error_response(503, "no_policy"))
+        if name not in srv.policy.servers:
+            return send(error_response(404, "not_found"))
+        try:
+            state_dir = srv.policy.resolved_state_dir()
+        except Exception:
+            return send(error_response(503, "no_state_dir"))
+        try:
+            from mcpwarden_gate import oauth_client
+            oauth_client.delete_token(state_dir, name)
+        except Exception as exc:
+            return send(error_response(500, "internal_error"))
+        return send(build_response(200, b'{"ok":true}'))
 
     # ------------------------------------------------------------------ the stream
     def _stream(self, srv: UIServer, sock: socket.socket, head_only: bool, send) -> None:
