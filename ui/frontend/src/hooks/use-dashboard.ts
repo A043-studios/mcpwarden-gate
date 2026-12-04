@@ -25,7 +25,6 @@ export interface Dashboard {
   statsLoading: boolean;
   readErrors: number;
   inbox: InboxState; // enabled only when the server runs with --inbox
-  manageEnabled: boolean; // enabled only when the server runs with --manage
   transport: Transport;
   /** Rises with every stream hint and with reload(): data that is read on demand (events, policy) reads again. */
   version: number;
@@ -43,6 +42,8 @@ export interface Dashboard {
   setProfile(p: string): void;
   profiles: string[];
   reload(): void;
+  /** True when the server runs with --manage (the write layer is active). */
+  manageEnabled: boolean;
 }
 
 const failure = (e: unknown): Failure => ({ status: e instanceof NetError ? e.status : -1 });
@@ -66,8 +67,6 @@ export function useDashboard(transport: Transport = realTransport, mock = false,
   // the stream says it: with --inbox every hint carries {inbox: {pending}}. Without it the page never asks (a 404 would
   // show up as an error line in the browser console)
   const inboxOn = useRef(false);
-  const [manageEnabled, setManageEnabled] = useState(false);
-  const manageChecked = useRef(false);
   const [dataEpoch, setDataEpoch] = useState(0);
   const [range, setRangeState] = useState<RangeChoice>({ kind: "preset", preset: "7d" });
   const rangeSettled = useRef(false); // true once the person chose a range or the default was judged against the log
@@ -77,6 +76,7 @@ export function useDashboard(transport: Transport = realTransport, mock = false,
   const [ready, setReady] = useState(mock);
   const [epoch, setEpoch] = useState(0); // a new credential
   const [nonce, setNonce] = useState(0); // bumped by every stream hint and by reload()
+  const [manageEnabled, setManageEnabled] = useState(false);
 
   const firstTs = typeof model?.summary.first_ts === "number" ? model.summary.first_ts : null;
   // the first model decides the default range once: a log whose newest record is old would open on an empty overview
@@ -116,8 +116,6 @@ export function useDashboard(transport: Transport = realTransport, mock = false,
         setFatal(null); setModel(null); setStats(null); setModelError(null); setStatsError(null); setConn("connecting");
         setInbox({ enabled: false, requests: [], invalid: 0, error: 0 });
         inboxOn.current = false;
-        setManageEnabled(false);
-        manageChecked.current = false;
         modelSig.current = "";
         setReady(true);
         setEpoch((e) => e + 1);
@@ -144,13 +142,6 @@ export function useDashboard(transport: Transport = realTransport, mock = false,
   }, [ready, mock, epoch]);
   useEffect(() => { if (mock) setConn("connected"); }, [mock]);
 
-  // ---- manage detection (once per ready/epoch: GET /api/v1/manage/csrf → 200 means --manage is active)
-  useEffect(() => {
-    if (!ready || mock || manageChecked.current) return;
-    manageChecked.current = true;
-    void checkManageEnabled().then((ok) => { if (ok) setManageEnabled(true); });
-  }, [ready, mock, epoch]);
-
   // ---- model (a model that did not change is not set again: the pages keep their focus, scroll and open details)
   const modelSeq = useRef(0);
   const modelSig = useRef("");
@@ -173,6 +164,12 @@ export function useDashboard(transport: Transport = realTransport, mock = false,
       }
     })();
   }, [ready, transport, nonce, epoch]);
+
+  // ---- manage write layer (exists only with --manage: 404 means read-only)
+  useEffect(() => {
+    if (!ready) return;
+    void checkManageEnabled().then(setManageEnabled);
+  }, [ready, epoch]);
 
   // ---- the approvals inbox (exists only with --inbox: a 404 means "not switched on" and nothing of it is shown)
   const inboxSeq = useRef(0);
@@ -268,8 +265,8 @@ export function useDashboard(transport: Transport = realTransport, mock = false,
   const reload = useCallback(() => setNonce((n) => n + 1), []);
 
   return {
-    conn, retryAt, fatal, model, modelError, stats, statsError, statsLoading, readErrors, inbox, manageEnabled, transport, version: nonce, dataEpoch, fail,
-    range, setRange, resolved, bucket, bucketPref, setBucket: setBucketPref, profile, setProfile, profiles, reload,
+    conn, retryAt, fatal, model, modelError, stats, statsError, statsLoading, readErrors, inbox, transport, version: nonce, dataEpoch, fail,
+    range, setRange, resolved, bucket, bucketPref, setBucket: setBucketPref, profile, setProfile, profiles, reload, manageEnabled,
   };
 }
 
