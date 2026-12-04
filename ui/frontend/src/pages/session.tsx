@@ -20,6 +20,33 @@ import { validAnchor } from "@/lib/safe-href";
 
 const PAGE = 200;
 
+function downloadEvents(events: EventRow[], sid: string, format: "json" | "csv") {
+  let content: string;
+  let mime: string;
+  let filename: string;
+  if (format === "json") {
+    content = JSON.stringify(events, null, 2);
+    mime = "application/json";
+    filename = `events-${sid}.json`;
+  } else {
+    const cols: (keyof EventRow)[] = ["seq", "ts", "kind", "tool", "outcome", "control", "reason", "duration_ms", "mode"];
+    const header = cols.join(",");
+    const rows = events.map((e) =>
+      cols.map((k) => JSON.stringify(e[k] ?? "")).join(",")
+    );
+    content = [header, ...rows].join("\n");
+    mime = "text/csv";
+    filename = `events-${sid}.csv`;
+  }
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 function StatCard({ title, value, sub }: { title: string; value: React.ReactNode; sub?: string }) {
   return (
     <Card className="gap-2 py-4">
@@ -84,7 +111,16 @@ export function SessionPage({ d, sid, anchor }: { d: Dashboard; sid: string; anc
   const { sess, bucket, sig } = useSessionEvents(d, sid);
   const [shown, setShown] = useState(PAGE);
   const [newestFirst, setNewestFirst] = useState(false);
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const focusedFor = useRef("");
+
+  function toggleExpand(anchor: string) {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      next.has(anchor) ? next.delete(anchor) : next.add(anchor);
+      return next;
+    });
+  }
   const events = bucket?.events;
 
   const ordered: EventRow[] = useMemo(() => {
@@ -95,7 +131,7 @@ export function SessionPage({ d, sid, anchor }: { d: Dashboard; sid: string; anc
   }, [events, newestFirst, sig]);
 
   // a new session: back to the first page
-  useEffect(() => { setShown(PAGE); setNewestFirst(false); focusedFor.current = ""; }, [sid]);
+  useEffect(() => { setShown(PAGE); setNewestFirst(false); setExpanded(new Set()); focusedFor.current = ""; }, [sid]);
 
   // an anchor: show enough rows, then go to the row once (after it exists) and put the focus on it
   // (not memoised: `ordered` can be the very array of the bucket, which grows in place)
@@ -127,7 +163,11 @@ export function SessionPage({ d, sid, anchor }: { d: Dashboard; sid: string; anc
       <Card aria-labelledby="tl-h">
         <CardHeader className="flex-row flex-wrap items-center justify-between gap-3">
           <CardTitle id="tl-h">{de.session.timeline.title}</CardTitle>
-          {loaded ? <Button variant="outline" size="sm" onClick={() => setNewestFirst((v) => !v)}>{newestFirst ? de.session.timeline.oldestFirst : de.session.timeline.newestFirst}</Button> : null}
+          <div className="flex items-center gap-2">
+            {loaded ? <Button variant="outline" size="sm" onClick={() => downloadEvents(rows, sid, "json")}>{de.session.export.json}</Button> : null}
+            {loaded ? <Button variant="outline" size="sm" onClick={() => downloadEvents(rows, sid, "csv")}>{de.session.export.csv}</Button> : null}
+            {loaded ? <Button variant="outline" size="sm" onClick={() => setNewestFirst((v) => !v)}>{newestFirst ? de.session.timeline.oldestFirst : de.session.timeline.newestFirst}</Button> : null}
+          </div>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
           {!loaded ? <p className="text-sm text-muted-foreground">{de.session.timeline.loading}</p> : null}
@@ -137,28 +177,57 @@ export function SessionPage({ d, sid, anchor }: { d: Dashboard; sid: string; anc
           {loaded && ordered.length > 0 ? (
             <Table label={de.session.timeline.tableLabel}>
               <TableHeader>
-                <TableRow>{Object.values(de.session.timeline.cols).map((c) => <TableHead key={c}>{c}</TableHead>)}</TableRow>
+                <TableRow>
+                  <TableHead className="w-6" />
+                  {Object.values(de.session.timeline.cols).map((c) => <TableHead key={c}>{c}</TableHead>)}
+                </TableRow>
               </TableHeader>
               <TableBody>
-                {rows.map((e, i) => (
-                  <TableRow
-                    key={e.anchor || `i${i}`}
-                    id={e.anchor || undefined}
-                    tabIndex={e.anchor ? -1 : undefined}
-                    className={e.anchor !== "" && e.anchor === anchor ? "bg-accent/60 outline-2 outline-ring" : undefined}
-                  >
-                    <TableCell>{e.seq === null ? "–" : formatInt(e.seq)}</TableCell>
-                    <TableCell className="whitespace-nowrap">{formatRel(e.rel_ms)}</TableCell>
-                    <TableCell className="min-w-44"><KindCell e={e} /></TableCell>
-                    <TableCell className="min-w-[14ch] [overflow-wrap:anywhere]">{e.tool ? <ToolName name={e.tool} /> : <Dash />}</TableCell>
-                    <TableCell className="[overflow-wrap:anywhere]"><OutcomeCell outcome={e.outcome} /></TableCell>
-                    <TableCell className="min-w-56"><WhyCell e={e} /></TableCell>
-                    <TableCell className="whitespace-nowrap tabular-nums text-muted-foreground">
-                      {e.duration_ms != null ? (e.duration_ms < 1000 ? `${e.duration_ms} ms` : `${(e.duration_ms / 1000).toFixed(1).replace(".", ",")} s`) : null}
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap"><LabelsCell e={e} /></TableCell>
-                  </TableRow>
-                ))}
+                {rows.map((e, i) => {
+                  const isExpanded = expanded.has(e.anchor || `i${i}`);
+                  const key = e.anchor || `i${i}`;
+                  return (
+                    <>
+                      <TableRow
+                        key={key}
+                        id={e.anchor || undefined}
+                        tabIndex={e.anchor ? -1 : undefined}
+                        className={(e.anchor !== "" && e.anchor === anchor ? "bg-accent/60 outline-2 outline-ring" : "") + " cursor-pointer"}
+                        onClick={() => toggleExpand(key)}
+                      >
+                        <TableCell className="w-6 pr-0">
+                          <span style={{ display: "inline-block", transform: isExpanded ? "rotate(90deg)" : "none", transition: "transform 0.15s" }}>›</span>
+                        </TableCell>
+                        <TableCell>{e.seq === null ? "–" : formatInt(e.seq)}</TableCell>
+                        <TableCell className="whitespace-nowrap">{formatRel(e.rel_ms)}</TableCell>
+                        <TableCell className="min-w-44"><KindCell e={e} /></TableCell>
+                        <TableCell className="min-w-[14ch] [overflow-wrap:anywhere]">{e.tool ? <ToolName name={e.tool} /> : <Dash />}</TableCell>
+                        <TableCell className="[overflow-wrap:anywhere]"><OutcomeCell outcome={e.outcome} /></TableCell>
+                        <TableCell className="min-w-56"><WhyCell e={e} /></TableCell>
+                        <TableCell className="whitespace-nowrap tabular-nums text-muted-foreground">
+                          {e.duration_ms != null ? (e.duration_ms < 1000 ? `${e.duration_ms} ms` : `${(e.duration_ms / 1000).toFixed(1).replace(".", ",")} s`) : null}
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap"><LabelsCell e={e} /></TableCell>
+                      </TableRow>
+                      {isExpanded && (
+                        <TableRow key={`${key}-detail`}>
+                          <TableCell colSpan={9} className="bg-muted/40 px-6 py-3">
+                            <div className="grid grid-cols-2 gap-2 text-sm md:grid-cols-3">
+                              {e.tool && <Kv k="Tool"><code>{e.tool}</code></Kv>}
+                              {e.control && <Kv k="Kontrolle"><code>{e.control}</code></Kv>}
+                              {e.reason && <Kv k="Grund">{e.reason}</Kv>}
+                              {e.mode && <Kv k="Modus">{e.mode}</Kv>}
+                              {e.duration_ms != null && <Kv k="Dauer">{`${e.duration_ms} ms`}</Kv>}
+                              {e.labels_before && e.labels_before.length > 0 && <Kv k="Labels davor">{e.labels_before.join(", ")}</Kv>}
+                              {e.labels && e.labels.length > 0 && <Kv k="Labels danach">{e.labels.join(", ")}</Kv>}
+                              {e.anchor && <Kv k="Anker"><code>{e.anchor}</code></Kv>}
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      )}
+                    </>
+                  );
+                })}
               </TableBody>
             </Table>
           ) : null}
