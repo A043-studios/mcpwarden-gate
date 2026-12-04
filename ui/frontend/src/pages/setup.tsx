@@ -5,19 +5,20 @@ import { routeHref } from "@/lib/safe-href";
 import { cn } from "@/lib/utils";
 
 const LS_KEY = "mcpwarden:setup:steps";
+const N_STEPS = 6;
 
 type StepStatus = "pending" | "active" | "done";
-type StepsState = [StepStatus, StepStatus, StepStatus, StepStatus];
+type StepsState = [StepStatus, StepStatus, StepStatus, StepStatus, StepStatus, StepStatus];
 
 function loadSteps(): StepsState {
   try {
     const raw = localStorage.getItem(LS_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as unknown;
-      if (Array.isArray(parsed) && parsed.length === 4) return parsed as StepsState;
+      if (Array.isArray(parsed) && parsed.length === N_STEPS) return parsed as StepsState;
     }
   } catch { /* ignore */ }
-  return ["active", "pending", "pending", "pending"];
+  return ["active", "pending", "pending", "pending", "pending", "pending"];
 }
 
 function saveSteps(steps: StepsState) {
@@ -69,20 +70,75 @@ function CodeBlock({ code }: { code: string }) {
   );
 }
 
+// Correct Claude Code PreToolUse hook format (B10)
 const HOOK_JSON = `{
   "hooks": {
     "PreToolUse": [
       {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "mcpwarden-gate hook"
-          }
-        ]
+        "command": "mcpwarden-gate hook --policy /absolute/path/to/gateway.toml"
       }
     ]
   }
 }`;
+
+// Claude Desktop MCP server config for HTTP mode (B2)
+const CLAUDE_DESKTOP_HTTP = `{
+  "mcpServers": {
+    "mcpwarden": {
+      "url": "http://127.0.0.1:8080/mcp",
+      "headers": {
+        "Authorization": "Bearer <dein-token>"
+      }
+    }
+  }
+}`;
+
+// B4: Cloud Auth TOML snippets
+const CLOUD_AUTH_AWS = `[gateway]
+# ... andere Einstellungen ...
+cloud_auth_provider = "aws"
+cloud_auth_aws_region = "eu-west-1"
+# Optional: ARN-Muster (fnmatch glob) einschränken
+# cloud_auth_aws_allowed_arns = ["arn:aws:iam::123456789012:role/MyRole"]`;
+
+const CLOUD_AUTH_GCP = `[gateway]
+cloud_auth_provider = "gcp"
+# audience = URL des Gateways (muss zum "aud"-Claim im Token passen)
+cloud_auth_gcp_audience = "https://my-gateway.example.com"
+# Optional: nur diese Service-Account-Emails erlauben
+# cloud_auth_gcp_allowed_emails = ["sa@project.iam.gserviceaccount.com"]`;
+
+const CLOUD_AUTH_AZURE = `[gateway]
+cloud_auth_provider = "azure"
+cloud_auth_azure_tenant_id = "00000000-1111-2222-3333-444444444444"
+cloud_auth_azure_client_id = "app-client-id-5678"
+# Optional: nur diese Object-IDs (oid-Claim) erlauben
+# cloud_auth_azure_allowed_oids = ["oid-abc", "oid-xyz"]`;
+
+const CLOUD_AUTH_CLIENT_AWS = `import base64, boto3
+
+sts = boto3.client("sts", region_name="eu-west-1")
+url = sts.generate_presigned_url("get_caller_identity", ExpiresIn=60)
+token = base64.urlsafe_b64encode(url.encode()).rstrip(b"=").decode()
+# token als Bearer-Header senden: Authorization: Bearer <token>`;
+
+const CLOUD_AUTH_CLIENT_GCP = `# gcloud CLI (lokal / Cloud Shell):
+TOKEN=$(gcloud auth print-identity-token --audience=https://my-gateway.example.com)
+# Authorization: Bearer $TOKEN
+
+# In Python (google-auth):
+# from google.oauth2 import id_token
+# from google.auth.transport import requests as ga_requests
+# token = id_token.fetch_id_token(ga_requests.Request(), audience="https://my-gateway.example.com")`;
+
+const CLOUD_AUTH_CLIENT_AZURE = `# azure-identity (Python):
+# from azure.identity import DefaultAzureCredential
+# cred = DefaultAzureCredential()
+# token = cred.get_token("app-client-id-5678/.default").token
+# Authorization: Bearer <token>
+
+# Azure CLI:
+# TOKEN=$(az account get-access-token --resource app-client-id-5678 --query accessToken -o tsv)`;
 
 interface StepProps {
   num: string;
@@ -145,8 +201,7 @@ export function SetupPage({ d }: { d: Dashboard }) {
     setSteps((prev) => {
       const next = [...prev] as StepsState;
       next[index] = status;
-      // auto-activate the next step when marking done
-      if (status === "done" && index + 1 < 4 && next[index + 1] === "pending") {
+      if (status === "done" && index + 1 < N_STEPS && next[index + 1] === "pending") {
         next[index + 1] = "active";
       }
       saveSteps(next);
@@ -171,21 +226,46 @@ export function SetupPage({ d }: { d: Dashboard }) {
         <p className="mt-1 text-sm text-muted-foreground">{de.setupPage.lead}</p>
       </div>
 
+      {/* ── Stdio-Modus (Standard) ─────────────────────────────────────── */}
       <Step num="01" label={de.setupPage.step1.label} status={steps[0]} onMark={(s) => mark(0, s)}>
         <p className="text-sm text-muted-foreground">{de.setupPage.step1.desc}</p>
         <CodeBlock code="mcpwarden-gate start --policy gateway.toml" />
       </Step>
 
+      {/* ── B10: Claude Code PreToolUse Hook ──────────────────────────── */}
       <Step num="02" label={de.setupPage.step2.label} status={steps[1]} onMark={(s) => mark(1, s)}>
         <p className="text-sm text-muted-foreground">{de.setupPage.step2.desc}</p>
+        <p className="text-xs text-muted-foreground">
+          Pfad: <code className="font-mono">/absolute/path/to/gateway.toml</code> ersetzen.{" "}
+          Oder <code className="font-mono">mcpwarden-gate hook --policy … --print-config</code> ausführen.
+        </p>
         <p className="text-xs text-muted-foreground">
           Datei: <code className="font-mono">~/.claude/settings.json</code>
         </p>
         <CodeBlock code={HOOK_JSON} />
+        <p className="text-xs text-muted-foreground">
+          Damit werden Bash, Read, Write, Edit und alle anderen Claude-Code-Eigentools durch dieselbe Policy geprüft wie MCP-Tools.
+        </p>
       </Step>
 
+      {/* ── B2: HTTP-Server-Modus (optional) ──────────────────────────── */}
       <Step num="03" label={de.setupPage.step3.label} status={steps[2]} onMark={(s) => mark(2, s)}>
         <p className="text-sm text-muted-foreground">{de.setupPage.step3.desc}</p>
+        <p className="text-xs font-medium text-muted-foreground">1. Gateway als HTTP-Server starten:</p>
+        <CodeBlock code="mcpwarden-gate serve --policy gateway.toml --port 8080 --token <sicheres-token>" />
+        <p className="text-xs font-medium text-muted-foreground">2. Claude Desktop / Claude Code via URL verbinden:</p>
+        <CodeBlock code={CLAUDE_DESKTOP_HTTP} />
+        <p className="text-xs text-muted-foreground">
+          Datei: <code className="font-mono">~/Library/Application Support/Claude/claude_desktop_config.json</code>
+        </p>
+        <p className="text-xs text-muted-foreground">
+          Für JWT-Validierung (B3) statt statischem Token: <code className="font-mono">oauth_issuer</code> und <code className="font-mono">oauth_jwks_uri</code> in <code className="font-mono">[gateway]</code> konfigurieren.
+        </p>
+      </Step>
+
+      {/* ── Verbindungstest ───────────────────────────────────────────── */}
+      <Step num="04" label={de.setupPage.step4.label} status={steps[3]} onMark={(s) => mark(3, s)}>
+        <p className="text-sm text-muted-foreground">{de.setupPage.step4.desc}</p>
         <div className="flex items-center gap-3">
           <button
             type="button"
@@ -193,25 +273,51 @@ export function SetupPage({ d }: { d: Dashboard }) {
             onClick={() => void checkHealth()}
             className="rounded-md border border-border bg-background px-3 py-1.5 text-sm transition-colors hover:bg-accent hover:text-accent-foreground disabled:opacity-50"
           >
-            {healthResult === "checking" ? "Prüfe …" : de.setupPage.step3.btnCheck}
+            {healthResult === "checking" ? "Prüfe …" : de.setupPage.step4.btnCheck}
           </button>
           {healthResult === "ok" && (
-            <span className="text-sm font-medium text-ok">{de.setupPage.step3.ok}</span>
+            <span className="text-sm font-medium text-ok">{de.setupPage.step4.ok}</span>
           )}
           {healthResult === "error" && (
-            <span className="text-sm font-medium text-bad">{de.setupPage.step3.error}</span>
+            <span className="text-sm font-medium text-bad">{de.setupPage.step4.error}</span>
           )}
         </div>
         <CodeBlock code="mcpwarden-gate status --policy gateway.toml" />
       </Step>
 
-      <Step num="04" label={de.setupPage.step4.label} status={steps[3]} onMark={(s) => mark(3, s)}>
-        <p className="text-sm text-muted-foreground">{de.setupPage.step4.done}</p>
+      {/* ── Fertig ───────────────────────────────────────────────────── */}
+      <Step num="05" label={de.setupPage.step5.label} status={steps[4]} onMark={(s) => mark(4, s)}>
+        <p className="text-sm text-muted-foreground">{de.setupPage.step5.done}</p>
         <p>
           <a href={routeHref("overview")} className="text-sm font-medium underline underline-offset-4 hover:text-muted-foreground">
             Zum Dashboard (Übersicht) →
           </a>
         </p>
+      </Step>
+
+      {/* ── B4: Cloud Auth (optional) ──────────────────────────────────── */}
+      <Step num="06" label={de.setupPage.step6.label} status={steps[5]} onMark={(s) => mark(5, s)}>
+        <p className="text-sm text-muted-foreground">{de.setupPage.step6.desc}</p>
+
+        <p className="text-xs font-semibold text-muted-foreground mt-1">AWS IAM (STS GetCallerIdentity)</p>
+        <p className="text-xs text-muted-foreground">{de.setupPage.step6.awsDesc}</p>
+        <CodeBlock code={CLOUD_AUTH_AWS} />
+        <p className="text-xs font-medium text-muted-foreground">Client-seitig Token erzeugen (boto3):</p>
+        <CodeBlock code={CLOUD_AUTH_CLIENT_AWS} />
+
+        <p className="text-xs font-semibold text-muted-foreground mt-2">GCP Workload Identity / Service Account</p>
+        <p className="text-xs text-muted-foreground">{de.setupPage.step6.gcpDesc}</p>
+        <CodeBlock code={CLOUD_AUTH_GCP} />
+        <p className="text-xs font-medium text-muted-foreground">Client-seitig Token erzeugen:</p>
+        <CodeBlock code={CLOUD_AUTH_CLIENT_GCP} />
+
+        <p className="text-xs font-semibold text-muted-foreground mt-2">Azure AD / Entra ID</p>
+        <p className="text-xs text-muted-foreground">{de.setupPage.step6.azureDesc}</p>
+        <CodeBlock code={CLOUD_AUTH_AZURE} />
+        <p className="text-xs font-medium text-muted-foreground">Client-seitig Token erzeugen:</p>
+        <CodeBlock code={CLOUD_AUTH_CLIENT_AZURE} />
+
+        <p className="text-xs text-muted-foreground mt-1">{de.setupPage.step6.note}</p>
       </Step>
     </div>
   );

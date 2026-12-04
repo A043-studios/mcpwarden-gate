@@ -442,6 +442,16 @@ class _McpHandler(http.server.BaseHTTPRequestHandler):
             except AuthError:
                 return False, "", None
 
+        if self.server.cloud_auth_verifier is not None:
+            # B4: cloud provider auth (AWS/GCP/Azure)
+            token_value = auth[len("Bearer "):]
+            from .oauth import AuthError
+            try:
+                identity = self.server.cloud_auth_verifier.verify(token_value)
+                return True, identity, None
+            except AuthError:
+                return False, "", None
+
         # G1: multi-client mode (named clients with token hashes)
         if self.server.policy.clients:
             provided = auth[len("Bearer "):].encode("utf-8")
@@ -633,7 +643,7 @@ class _McpServer(socketserver.ThreadingTCPServer):
 
     def __init__(self, server_address: tuple, handler, policy, profile: str,
                  token: str, max_sessions: int | None = None,
-                 jwt_verifier=None) -> None:
+                 jwt_verifier=None, cloud_auth_verifier=None) -> None:
         super().__init__(server_address, handler)
         self.policy = policy
         self.profile = profile
@@ -645,7 +655,8 @@ class _McpServer(socketserver.ThreadingTCPServer):
         self.session_manager = _SessionManager(effective_max)
         self.server_audit = Audit.for_policy(policy)
         self.timeout = _READ_TIMEOUT
-        self.jwt_verifier = jwt_verifier   # None → static token mode; set → OAuth mode
+        self.jwt_verifier = jwt_verifier         # None → no OAuth mode
+        self.cloud_auth_verifier = cloud_auth_verifier  # None → no cloud auth mode
         # G3: quota tracker (None when no [[client]] entries define any limits)
         if policy.clients and any(
             c.max_calls_per_minute or c.max_calls_per_day for c in policy.clients
@@ -665,6 +676,8 @@ def run_serve(policy, profile: str, host: str, port: int, token: str,
     Returns exit code (0 or 2).
     """
     has_oauth = getattr(policy, "oauth", None) is not None
+    has_cloud_auth = getattr(policy, "cloud_auth", None) is not None
+    has_any_auth = has_oauth or has_cloud_auth or bool(policy.clients)
 
     if has_oauth and token:
         print("[mcpwarden-gate serve] error: [gateway.oauth] and --token/MCPWARDEN_TOKEN "
@@ -672,7 +685,19 @@ def run_serve(policy, profile: str, host: str, port: int, token: str,
               file=sys.stderr)
         return 2
 
-    if not has_oauth and not token:
+    if has_cloud_auth and token:
+        print("[mcpwarden-gate serve] error: cloud_auth_provider and --token/MCPWARDEN_TOKEN "
+              "are mutually exclusive; remove one of them",
+              file=sys.stderr)
+        return 2
+
+    if has_oauth and has_cloud_auth:
+        print("[mcpwarden-gate serve] error: [gateway.oauth] and cloud_auth_provider "
+              "are mutually exclusive; use one at a time",
+              file=sys.stderr)
+        return 2
+
+    if not has_any_auth and not token:
         print("[mcpwarden-gate serve] error: a bearer token is required "
               "(--token or MCPWARDEN_TOKEN); refusing to start without one",
               file=sys.stderr)
@@ -690,8 +715,15 @@ def run_serve(policy, profile: str, host: str, port: int, token: str,
             print(f"[mcpwarden-gate serve] warning: JWKS prefetch failed: {exc} "
                   "(will retry on first request)", file=sys.stderr)
 
+    cloud_auth_verifier = None
+    if has_cloud_auth:
+        from .cloud_auth import CloudAuthVerifier
+        cloud_auth_verifier = CloudAuthVerifier(policy.cloud_auth)
+        cloud_auth_verifier.warmup()
+
     server = _McpServer((host, port), _McpHandler, policy, profile, token,
-                        max_sessions=max_sessions, jwt_verifier=jwt_verifier)
+                        max_sessions=max_sessions, jwt_verifier=jwt_verifier,
+                        cloud_auth_verifier=cloud_auth_verifier)
 
     def _sigterm_handler(signum, frame):
         # Run shutdown in a background thread to avoid blocking the signal handler

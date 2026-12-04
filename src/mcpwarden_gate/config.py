@@ -172,6 +172,7 @@ class Policy:
     profile_prompts: dict[str, list[str]] = field(default_factory=dict)     # profile -> allow_prompts patterns
     hook_policy: list[HookRule] = field(default_factory=list)               # B10: rules for built-in Claude tools
     oauth: "OAuthConfig | None" = None                                      # B3: OAuth 2.1 JWT verification
+    cloud_auth: "CloudAuthConfig | None" = None                             # B4: cloud provider auth (AWS/GCP/Azure)
     clients: "list[ClientConfig]" = field(default_factory=list)             # G1: named clients with token-hashes
     # G4: audit export and retention
     audit_export_syslog: bool = False          # forward each line to syslog (facility=user, level=info)
@@ -355,6 +356,7 @@ class Policy:
         if not isinstance(max_sessions_raw, int) or isinstance(max_sessions_raw, bool) or max_sessions_raw < 1:
             raise ValueError("max_sessions must be a positive integer")
         oauth_config = _parse_oauth_flat(gw) if "oauth_jwks_url" in gw or "oauth_issuer" in gw else None
+        cloud_auth_config = _parse_cloud_auth(gw) if "cloud_auth_provider" in gw else None
         # G1: named clients
         clients = _parse_clients(raw.get("client", []))
         # D2: external anchoring
@@ -414,6 +416,7 @@ class Policy:
             profile_prompts=profile_prompts,
             hook_policy=hook_policy,
             oauth=oauth_config,
+            cloud_auth=cloud_auth_config,
             clients=clients,
             anchor_interval_seconds=anchor_interval_raw,
             anchor_backend=anchor_backend_raw,
@@ -487,7 +490,12 @@ _GATEWAY_KEYS = {"root", "egress_allow", "owner", "lockfile", "audit_log", "max_
                  # settings page (docs/SPEC-manage.md 1.4): read only by mcpwarden-ui --manage and apply-change
                  "manage_confirm", "manage_escalate_after",
                  # G4: audit export and retention
-                 "audit_export_syslog", "audit_export_file", "audit_retention_days", "audit_max_bytes"}
+                 "audit_export_syslog", "audit_export_file", "audit_retention_days", "audit_max_bytes",
+                 # B4: cloud provider auth (AWS/GCP/Azure)
+                 "cloud_auth_provider",
+                 "cloud_auth_aws_region", "cloud_auth_aws_allowed_arns",
+                 "cloud_auth_gcp_audience", "cloud_auth_gcp_allowed_emails",
+                 "cloud_auth_azure_tenant_id", "cloud_auth_azure_client_id", "cloud_auth_azure_allowed_oids"}
 _SERVER_KEYS = {"command", "trust", "env", "tools", "env_passthrough", "egress_allow_resources",
                 "url", "http_headers", "http_timeout", "http_tls_insecure", "sandbox",
                 "allow_sampling", "sampling_max_tokens", "sampling_allowed_models",
@@ -668,6 +676,52 @@ def _parse_oauth_flat(gw: dict) -> "OAuthConfig":
         clock_skew_seconds=clock_skew,
         jwks_cache_seconds=jwks_cache,
     )
+
+
+def _parse_cloud_auth(gw: dict) -> "CloudAuthConfig":
+    """Parse cloud_auth_* keys from [gateway] into a CloudAuthConfig (B4).
+
+    Required key: cloud_auth_provider = "aws" | "gcp" | "azure"
+    Provider-specific keys follow cloud_auth_{provider}_* naming.
+    """
+    from .cloud_auth import CloudAuthConfig, AwsAuthConfig, GcpAuthConfig, AzureAuthConfig
+
+    provider = _str(gw.get("cloud_auth_provider", ""), "cloud_auth_provider")
+    if provider not in ("aws", "gcp", "azure"):
+        raise ValueError(
+            f"[gateway]: cloud_auth_provider must be \"aws\", \"gcp\", or \"azure\" (got {provider!r})"
+        )
+
+    aws_cfg = gcp_cfg = azure_cfg = None
+
+    if provider == "aws":
+        region = _str(gw.get("cloud_auth_aws_region", "us-east-1"), "cloud_auth_aws_region")
+        if not region:
+            raise ValueError("[gateway]: cloud_auth_aws_region must not be empty")
+        allowed_arns_raw = gw.get("cloud_auth_aws_allowed_arns", [])
+        allowed_arns = _str_list(allowed_arns_raw, "cloud_auth_aws_allowed_arns")
+        aws_cfg = AwsAuthConfig(region=region, allowed_arns=allowed_arns)
+
+    elif provider == "gcp":
+        audience = _str(gw.get("cloud_auth_gcp_audience", ""), "cloud_auth_gcp_audience")
+        if not audience:
+            raise ValueError("[gateway]: cloud_auth_gcp_audience is required when provider is \"gcp\"")
+        allowed_emails_raw = gw.get("cloud_auth_gcp_allowed_emails", [])
+        allowed_emails = _str_list(allowed_emails_raw, "cloud_auth_gcp_allowed_emails")
+        gcp_cfg = GcpAuthConfig(audience=audience, allowed_emails=allowed_emails)
+
+    else:  # azure
+        tenant_id = _str(gw.get("cloud_auth_azure_tenant_id", ""), "cloud_auth_azure_tenant_id")
+        if not tenant_id:
+            raise ValueError("[gateway]: cloud_auth_azure_tenant_id is required when provider is \"azure\"")
+        client_id = _str(gw.get("cloud_auth_azure_client_id", ""), "cloud_auth_azure_client_id")
+        if not client_id:
+            raise ValueError("[gateway]: cloud_auth_azure_client_id is required when provider is \"azure\"")
+        allowed_oids_raw = gw.get("cloud_auth_azure_allowed_oids", [])
+        allowed_oids = _str_list(allowed_oids_raw, "cloud_auth_azure_allowed_oids")
+        azure_cfg = AzureAuthConfig(tenant_id=tenant_id, client_id=client_id, allowed_oids=allowed_oids)
+
+    return CloudAuthConfig(provider=provider, aws=aws_cfg, gcp=gcp_cfg, azure=azure_cfg)
 
 
 def policy_warnings(policy: Policy, listed: dict[str, list[str]]) -> list[str]:
