@@ -1,7 +1,7 @@
 // Sets the colour theme before the first paint (an own file, because the CSP forbids inline script).
 // The setting lives in localStorage only (key mcpwarden-ui.theme: "light", "dark" or "system"); never the token.
 (function () {
-  var pref = "system";
+  var pref = "dark";
   try {
     var v = window.localStorage.getItem("mcpwarden-ui.theme");
     if (v === "light" || v === "dark" || v === "system") pref = v;

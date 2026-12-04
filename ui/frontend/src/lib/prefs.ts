@@ -11,7 +11,7 @@ export function readTheme(): ThemePref {
   } catch {
     /* blocked */
   }
-  return "system";
+  return "dark";
 }
 
 export function writeTheme(v: ThemePref): void {

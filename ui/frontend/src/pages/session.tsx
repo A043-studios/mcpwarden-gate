@@ -3,11 +3,13 @@
 // keyed by their anchor and the page only changes state when the data changed. An anchor (#s-<sid>-<seq>) opens this
 // page and puts the focus on the row.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Flag } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { ChevronDown, Flag } from "lucide-react";
 import { de } from "@/i18n/de";
 import type { Dashboard } from "@/hooks/use-dashboard";
 import { useSessionEvents } from "@/hooks/use-events";
 import { formatDateTime, formatInt, formatRel } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { anchorHref } from "@/lib/safe-href";
 import type { EventRow, SessionRow } from "@/lib/types";
 import { Button } from "@/components/ui/button";
@@ -112,6 +114,7 @@ export function SessionPage({ d, sid, anchor }: { d: Dashboard; sid: string; anc
   const [shown, setShown] = useState(PAGE);
   const [newestFirst, setNewestFirst] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [collapsed, setCollapsed] = useState(false);
   const focusedFor = useRef("");
 
   function toggleExpand(anchor: string) {
@@ -162,82 +165,110 @@ export function SessionPage({ d, sid, anchor }: { d: Dashboard; sid: string; anc
 
       <Card aria-labelledby="tl-h">
         <CardHeader className="flex-row flex-wrap items-center justify-between gap-3">
-          <CardTitle id="tl-h">{de.session.timeline.title}</CardTitle>
-          <div className="flex items-center gap-2">
-            {loaded ? <Button variant="outline" size="sm" onClick={() => downloadEvents(rows, sid, "json")}>{de.session.export.json}</Button> : null}
-            {loaded ? <Button variant="outline" size="sm" onClick={() => downloadEvents(rows, sid, "csv")}>{de.session.export.csv}</Button> : null}
-            {loaded ? <Button variant="outline" size="sm" onClick={() => setNewestFirst((v) => !v)}>{newestFirst ? de.session.timeline.oldestFirst : de.session.timeline.newestFirst}</Button> : null}
-          </div>
+          <button
+            type="button"
+            onClick={() => setCollapsed((v) => !v)}
+            aria-expanded={!collapsed}
+            aria-controls="tl-body"
+            className="flex items-center gap-2 rounded-sm focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            <CardTitle id="tl-h">{de.session.timeline.title}</CardTitle>
+            <ChevronDown
+              aria-hidden
+              className={cn("size-4 text-muted-foreground transition-transform duration-200", collapsed && "-rotate-90")}
+            />
+          </button>
+          {loaded && !collapsed ? (
+            <div className="flex items-center gap-2">
+              {loaded ? <Button variant="outline" size="sm" onClick={() => downloadEvents(rows, sid, "json")}>{de.session.export.json}</Button> : null}
+              {loaded ? <Button variant="outline" size="sm" onClick={() => downloadEvents(rows, sid, "csv")}>{de.session.export.csv}</Button> : null}
+              <Button variant="outline" size="sm" onClick={() => setNewestFirst((v) => !v)}>{newestFirst ? de.session.timeline.oldestFirst : de.session.timeline.newestFirst}</Button>
+            </div>
+          ) : null}
         </CardHeader>
-        <CardContent className="flex flex-col gap-3">
-          {!loaded ? <p className="text-sm text-muted-foreground">{de.session.timeline.loading}</p> : null}
-          {sess.events_truncated ? <Note>{de.session.timeline.older(formatInt(sess.events_truncated))}</Note> : null}
-          {bucket?.error ? <Note>{de.session.timeline.loadError}</Note> : null}
-          {loaded && ordered.length === 0 ? <p className="text-sm text-muted-foreground">{de.session.timeline.empty}</p> : null}
-          {loaded && ordered.length > 0 ? (
-            <Table label={de.session.timeline.tableLabel}>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="w-6" />
-                  {Object.values(de.session.timeline.cols).map((c) => <TableHead key={c}>{c}</TableHead>)}
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {rows.map((e, i) => {
-                  const isExpanded = expanded.has(e.anchor || `i${i}`);
-                  const key = e.anchor || `i${i}`;
-                  return (
-                    <>
-                      <TableRow
-                        key={key}
-                        id={e.anchor || undefined}
-                        tabIndex={e.anchor ? -1 : undefined}
-                        className={(e.anchor !== "" && e.anchor === anchor ? "bg-accent/60 outline-2 outline-ring" : "") + " cursor-pointer"}
-                        onClick={() => toggleExpand(key)}
-                      >
-                        <TableCell className="w-6 pr-0">
-                          <span style={{ display: "inline-block", transform: isExpanded ? "rotate(90deg)" : "none", transition: "transform 0.15s" }}>›</span>
-                        </TableCell>
-                        <TableCell>{e.seq === null ? "–" : formatInt(e.seq)}</TableCell>
-                        <TableCell className="whitespace-nowrap">{formatRel(e.rel_ms)}</TableCell>
-                        <TableCell className="min-w-44"><KindCell e={e} /></TableCell>
-                        <TableCell className="min-w-[14ch] [overflow-wrap:anywhere]">{e.tool ? <ToolName name={e.tool} /> : <Dash />}</TableCell>
-                        <TableCell className="[overflow-wrap:anywhere]"><OutcomeCell outcome={e.outcome} /></TableCell>
-                        <TableCell className="min-w-56"><WhyCell e={e} /></TableCell>
-                        <TableCell className="whitespace-nowrap tabular-nums text-muted-foreground">
-                          {e.duration_ms != null ? (e.duration_ms < 1000 ? `${e.duration_ms} ms` : `${(e.duration_ms / 1000).toFixed(1).replace(".", ",")} s`) : null}
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap"><LabelsCell e={e} /></TableCell>
+        <AnimatePresence initial={false}>
+          {!collapsed && (
+            <motion.div
+              id="tl-body"
+              key="tl-body"
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: "auto", opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              transition={{ duration: 0.22, ease: "easeInOut" }}
+              style={{ overflow: "hidden" }}
+            >
+              <CardContent className="flex flex-col gap-3">
+                {!loaded ? <p className="text-sm text-muted-foreground">{de.session.timeline.loading}</p> : null}
+                {sess.events_truncated ? <Note>{de.session.timeline.older(formatInt(sess.events_truncated))}</Note> : null}
+                {bucket?.error ? <Note>{de.session.timeline.loadError}</Note> : null}
+                {loaded && ordered.length === 0 ? <p className="text-sm text-muted-foreground">{de.session.timeline.empty}</p> : null}
+                {loaded && ordered.length > 0 ? (
+                  <Table label={de.session.timeline.tableLabel}>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="w-6" />
+                        {Object.values(de.session.timeline.cols).map((c) => <TableHead key={c}>{c}</TableHead>)}
                       </TableRow>
-                      {isExpanded && (
-                        <TableRow key={`${key}-detail`}>
-                          <TableCell colSpan={9} className="bg-muted/40 px-6 py-3">
-                            <div className="grid grid-cols-2 gap-2 text-sm md:grid-cols-3">
-                              {e.tool && <Kv k="Tool"><code>{e.tool}</code></Kv>}
-                              {e.control && <Kv k="Kontrolle"><code>{e.control}</code></Kv>}
-                              {e.reason && <Kv k="Grund">{e.reason}</Kv>}
-                              {e.mode && <Kv k="Modus">{e.mode}</Kv>}
-                              {e.duration_ms != null && <Kv k="Dauer">{`${e.duration_ms} ms`}</Kv>}
-                              {e.labels_before && e.labels_before.length > 0 && <Kv k="Labels davor">{e.labels_before.join(", ")}</Kv>}
-                              {e.labels && e.labels.length > 0 && <Kv k="Labels danach">{e.labels.join(", ")}</Kv>}
-                              {e.anchor && <Kv k="Anker"><code>{e.anchor}</code></Kv>}
-                            </div>
-                          </TableCell>
-                        </TableRow>
-                      )}
-                    </>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          ) : null}
-          {ordered.length > shown ? (
-            <p className="flex flex-wrap items-center gap-3 text-sm">
-              {de.session.timeline.moreHidden(ordered.length - shown)}
-              <Button variant="outline" size="sm" onClick={() => setShown((n) => n + PAGE)}>{de.session.timeline.showMore(Math.min(PAGE, ordered.length - shown))}</Button>
-            </p>
-          ) : null}
-        </CardContent>
+                    </TableHeader>
+                    <TableBody>
+                      {rows.map((e, i) => {
+                        const isExpanded = expanded.has(e.anchor || `i${i}`);
+                        const key = e.anchor || `i${i}`;
+                        return (
+                          <>
+                            <TableRow
+                              key={key}
+                              id={e.anchor || undefined}
+                              tabIndex={e.anchor ? -1 : undefined}
+                              className={(e.anchor !== "" && e.anchor === anchor ? "bg-accent/60 outline-2 outline-ring" : "") + " cursor-pointer"}
+                              onClick={() => toggleExpand(key)}
+                            >
+                              <TableCell className="w-6 pr-0">
+                                <span style={{ display: "inline-block", transform: isExpanded ? "rotate(90deg)" : "none", transition: "transform 0.15s" }}>›</span>
+                              </TableCell>
+                              <TableCell>{e.seq === null ? "–" : formatInt(e.seq)}</TableCell>
+                              <TableCell className="whitespace-nowrap">{formatRel(e.rel_ms)}</TableCell>
+                              <TableCell className="min-w-44"><KindCell e={e} /></TableCell>
+                              <TableCell className="min-w-[14ch] [overflow-wrap:anywhere]">{e.tool ? <ToolName name={e.tool} /> : <Dash />}</TableCell>
+                              <TableCell className="[overflow-wrap:anywhere]"><OutcomeCell outcome={e.outcome} /></TableCell>
+                              <TableCell className="min-w-56"><WhyCell e={e} /></TableCell>
+                              <TableCell className="whitespace-nowrap tabular-nums text-muted-foreground">
+                                {e.duration_ms != null ? (e.duration_ms < 1000 ? `${e.duration_ms} ms` : `${(e.duration_ms / 1000).toFixed(1).replace(".", ",")} s`) : null}
+                              </TableCell>
+                              <TableCell className="whitespace-nowrap"><LabelsCell e={e} /></TableCell>
+                            </TableRow>
+                            {isExpanded && (
+                              <TableRow key={`${key}-detail`}>
+                                <TableCell colSpan={9} className="bg-muted/40 px-6 py-3">
+                                  <div className="grid grid-cols-2 gap-2 text-sm md:grid-cols-3">
+                                    {e.tool && <Kv k="Tool"><code>{e.tool}</code></Kv>}
+                                    {e.control && <Kv k="Kontrolle"><code>{e.control}</code></Kv>}
+                                    {e.reason && <Kv k="Grund">{e.reason}</Kv>}
+                                    {e.mode && <Kv k="Modus">{e.mode}</Kv>}
+                                    {e.duration_ms != null && <Kv k="Dauer">{`${e.duration_ms} ms`}</Kv>}
+                                    {e.labels_before && e.labels_before.length > 0 && <Kv k="Labels davor">{e.labels_before.join(", ")}</Kv>}
+                                    {e.labels && e.labels.length > 0 && <Kv k="Labels danach">{e.labels.join(", ")}</Kv>}
+                                    {e.anchor && <Kv k="Anker"><code>{e.anchor}</code></Kv>}
+                                  </div>
+                                </TableCell>
+                              </TableRow>
+                            )}
+                          </>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                ) : null}
+                {ordered.length > shown ? (
+                  <p className="flex flex-wrap items-center gap-3 text-sm">
+                    {de.session.timeline.moreHidden(ordered.length - shown)}
+                    <Button variant="outline" size="sm" onClick={() => setShown((n) => n + PAGE)}>{de.session.timeline.showMore(Math.min(PAGE, ordered.length - shown))}</Button>
+                  </p>
+                ) : null}
+              </CardContent>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </Card>
     </div>
   );
