@@ -460,6 +460,66 @@ def _strip_text(text: str, allow: list[str]) -> tuple[str, int]:
     return "".join(out), n
 
 
+# --------------------------------------------------------------------------- secret redaction
+
+_MAX_SECRET_SCAN = 1024 * 1024  # 1 MB: cap before scanning
+
+_SECRET_PATTERNS = [
+    # OpenAI / Anthropic style: sk-... or sk-ant-...
+    (re.compile(r'\bsk-(?:ant-)?[A-Za-z0-9_-]{20,80}\b'), '[REDACTED:api-key]'),
+    # GitHub personal access token (classic and fine-grained)
+    (re.compile(r'\bghp_[A-Za-z0-9]{36,}\b'), '[REDACTED:github-token]'),
+    (re.compile(r'\bgithub_pat_[A-Za-z0-9_]{36,}\b'), '[REDACTED:github-token]'),
+    # AWS access key
+    (re.compile(r'\bAKIA[0-9A-Z]{16}\b'), '[REDACTED:aws-key]'),
+    # AWS Secret Access Key (40 chars, base64-like with / and +)
+    (re.compile(r'(?i)\bAWS_SECRET_ACCESS_KEY\s*[=:]\s*([A-Za-z0-9/+=]{40})\b'),
+     lambda m: m.group(0)[:m.start(1) - m.start(0)] + '[REDACTED:aws-secret]'),
+    # AWS session tokens (longer, base64)
+    (re.compile(r'(?i)\bAWS_SESSION_TOKEN\s*[=:]\s*([A-Za-z0-9/+=]{100,})\b'),
+     lambda m: m.group(0)[:m.start(1) - m.start(0)] + '[REDACTED:aws-session]'),
+    # Bearer token in Authorization header value (common in API responses)
+    (re.compile(r'(?i)\bBearer\s+([A-Za-z0-9\-._~+/]{20,500})\b'), 'Bearer [REDACTED:token]'),
+    # Generic high-entropy credential: keyword + value
+    (re.compile(r'(?i)(?:api[_-]?key|token|secret|password|passwd|credential)["\s:=]+([A-Za-z0-9_\-]{20,80})\b'),
+     lambda m: m.group(0)[:m.start(1) - m.start(0)] + '[REDACTED:credential]'),
+    # Credit card numbers (Luhn pattern 13-19 digits with optional separators)
+    (re.compile(r'\b(?:4[0-9]{12}(?:[0-9]{3})?|5[1-5][0-9]{14}|3[47][0-9]{13}|6(?:011|5[0-9]{2})[0-9]{12})\b'),
+     '[REDACTED:card]'),
+    # Private key block
+    (re.compile(
+        r'-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY-----[\s\S]{0,4096}?-----END (?:RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY-----'),
+     '[REDACTED:private-key]'),
+]
+
+
+def redact_secrets(text: str) -> tuple[str, int]:
+    """Scan text for common secret patterns and replace them with redaction markers.
+
+    Returns (redacted_text, count_of_redactions).
+    If count == 0, the original text object is returned unchanged.
+    Text longer than 1 MB is scanned only up to that limit; the tail is appended unchanged.
+    Non-string input is returned as-is with count 0.
+    """
+    if not isinstance(text, str):
+        return text, 0  # type: ignore[return-value]
+    if len(text) > _MAX_SECRET_SCAN:
+        scan, tail = text[:_MAX_SECRET_SCAN], text[_MAX_SECRET_SCAN:]
+    else:
+        scan, tail = text, ""
+    total = 0
+    result = scan
+    for pattern, replacement in _SECRET_PATTERNS:
+        try:
+            result, n = re.subn(pattern, replacement, result)
+            total += n
+        except Exception:
+            continue  # never raise: a broken pattern is skipped
+    if total == 0:
+        return text, 0
+    return result + tail, total
+
+
 def strip_foreign_links(value, allow: list[str]) -> tuple[object, int]:
     """Remove markdown and HTML images and links to hosts outside the allowlist (exfil via
     rendering): inline, reference style, autolinks, ``<img>``/``<a>`` and friends, with

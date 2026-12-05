@@ -62,7 +62,7 @@ def get(srv, path, headers=None, method="GET", token=True, host=None):
 
 
 def test_start_line_and_health(server):
-    assert server["line"].startswith("mcpwarden-ui listening on http://127.0.0.1:")
+    assert re.search(r"http://127\.0\.0\.1:\d+/#t=", server["line"]), server["line"]
     st, h, body = get(server, "/api/v1/health")
     assert st == 200 and json.loads(body)["ok"] is True
 
@@ -165,3 +165,52 @@ def test_exit_codes(tmp_path, server):
         assert r.returncode == 2
     finally:
         busy.close()
+
+
+def test_approver_token_is_masked_in_stdout(tmp_path):
+    """Approver/viewer tokens printed to stdout must show only first 8 chars + ellipsis."""
+    d = tmp_path / "log"
+    d.mkdir()
+    _make_log(d)
+    full_token = "abcdef1234567890abcdef1234567890ab"  # 34 chars
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "mcpwarden_ui", "--log", str(d), "--port", "0",
+         "--no-open", "--approver-token", full_token],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=ENV,
+    )
+    # Server prints exactly 2 lines to stdout: Admin URL and Approver masked token
+    line1 = proc.stdout.readline()
+    line2 = proc.stdout.readline()
+    proc.terminate()
+    proc.wait(timeout=10)
+    stdout = line1 + line2
+    # Must NOT contain the full token
+    assert full_token not in stdout, f"Full token leaked in stdout: {stdout!r}"
+    # Must contain the masked prefix (first 8 chars)
+    assert "abcdef12" in stdout, f"Masked prefix not found in stdout: {stdout!r}"
+    # Must contain the ellipsis marker
+    assert "…" in stdout, f"Ellipsis not found in stdout: {stdout!r}"
+
+
+def test_mcpwarden_mcp_env_var_token(tmp_path):
+    """mcpwarden-mcp must accept MCPWARDEN_TOKEN env var when --token is not given."""
+    env = dict(ENV, MCPWARDEN_TOKEN="dummytokenvalue")
+    # Without a running dashboard this will fail on HTTP, but it must NOT fail on 'missing token'
+    proc = subprocess.run(
+        [sys.executable, "-m", "mcpwarden_ui.mcp_server", "--url", "http://127.0.0.1:19999"],
+        capture_output=True, text=True, env=env, timeout=5,
+        input="",  # EOF on stdin causes mcp stdio to exit quickly
+    )
+    # Should NOT print the "provide --token" error
+    assert "provide --token" not in proc.stderr, f"Token env var not picked up: {proc.stderr!r}"
+
+
+def test_mcpwarden_mcp_no_token_exits_with_error():
+    """mcpwarden-mcp with no --token and no env var must exit with code 1 and an error message."""
+    env = {k: v for k, v in ENV.items() if k not in ("MCPWARDEN_TOKEN", "MCPWARDEN_MCP_TOKEN")}
+    proc = subprocess.run(
+        [sys.executable, "-m", "mcpwarden_ui.mcp_server", "--url", "http://127.0.0.1:19999"],
+        capture_output=True, text=True, env=env, timeout=5,
+    )
+    assert proc.returncode == 1
+    assert "provide --token" in proc.stderr

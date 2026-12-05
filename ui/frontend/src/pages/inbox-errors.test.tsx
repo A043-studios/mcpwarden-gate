@@ -1,5 +1,5 @@
-// The failed decisions of the inbox (docs/SPEC-inbox.md, Entscheidungen 5b): one test per status code. `decide` throws the
-// error class of the transport; the page shows the German text of lib/inbox.ts in its status line, tells the dashboard
+// The failed decisions of the inbox (docs/SPEC-inbox.md, decisions 5b): one test per status code. `decide` throws the
+// error class of the transport; the page shows the text of lib/inbox.ts in its status line, tells the dashboard
 // (fail: a 401 ends in the "no valid token" state), reloads the list, and keeps a sensible state: after 404/409/410 the
 // dialog is closed (the request is gone for good); after the others it stays open (nothing was decided, one can retry).
 import TestRenderer, { act, type ReactTestRenderer } from "react-test-renderer";
@@ -43,17 +43,17 @@ afterEach(() => { act(() => { current?.unmount(); }); current = null; });
 
 const CODES = [401, 403, 404, 409, 410, 429, 503] as const;
 const TEXT: Record<number, string> = {
-  401: "Kein gültiger Token",
-  403: "CSRF-Wert oder Herkunft",
-  404: "nicht (mehr) offen",
-  409: "schon entschieden",
-  410: "abgelaufen",
-  429: "Zu viele Entscheidungen",
-  503: "Posteingang ist nicht verfügbar",
+  401: "No valid token",
+  403: "CSRF value or origin",
+  404: "no longer open",
+  409: "already been decided",
+  410: "expired",
+  429: "Too many decisions",
+  503: "inbox is not available",
 };
 
 describe.each(CODES)("failed decision, HTTP %i", (code) => {
-  it("shows the German text in the status line, tells the dashboard and reloads (deny on the card)", async () => {
+  it("shows the text in the status line, tells the dashboard and reloads (deny on the card)", async () => {
     const { d, decide, fail, reload } = setup(code);
     const r = mount(d);
     click(buttons(r.root, I.deny)[0] as TestRenderer.ReactTestInstance);
@@ -85,9 +85,9 @@ describe.each(CODES)("failed decision, HTTP %i", (code) => {
 
 describe("failed decision, other cases", () => {
   it("a lost connection (status 0) and an unknown code say that nothing was decided", async () => {
-    expect(failText(0)).toContain("Es wurde nichts entschieden");
-    expect(failText(500)).toContain("Code 500");
-    expect(failText(500)).toContain("Es wurde nichts entschieden");
+    expect(failText(0)).toContain("Nothing was decided");
+    expect(failText(500)).toContain("code 500");
+    expect(failText(500)).toContain("Nothing was decided");
   });
   it("the request disappears from the page when the reload no longer lists it", async () => {
     const { d } = setup(409);
@@ -99,6 +99,6 @@ describe("failed decision, other cases", () => {
     act(() => { r.update(<InboxPage d={gone} />); });
     expect(textOf(r.root)).not.toContain("mail.send_email");
     expect(textOf(r.root)).toContain(I.empty);
-    expect(statusLine(r)).toContain("schon entschieden"); // the reason stays visible
+    expect(statusLine(r)).toContain("already been decided"); // the reason stays visible
   });
 });

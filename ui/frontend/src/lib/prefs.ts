@@ -1,4 +1,4 @@
-// The only place that touches localStorage: interface settings (theme, sidebar). Never the token.
+// The only place that touches localStorage: interface settings (theme, sidebar, custom UI state). Never the token.
 // Every access is wrapped: the storage can be blocked or throw (private window, blocked site data).
 export type ThemePref = "light" | "dark" | "system";
 
@@ -33,4 +33,40 @@ export function systemPrefersDark(): boolean {
 export function applyTheme(pref: ThemePref): void {
   const dark = pref === "dark" || (pref === "system" && systemPrefersDark());
   document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+}
+
+// ── Custom clients (non-sensitive UI state: names, descriptions, config paths) ──
+
+const CUSTOM_CLIENTS_KEY = "mcpwarden.custom_clients";
+
+export interface StoredCustomClient {
+  id: string;
+  name: string;
+  description: string;
+  configPath: string;
+}
+
+export function readCustomClients(): StoredCustomClient[] {
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_CLIENTS_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (x): x is StoredCustomClient =>
+        x !== null && typeof x === "object" &&
+        typeof (x as StoredCustomClient).id === "string" &&
+        typeof (x as StoredCustomClient).name === "string"
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function writeCustomClients(list: StoredCustomClient[]): void {
+  try {
+    window.localStorage.setItem(CUSTOM_CLIENTS_KEY, JSON.stringify(list));
+  } catch {
+    /* blocked */
+  }
 }

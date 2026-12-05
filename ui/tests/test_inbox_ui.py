@@ -913,9 +913,9 @@ def test_texts_are_react_text_nodes_and_no_raw_value_goes_into_attributes(js):
 
 def test_errors_are_visible_in_the_inbox_view(js):
     """The page maps the status codes of the decision endpoint (410 expired, 409 already_decided, 404 not_found) to
-    German texts; the error codes themselves are the server's, not the page's."""
+    texts; the error codes themselves are the server's, not the page's."""
     text = joined(js)
-    for code, word in ((410, "abgelaufen"), (409, "schon entschieden"), (404, "nicht (mehr) offen")):
+    for code, word in ((410, "expired"), (409, "already been decided"), (404, "no longer open")):
         assert re.search(rf"\b{code}\s*:\s*\"[^\"]*{re.escape(word)}", text), (code, word)
 
 

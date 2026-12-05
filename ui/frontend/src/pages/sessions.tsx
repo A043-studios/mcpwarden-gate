@@ -136,7 +136,7 @@ export function SessionsPage({ d }: { d: Dashboard }) {
                     onClick={(e) => {
                       if (!validSid(s.sid)) return;
                       if ((e.target as HTMLElement).closest("a,button")) return;
-                      window.location.href = sessionHref(s.sid) as string;
+                      (e.currentTarget.querySelector("a") as HTMLAnchorElement | null)?.click();
                     }}
                     className={validSid(s.sid) ? "cursor-pointer transition-colors hover:bg-accent/40" : ""}
                   >

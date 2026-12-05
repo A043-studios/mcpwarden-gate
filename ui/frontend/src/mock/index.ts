@@ -60,6 +60,58 @@ export function createMockTransport(raw: string): Transport {
     async inbox() {
       throw new NetError(404);
     },
+    async addServer() {
+      throw new NetError(405);
+    },
+    async updateGateway() {
+      throw new NetError(405);
+    },
+    async updateControls() {
+      throw new NetError(405);
+    },
+    async addProfile() {
+      throw new NetError(405);
+    },
+    async updateProfile() {
+      throw new NetError(405);
+    },
+    async deleteServer() {
+      throw new NetError(405);
+    },
+    async deleteProfile() {
+      throw new NetError(405);
+    },
+    async addToolPolicy() {
+      throw new NetError(405);
+    },
+    async updateToolPolicy() {
+      throw new NetError(405);
+    },
+    async clients() {
+      await delay(80);
+      return {
+        clients: [
+          { id: "claude-desktop", name: "Claude Desktop", configs: [
+            { path: "/Users/demo/Library/Application Support/Claude/claude_desktop_config.json", exists: true, readable: true, total_servers: 3, gateway_servers: 2 },
+          ]},
+          { id: "claude-code", name: "Claude Code", configs: [
+            { path: "/Users/demo/.claude.json", exists: false, readable: false, total_servers: 0, gateway_servers: 0 },
+          ]},
+          { id: "cursor", name: "Cursor", configs: [
+            { path: "/Users/demo/.cursor/mcp.json", exists: true, readable: true, total_servers: 1, gateway_servers: 1 },
+          ]},
+          { id: "vscode", name: "VS Code", configs: [
+            { path: "/Users/demo/Library/Application Support/Code/User/mcp.json", exists: false, readable: false, total_servers: 0, gateway_servers: 0 },
+          ]},
+        ],
+      };
+    },
+    async checkClientPath(path: string) {
+      await delay(60);
+      // mock: treat any path ending in .json as "found" with 1 server
+      const found = path.endsWith(".json");
+      return { path, exists: found, readable: found, total_servers: found ? 1 : 0, gateway_servers: 0 };
+    },
     async decide() {
       throw new NetError(404);
     },

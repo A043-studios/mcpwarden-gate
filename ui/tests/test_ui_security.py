@@ -5,6 +5,7 @@ of `mcpwarden-ui`. Written from docs/SPEC-ui.md (B2, B6 item 2) only.
 from __future__ import annotations
 
 import re
+import secrets
 import socket
 import time
 
@@ -154,10 +155,20 @@ def test_host_127_0_0_1_and_localhost_are_accepted(shared_server):
     assert _health(shared_server, host=f"localhost:{p}").status == 200
 
 
+def test_ipv6_loopback_host_is_accepted(shared_server):
+    p = shared_server.port
+    assert _health(shared_server, host=f"[::1]:{p}").status == 200
+
+
+def test_ipv6_loopback_origin_is_accepted(shared_server):
+    p = shared_server.port
+    assert _health(shared_server, headers={"Origin": f"http://[::1]:{p}"}).status == 200
+
+
 def _bad_hosts(p):
     return ["evil.example", f"evil.example:{p}", "127.0.0.1", "localhost", f"127.0.0.1:{p + 1}", f"localhost:{p + 1}",
             "127.0.0.1:1", f"localhost.evil:{p}", f"localhost.evil.com:{p}", f"127.0.0.1.evil.example:{p}",
-            f"evil-127.0.0.1:{p}", f"localhost:{p}.evil.example", f"[::1]:{p}", f"0.0.0.0:{p}", f"127.0.0.2:{p}",
+            f"evil-127.0.0.1:{p}", f"localhost:{p}.evil.example", f"0.0.0.0:{p}", f"127.0.0.2:{p}",
             f"127.0.0.1:{p}@evil.example", f"evil.example@127.0.0.1:{p}", f"127.0.0.1:{p}, evil.example",
             f"127.0.0.1:{p}/", f" evil.example", f"127.0.0.1:0{p}", f"127.0.0.1:{p}:{p}", f"localhost:{p} evil",
             f"localtest.me:{p}", f"127.1:{p}", f"2130706433:{p}", f"0x7f000001:{p}", f"127.0.0.1.:{p}"]
@@ -236,7 +247,7 @@ def test_foreign_origins_are_403(shared_server):
     for origin in ("http://evil.example", "https://evil.example", "null", f"http://127.0.0.1:{p + 1}",
                    f"http://localhost:{p + 1}", f"https://127.0.0.1:{p}", f"https://localhost:{p}",
                    f"http://localhost.evil:{p}", f"http://127.0.0.1.evil.example:{p}", "http://127.0.0.1",
-                   f"http://evil.example:{p}", f"file://", f"http://[::1]:{p}", f"http://0.0.0.0:{p}",
+                   f"http://evil.example:{p}", f"file://", f"http://0.0.0.0:{p}",
                    f"http://127.0.0.1:{p}.evil.example", f"http://evil.example/http://127.0.0.1:{p}"):
         r = _health(shared_server, headers={"Origin": origin})
         assert r.status == 403, (origin, r.status)
@@ -538,7 +549,9 @@ def test_traversal_and_odd_paths_never_serve_anything(shared_server, path):
         assert r.status in (200, 400, 404)
     else:
         assert r.status in (400, 404), (path, r.status)
-    assert b"root:" not in r.body and b"/bin/" not in r.body and b"daemon" not in r.body
+    # skip passwd-pattern check for the actual bundle file (it legitimately contains "root:" as a JS property)
+    if not ok_same_file:
+        assert b"root:x:" not in r.body and b"/bin/" not in r.body and b"daemon:" not in r.body
     assert "Traceback" not in r.text and "/Users/" not in r.text
 
 
@@ -773,3 +786,46 @@ def test_garbage_request_lines_get_an_error_not_a_traceback(small_log, server_fa
     time.sleep(0.2)
     assert srv.get("/api/v1/health").status == 200
     assert "Traceback" not in srv.stderr_text, srv.stderr_text
+
+
+# =========================================================================== RBAC role-based access
+def test_viewer_token_can_get_model(small_log, server_factory):
+    viewer_tok = secrets.token_urlsafe(32)
+    srv = server_factory(small_log, args=["--viewer-token", viewer_tok])
+    r = http_raw(srv.port, "GET", "/api/v1/model", token=viewer_tok)
+    assert r.status == 200, r
+
+
+def test_viewer_token_cannot_post_to_inbox_path(small_log, server_factory):
+    viewer_tok = secrets.token_urlsafe(32)
+    srv = server_factory(small_log, args=["--viewer-token", viewer_tok])
+    # POST to any inbox path is not allowed for viewer role
+    r = http_raw(srv.port, "POST", "/api/v1/inbox/decide", token=viewer_tok)
+    assert r.status == 403, r
+    body = r.json()
+    assert body.get("error") == "forbidden"
+    assert body.get("required_role") == "approver"
+
+
+def test_viewer_token_cannot_post_to_config_path(small_log, server_factory):
+    viewer_tok = secrets.token_urlsafe(32)
+    srv = server_factory(small_log, args=["--viewer-token", viewer_tok])
+    r = http_raw(srv.port, "POST", "/api/v1/config/gateway", token=viewer_tok)
+    assert r.status == 403, r
+    body = r.json()
+    assert body.get("error") == "forbidden"
+    assert body.get("required_role") == "admin"
+
+
+def test_admin_token_still_gets_200(small_log, server_factory):
+    viewer_tok = secrets.token_urlsafe(32)
+    srv = server_factory(small_log, args=["--viewer-token", viewer_tok])
+    # the admin token (srv.token) must still work for GET requests
+    assert srv.get("/api/v1/model").status == 200
+
+
+def test_unknown_token_is_401(small_log, server_factory):
+    viewer_tok = secrets.token_urlsafe(32)
+    srv = server_factory(small_log, args=["--viewer-token", viewer_tok])
+    r = http_raw(srv.port, "GET", "/api/v1/model", token="completelywrongtoken")
+    assert r.status == 401

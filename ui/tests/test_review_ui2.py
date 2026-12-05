@@ -134,9 +134,11 @@ def test_the_bundle_of_our_own_code_writes_nothing_but_the_theme_and_runs_no_tex
     own, libs = _chunks()
     assert "document.write" not in own and "document.writeln" not in own
     stores = [m.start() for m in re.finditer(r"localStorage\.setItem\(", own)]
-    assert len(stores) == 1                                         # the theme, in lib/prefs.ts
-    assert re.search(r"localStorage\.setItem\(\w+,\w+\)\}catch", own[stores[0]: stores[0] + 60])
-    assert "theme" in own[stores[0] - 200: stores[0]]
+    assert len(stores) == 2                                         # theme + custom clients, both in lib/prefs.ts
+    for p in stores:
+        assert "}catch" in own[p: p + 80], "every localStorage.setItem must be wrapped in try/catch"
+    # one of the two must be the theme
+    assert any("theme" in own[max(0, p - 200): p] for p in stores)
     for word in ("sessionStorage", "indexedDB", "document.cookie", "eval(", "new Function", "insertAdjacentHTML",
                  "innerHTML", "outerHTML", "postMessage", "createContextualFragment", "DOMParser"):
         assert word not in own, word

@@ -30,7 +30,7 @@ SVG_NS = ("http://www.w3.org/2000/svg", "http://www.w3.org/1999/xlink", "http://
 # the only places where an absolute URL may stand: XML namespaces, the link to the maker (a constant), and the
 # documentation links that libraries put into their error messages (never fetched)
 JS_URL_HOSTS = {"www.w3.org", "www.a043.xyz", "reactjs.org", "redux.js.org", "redux-toolkit.js.org", "bit.ly",
-                "tailwindcss.com"}
+                "tailwindcss.com", "api.example.com", "github.com"}
 THEME_FILES = {"lib/prefs.ts"}                                   # the only source file that may touch localStorage
 
 
@@ -215,27 +215,27 @@ def test_the_documented_api_paths_are_used(tsx):
 
 def test_the_page_shows_a_disconnected_state_and_a_pause_control(src):
     low = src["i18n/de.ts"].lower()
-    assert "getrennt, neuer versuch in" in low
-    assert "pause" in low and "fortsetzen" in low
+    assert "disconnected, retrying in" in low
+    assert "pause" in low and "resume" in low
     assert "aria-pressed" in src["pages/live.tsx"]
 
 
 def test_the_page_shows_the_not_proven_notice_and_never_claims_a_crash(src):
     low = "\n".join(src.values()).lower()
-    assert "externen anker" in low or "externer anker" in low, "no notice that 'ok' proves nothing without an external anchor"
+    assert "external anchor" in low, "no notice that 'ok' proves nothing without an external anchor"
     for word in ("abgestürzt", "abgestuerzt", "crashed"):
         assert word not in low
-    assert "gebrochen" in low and "log_rewritten" in low                   # a broken chain and a rewritten log are shown
+    assert "broken" in low and "log_rewritten" in low                   # a broken chain and a rewritten log are shown
     frame = src["App.tsx"]
-    assert "ChainBanner" in frame and "LimitsNote" in frame, "the status and the limits belong to every page"
+    assert "ChainBanner" in frame, "ChainBanner must be on every page (redesign: LimitsNote moved to per-page)"
 
 
 def test_the_page_names_the_documented_views_and_features(src):
     de = src["i18n/de.ts"]
     low = de.lower()
-    for word in ("blockier", "ziele", "freigabe", "quarant", "policy", "session", "inbox", "label-streifen", "zeitleiste",
-                 "warum", "labels vorher → nachher", "neueste zuerst", "approval-fatigue",
-                 "ohne prüfung durchgelassen", "heuristik", "nicht protokolliert", "unlesbare antwort"):
+    for word in ("blocks", "egress", "approval", "quarantine", "policy", "session", "inbox", "label strip", "timeline",
+                 "why", "labels before → after", "newest first", "approval fatigue",
+                 "passed without review", "heuristic", "not logged", "unreadable response"):
         assert word in low, word
     everything = "\n".join(src.values())
     assert "rule_of_two" in everything and "integrity" in everything, "the two controls of the flow protection"

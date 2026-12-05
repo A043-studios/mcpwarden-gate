@@ -28,12 +28,12 @@ from urllib.parse import urlparse
 from . import approval, approve as readable
 from .audit import Audit, args_digest, audit_name
 from .config import Policy
-from .http_upstream import HttpUpstream, resolve_headers
+from .http_upstream import HttpUpstream, inject_oauth_bearer, resolve_headers
 from .inbox import POLL_INTERVAL, Inbox, InboxError, Outcome, unsafe_location
 from .pinning import (VISIBLE_FIELDS, LockFile, command_fingerprint, url_fingerprint, read_lock_bytes,
                       resource_fingerprint, resource_template_fingerprint, prompt_fingerprint)
 from .policy import Decision, Session, ToolInfo, decide, derive, is_owner_reply, recipient_fields, record, _match_resource_allow, _match_glob
-from .sanitize import clean, destinations as audit_destinations, mark_untrusted, strip_foreign_links
+from .sanitize import clean, destinations as audit_destinations, mark_untrusted, redact_secrets, strip_foreign_links
 from .stdio import (MAX_ARG_CHARS, MAX_ARG_DEPTH, MAX_MESSAGE_CHARS, MAX_RESULT_CHARS, PROTOCOL_VERSION,
                     STATELESS_VERSION, SUPPORTED_VERSIONS, RpcError, Upstream, UpstreamDisconnected,
                     read_message, write_message)
@@ -242,8 +242,13 @@ class Gateway:
             from .sandbox import SandboxError, sandbox_command, sandbox_profile_path, sandbox_type
             state_dir = self.policy.resolved_state_dir()
             sb_type = sandbox_type(cmd, srv, state_dir)
+            _sandbox_server_name = name
+
+            def _sandbox_fallback(msg: str, _sn: str = _sandbox_server_name) -> None:
+                self._log("sandbox_unavailable", detail=msg, server=_sn)
+
             try:
-                cmd = sandbox_command(cmd, srv, state_dir)
+                cmd = sandbox_command(cmd, srv, state_dir, on_fallback=_sandbox_fallback)
             except SandboxError as exc:
                 self._log("sandbox_failed", server=name, reason=str(exc))
                 return
@@ -307,10 +312,11 @@ class Gateway:
             print(f"[mcpwarden-gate] WARNING: server '{name}': http_tls_insecure=true "
                   f"— TLS verification is disabled; use only in test environments", file=__import__("sys").stderr)
 
-        # Resolve env-var substitution in http_headers
+        # Resolve env-var substitution in http_headers and inject OAuth bearer token if configured
         try:
             resolved_headers = resolve_headers(srv.http_headers, srv.env_passthrough, server_name=name)
-        except ValueError as exc:
+            resolved_headers = inject_oauth_bearer(resolved_headers, name, srv)
+        except (ValueError, RuntimeError) as exc:
             self._log("upstream_error", server=name, transport="http",
                       reason="missing_env_var", url_fingerprint=url_fp)
             raise RuntimeError(str(exc)) from None
@@ -1432,6 +1438,7 @@ class Gateway:
         untrusted = "U" in info.labels
         removed: list[str] = []
         filtered = 0
+        redacted = 0
 
         def scrub(v):
             nonlocal filtered
@@ -1454,6 +1461,8 @@ class Gateway:
         for item in content if isinstance(content, list) else []:
             if isinstance(item, dict) and item.get("type") == "text" and isinstance(item.get("text"), str):
                 text = scrub(item["text"])
+                text, n = redact_secrets(text)
+                redacted += n
                 if c.sanitise and untrusted:
                     text = mark_untrusted(text, info.qualified)
                 item = {**item, "text": text}
@@ -1466,6 +1475,8 @@ class Gateway:
             self._log("result_cleaned", tool=info.qualified, removed=removed)
         if filtered:
             self._log("result_filtered", tool=info.qualified, removed=filtered)
+        if redacted:
+            self._log("result_redacted", tool=info.qualified, redacted=redacted)
         return cleaned
 
 
