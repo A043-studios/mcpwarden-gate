@@ -173,6 +173,9 @@ export interface PolicyServer {
   env_passthrough: string[];
   tools: PolicyTool[];
   tools_truncated?: number;
+  oauth_client_id?: string;
+  oauth_logged_in?: boolean;
+  sandbox?: string;
 }
 export interface PolicyProfile {
   name: string;
@@ -234,6 +237,8 @@ export interface Health {
   model_version?: number;
   version?: string;
   read_errors?: number;
+  config_editable?: boolean;
+  role?: string;
 }
 
 // ---- /api/v1/stats
@@ -291,3 +296,20 @@ export interface StatsParams {
 }
 
 export type ConnState = "connecting" | "connected" | "disconnected" | "unauthorized";
+
+// ---- /api/v1/clients
+export interface ClientConfig {
+  path: string;
+  exists: boolean;
+  readable: boolean;
+  total_servers: number;
+  gateway_servers: number;
+}
+export interface ClientInfo {
+  id: string;
+  name: string;
+  configs: ClientConfig[];
+}
+export interface ClientsData {
+  clients: ClientInfo[];
+}

@@ -195,7 +195,7 @@ export function SessionPage({ d, sid, anchor }: { d: Dashboard; sid: string; anc
               animate={{ height: "auto", opacity: 1 }}
               exit={{ height: 0, opacity: 0 }}
               transition={{ duration: 0.22, ease: "easeInOut" }}
-              style={{ overflow: "hidden" }}
+              className="overflow-hidden"
             >
               <CardContent className="flex flex-col gap-3">
                 {!loaded ? <p className="text-sm text-muted-foreground">{de.session.timeline.loading}</p> : null}

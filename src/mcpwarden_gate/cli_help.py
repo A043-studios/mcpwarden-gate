@@ -64,6 +64,11 @@ COMMANDS: dict[str, tuple[str, str, str, tuple[str, ...]]] = {
                 "mcpwarden-gate client --client-subcommand revoke --name alice --policy gateway.toml")),
     "log": ("Inspect", "Manage audit log segments: delete rotated segments older than audit_retention_days", "prune [--policy PATH]",
             ("mcpwarden-gate log prune --policy gateway.toml",)),
+    "oauth-login": ("Run", "OAuth 2.1 PKCE login to an upstream server that requires OAuth (browser + loopback callback)", "SERVER [--policy PATH]",
+                    ("mcpwarden-gate oauth-login my-remote --policy gateway.toml",)),
+    "compliance": ("Inspect", "Generate a SOC2 or DORA compliance report from the audit log", "--format soc2|dora [--since DATE] [--until DATE] [--out FILE]",
+                   ("mcpwarden-gate compliance --format soc2 --policy gateway.toml --out soc2.json",
+                    "mcpwarden-gate compliance --format dora --since 2026-01-01 --out dora.json")),
 }
 
 # commands that ``manage_cli`` parses itself (their own ``--help`` page comes from there)
@@ -93,6 +98,9 @@ EXTRA: dict[str, list[str]] = {
     "--host": ["serve"],
     "--port": ["serve"],
     "--token": ["serve"],
+    "--since": ["compliance"],
+    "--until": ["compliance"],
+    "--audit-log": ["compliance"],
 }
 _PREFIX = re.compile(r"(?:^|; )([a-z][a-z ,/\-]*): ")
 

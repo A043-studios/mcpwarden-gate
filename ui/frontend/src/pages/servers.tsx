@@ -1,12 +1,14 @@
 // MCP-Server page: "Konfiguriert" tab (policy servers as cards) + "Entdecken" tab (curated catalog).
-// The gateway backend is read-only, so the add-flow produces copy-pasteable TOML.
+// With --policy the add-dialog can write directly to gateway.toml (config_editable).
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Check, ChevronDown, Cpu, ExternalLink, FilePlus, Globe, Package, Radio, Server, Terminal, X } from "lucide-react";
+import { Check, ChevronDown, Cpu, ExternalLink, FilePlus, Globe, Lock, Package, Radio, Save, Server, Shield, Terminal, X } from "lucide-react";
 import { de } from "@/i18n/de";
 import type { Dashboard } from "@/hooks/use-dashboard";
 import { usePolicy } from "@/hooks/use-events";
 import { cn } from "@/lib/utils";
+import { NetError, type Transport } from "@/lib/api";
+import { safeHref } from "@/lib/safe-href";
 import type { PolicyServer } from "@/lib/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -246,8 +248,8 @@ function toml(name: string, trust: string, type: TransportType, cmd: string): st
     const arr = parts.map((p) => JSON.stringify(p)).join(", ");
     return [`[servers.${safeName}]`, `command = [${arr}]`, `trust = "${trust}"`].join("\n");
   }
-  if (type === "http") return [`[servers.${safeName}]`, `url = "${cmd.trim()}"`, `trust = "${trust}"`].join("\n");
-  return [`[servers.${safeName}]`, `sse_url = "${cmd.trim()}"`, `trust = "${trust}"`].join("\n");
+  if (type === "http") return [`[servers.${safeName}]`, `url = ${JSON.stringify(cmd.trim())}`, `trust = "${trust}"`].join("\n");
+  return [`[servers.${safeName}]`, `sse_url = ${JSON.stringify(cmd.trim())}`, `trust = "${trust}"`].join("\n");
 }
 
 function categoryColor(cat: string) {
@@ -272,24 +274,81 @@ function ServerInitial({ name }: { name: string }) {
   );
 }
 
+// ── OAuth login modal ─────────────────────────────────────────────────────────
+
+function OAuthLoginModal({ serverName, onClose }: { serverName: string; onClose(): void }) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const [copied, setCopied] = useState(false);
+  const cmd = S.oauthLoginInstructions(serverName);
+
+  useEffect(() => { dialogRef.current?.showModal(); }, []);
+  const close = () => { dialogRef.current?.close(); onClose(); };
+
+  const copy = useCallback(async () => {
+    try {
+      await navigator.clipboard.writeText(cmd);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch { /* clipboard blocked */ }
+  }, [cmd]);
+
+  return (
+    <dialog
+      ref={dialogRef}
+      onClose={onClose}
+      className="m-auto w-full max-w-md rounded-xl border bg-card p-0 text-card-foreground shadow-2xl backdrop:bg-black/55"
+    >
+      <div className="flex items-center justify-between border-b px-5 py-4">
+        <div className="flex items-center gap-2.5">
+          <Lock aria-hidden className="size-5 text-muted-foreground" />
+          <h2 className="label-caps text-[15px] font-bold">{S.oauthLoginModalTitle}</h2>
+        </div>
+        <button type="button" onClick={close} aria-label={S.dlgClose} className="rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-accent-foreground transition-colors">
+          <X aria-hidden className="size-4" />
+        </button>
+      </div>
+      <div className="flex flex-col gap-4 px-5 py-4">
+        <p className="text-sm text-muted-foreground">To authenticate this server, run the following command in your terminal:</p>
+        <div className="flex items-center gap-2">
+          <code className="flex-1 rounded-md bg-muted px-3 py-2 text-xs text-foreground break-all">{cmd}</code>
+          <Button variant="outline" size="sm" onClick={copy} className="shrink-0 h-7 gap-1.5 text-xs">
+            <Cpu aria-hidden className="size-3" />
+            {copied ? S.oauthLoginModalCopied : S.oauthLoginModalCopy}
+          </Button>
+        </div>
+      </div>
+      <div className="flex justify-end gap-2 border-t px-5 py-3">
+        <Button variant="outline" onClick={close}>{S.oauthLoginModalClose}</Button>
+      </div>
+    </dialog>
+  );
+}
+
 // ── Add / Configure dialog ────────────────────────────────────────────────────
+
+type SaveState = "idle" | "saving" | "saved" | "conflict" | "error";
 
 interface AddDialogProps {
   onClose(): void;
   prefill?: CatalogEntry;
+  transport: Transport;
+  configEditable: boolean;
+  onSaved?(): void;
 }
 
-function AddDialog({ onClose, prefill }: AddDialogProps) {
+function AddDialog({ onClose, prefill, transport, configEditable, onSaved }: AddDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [name, setName] = useState(prefill?.id ?? "");
   const [type, setType] = useState<TransportType>(prefill?.transport ?? "stdio");
   const [cmd, setCmd] = useState(prefill?.command ?? "");
   const [trust, setTrust] = useState<"internal" | "third_party">(prefill?.trust ?? "third_party");
   const [copied, setCopied] = useState(false);
+  const [saveState, setSaveState] = useState<SaveState>("idle");
 
   useEffect(() => { dialogRef.current?.showModal(); }, []);
 
   const snippet = toml(name, trust, type, cmd);
+  const safeName = name.trim().replace(/\s+/g, "_").replace(/[^a-z0-9_-]/gi, "");
 
   const copy = useCallback(async () => {
     try {
@@ -299,7 +358,28 @@ function AddDialog({ onClose, prefill }: AddDialogProps) {
     } catch { /* clipboard blocked */ }
   }, [snippet]);
 
+  const save = useCallback(async () => {
+    if (saveState === "saving" || !safeName) return;
+    setSaveState("saving");
+    try {
+      if (type === "stdio") {
+        const parts = cmd.trim().split(/\s+/).filter(Boolean);
+        await transport.addServer(safeName, "stdio", { command: parts }, trust);
+      } else if (type === "http") {
+        await transport.addServer(safeName, "http", { url: cmd.trim() }, trust);
+      } else {
+        await transport.addServer(safeName, "sse", { sse_url: cmd.trim() }, trust);
+      }
+      setSaveState("saved");
+      onSaved?.();
+    } catch (e) {
+      setSaveState(e instanceof NetError && e.status === 409 ? "conflict" : "error");
+    }
+  }, [safeName, type, cmd, trust, transport, saveState, onSaved]);
+
   const close = () => { dialogRef.current?.close(); onClose(); };
+
+  const canSave = configEditable && !!safeName && !!cmd.trim();
 
   return (
     <dialog
@@ -338,7 +418,7 @@ function AddDialog({ onClose, prefill }: AddDialogProps) {
           <input
             type="text"
             value={name}
-            onChange={(e) => setName(e.target.value)}
+            onChange={(e) => { setName(e.target.value); setSaveState("idle"); }}
             placeholder={S.dlgNameHint}
             className="h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           />
@@ -349,7 +429,7 @@ function AddDialog({ onClose, prefill }: AddDialogProps) {
           <div className="relative">
             <select
               value={type}
-              onChange={(e) => { setType(e.target.value as TransportType); if (!prefill) setCmd(""); }}
+              onChange={(e) => { setType(e.target.value as TransportType); if (!prefill) setCmd(""); setSaveState("idle"); }}
               className="h-9 w-full appearance-none rounded-md border border-input bg-background pl-3 pr-8 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               {(["stdio", "http", "sse"] as const).map((t) => (
@@ -365,7 +445,7 @@ function AddDialog({ onClose, prefill }: AddDialogProps) {
           <input
             type="text"
             value={cmd}
-            onChange={(e) => setCmd(e.target.value)}
+            onChange={(e) => { setCmd(e.target.value); setSaveState("idle"); }}
             placeholder={S.dlgCmdHint[type]}
             className="h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           />
@@ -394,15 +474,37 @@ function AddDialog({ onClose, prefill }: AddDialogProps) {
           <pre className="overflow-x-auto rounded-md bg-muted px-3 py-2.5 text-xs leading-relaxed text-foreground">{snippet}</pre>
         </div>
 
-        <p className="rounded-md bg-warn-bg px-3 py-2 text-xs text-warn">{S.dlgNote}</p>
+        {(saveState === "conflict" || saveState === "error") && (
+          <p className="rounded-md bg-bad/10 px-3 py-2 text-xs text-bad">
+            {saveState === "conflict" ? S.dlgSaveExists : S.dlgSaveError}
+          </p>
+        )}
+        {saveState === "saved" && (
+          <div className="flex flex-col gap-1">
+            <p className="rounded-md bg-ok/10 px-3 py-2 text-xs text-ok">{S.dlgSaved}</p>
+            <p className="rounded-md bg-warn-bg px-3 py-2 text-xs text-warn">{S.dlgSavedReview}</p>
+          </div>
+        )}
+        {saveState === "idle" && (
+          <p className="rounded-md bg-warn-bg px-3 py-2 text-xs text-warn">
+            {configEditable ? S.dlgNoteEditable : S.dlgNote}
+          </p>
+        )}
       </div>
 
       <div className="flex justify-end gap-2 border-t px-5 py-3">
         <Button variant="outline" onClick={close}>{S.dlgClose}</Button>
-        <Button onClick={copy}>
-          <FilePlus aria-hidden />
-          {copied ? S.dlgCopied : S.dlgCopy}
-        </Button>
+        {configEditable ? (
+          <Button onClick={save} disabled={!canSave || saveState === "saving" || saveState === "saved"}>
+            <Save aria-hidden />
+            {saveState === "saving" ? S.dlgSaving : S.dlgSave}
+          </Button>
+        ) : (
+          <Button onClick={copy}>
+            <FilePlus aria-hidden />
+            {copied ? S.dlgCopied : S.dlgCopy}
+          </Button>
+        )}
       </div>
     </dialog>
   );
@@ -453,7 +555,7 @@ function CatalogDetailDialog({ entry, onClose, onConfigure }: { entry: CatalogEn
           </div>
           <div>
             <p className="label-caps text-[11px] text-muted-foreground">{S.catalogHomepage}</p>
-            <a href={entry.homepage} rel="noopener noreferrer" target="_blank" className="mt-0.5 inline-flex items-center gap-1 text-xs text-primary underline underline-offset-2 hover:opacity-80">
+            <a href={safeHref(entry.homepage)} rel="noopener noreferrer" target="_blank" className="mt-0.5 inline-flex items-center gap-1 text-xs text-primary underline underline-offset-2 hover:opacity-80">
               GitHub <ExternalLink aria-hidden className="size-3" />
             </a>
           </div>
@@ -502,6 +604,9 @@ function ServerCard({ server, index }: { server: PolicyServer; index: number }) 
   const trust = S.trust[server.trust] ?? server.trust;
   const toolCount = server.tools.length;
   const cmd = server.start.join(" ");
+  const hasOAuth = !!server.oauth_client_id;
+  const isSandboxed = server.sandbox && server.sandbox !== "none";
+  const [loginModal, setLoginModal] = useState(false);
 
   return (
     <motion.div custom={index} variants={cardVariant} initial="hidden" animate="visible">
@@ -523,12 +628,39 @@ function ServerCard({ server, index }: { server: PolicyServer; index: number }) 
           {cmd ? (
             <code className="block truncate rounded-md bg-muted px-2 py-1.5 text-xs text-muted-foreground" title={cmd}>{cmd}</code>
           ) : null}
+          {(hasOAuth || isSandboxed) && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {hasOAuth && (
+                <button
+                  type="button"
+                  onClick={() => setLoginModal(true)}
+                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                    server.oauth_logged_in
+                      ? "bg-ok/15 text-ok hover:bg-ok/25"
+                      : "bg-amber-500/15 text-amber-500 hover:bg-amber-500/25"
+                  }`}
+                >
+                  <Lock aria-hidden className="size-3" />
+                  {S.oauthBadge}
+                  <span className="ml-0.5 opacity-80">·</span>
+                  <span>{server.oauth_logged_in ? S.oauthConnected : S.oauthLoginRequired}</span>
+                </button>
+              )}
+              {isSandboxed && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-blue-500/15 px-2 py-0.5 text-[11px] font-medium text-blue-400">
+                  <Shield aria-hidden className="size-3" />
+                  {S.sandboxBadge}
+                </span>
+              )}
+            </div>
+          )}
           <div className="mt-auto flex items-center gap-1.5 pt-1 text-xs text-muted-foreground">
             <Package aria-hidden className="size-3.5" />
             {toolCount > 0 ? S.tools(toolCount) : S.toolsNone}
           </div>
         </div>
       </Card>
+      {loginModal && <OAuthLoginModal serverName={server.name} onClose={() => setLoginModal(false)} />}
     </motion.div>
   );
 }
@@ -739,6 +871,9 @@ export function ServersPage({ d }: { d: Dashboard }) {
         <AddDialog
           onClose={() => setAddEntry(null)}
           prefill={addEntry === "manual" ? undefined : addEntry}
+          transport={d.transport}
+          configEditable={d.configEditable}
+          onSaved={d.reload}
         />
       )}
     </div>

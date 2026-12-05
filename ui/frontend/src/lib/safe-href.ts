@@ -17,14 +17,15 @@ export function anchorHref(anchor: unknown): string | undefined {
   return validAnchor(anchor) ? `#${anchor}` : undefined;
 }
 
-export const ROUTES = ["overview", "live", "sessions", "blocks", "egress", "approvals", "inbox", "quarantine", "policy", "servers", "settings", "health", "about", "setup", "playground", "policy-dryrun"] as const;
+export const ROUTES = ["overview", "live", "sessions", "blocks", "egress", "approvals", "inbox", "quarantine", "policy", "servers", "clients", "compliance", "settings", "health", "about", "setup", "playground", "policy-dryrun"] as const;
 export type RouteId = (typeof ROUTES)[number];
 export type Route = { id: RouteId } | { id: "session"; sid: string; anchor?: string } | { id: "server"; name: string };
 
 const ROUTE_HASH: Record<RouteId, string> = {
   overview: "#/", live: "#/live", sessions: "#/sessions", blocks: "#/blocks", egress: "#/egress",
   approvals: "#/approvals", inbox: "#/inbox", quarantine: "#/quarantine", policy: "#/policy",
-  servers: "#/servers", settings: "#/settings", health: "#/health", about: "#/about", setup: "#/setup",
+  servers: "#/servers", clients: "#/clients", compliance: "#/compliance",
+  settings: "#/settings", health: "#/health", about: "#/about", setup: "#/setup",
   playground: "#/playground", "policy-dryrun": "#/policy-dryrun",
 };
 export function routeHref(id: RouteId): string {
@@ -37,6 +38,12 @@ export function validServerName(name: unknown): name is string {
 }
 export function serverHref(name: unknown): string | undefined {
   return validServerName(name) ? `#/server/${name}` : undefined;
+}
+
+/** Validate an external https:// URL from catalog data. Returns the URL or undefined. */
+const SAFE_HTTPS = /^https:\/\/[^\s"'<>\\]{1,500}$/;
+export function safeHref(url: unknown): string | undefined {
+  return typeof url === "string" && SAFE_HTTPS.test(url) ? url : undefined;
 }
 
 /** The route of an address fragment; null for another fragment (the skip link): keep the view. */

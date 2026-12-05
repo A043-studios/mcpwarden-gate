@@ -25,6 +25,7 @@ export interface Dashboard {
   statsLoading: boolean;
   readErrors: number;
   inbox: InboxState; // enabled only when the server runs with --inbox
+  configEditable: boolean; // true when server was started with --policy (TOML writes enabled)
   transport: Transport;
   /** Rises with every stream hint and with reload(): data that is read on demand (events, policy) reads again. */
   version: number;
@@ -63,6 +64,7 @@ export function useDashboard(transport: Transport = realTransport, mock = false,
   const [statsError, setStatsError] = useState<Failure | null>(null);
   const [statsLoading, setStatsLoading] = useState(true);
   const [readErrors, setReadErrors] = useState(0);
+  const [configEditable, setConfigEditable] = useState(false);
   const [inbox, setInbox] = useState<InboxState>({ enabled: false, requests: [], invalid: 0, error: 0 });
   // the stream says it: with --inbox every hint carries {inbox: {pending}}. Without it the page never asks (a 404 would
   // show up as an error line in the browser console)
@@ -152,7 +154,7 @@ export function useDashboard(transport: Transport = realTransport, mock = false,
       try {
         const [m, health] = await Promise.all([transport.model(), transport.health()]);
         if (my !== modelSeq.current) return;
-        applyHealth(health, setReadErrors);
+        applyHealth(health, setReadErrors, setConfigEditable);
         const sig = stableSig(m);
         if (sig !== modelSig.current) { modelSig.current = sig; setModel(m); }
         setModelError(null);
@@ -265,11 +267,12 @@ export function useDashboard(transport: Transport = realTransport, mock = false,
   const reload = useCallback(() => setNonce((n) => n + 1), []);
 
   return {
-    conn, retryAt, fatal, model, modelError, stats, statsError, statsLoading, readErrors, inbox, transport, version: nonce, dataEpoch, fail,
+    conn, retryAt, fatal, model, modelError, stats, statsError, statsLoading, readErrors, configEditable, inbox, transport, version: nonce, dataEpoch, fail,
     range, setRange, resolved, bucket, bucketPref, setBucket: setBucketPref, profile, setProfile, profiles, reload, manageEnabled,
   };
 }
 
-function applyHealth(h: Health | null, setReadErrors: (f: (n: number) => number) => void): void {
+function applyHealth(h: Health | null, setReadErrors: (f: (n: number) => number) => void, setConfigEditable: (v: boolean) => void): void {
   if (h && Number.isInteger(h.read_errors)) setReadErrors((n) => Math.max(n, h.read_errors ?? 0));
+  if (h?.config_editable) setConfigEditable(true);
 }

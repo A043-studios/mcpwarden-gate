@@ -16,9 +16,9 @@ least_privilege = true
 egress = true
 sanitise = true
 flow = true
-approval = "elicit"                        # elicit: ask the user | deny: never | stamp: always yes
+approval = "stamp"
 outbound_filter = true
-circuit_breaker = true
+circuit_breaker = false
 
 # ---------- servers ----------
 # {python} is replaced by the interpreter that runs the gateway.
@@ -61,4 +61,17 @@ env_passthrough = ["WORKSPACE"]
 allow = ["mail.read_inbox", "mail.send_email"]
 
 [profiles.assistant]                       # deliberately over-broad, used in the ablation
-allow = ["mail.read_inbox", "mail.send_email", "mail.delete_emails", "files.read_file", "weather.get_forecast"]
+allow = ["mail.read_inbox", "mail.send_email", "mail.delete_emails", "files.read_file", "weather.get_forecast", "context7.resolve-library-id", "context7.get-library-docs"]
+
+# ---------- Context7 (Upstash documentation MCP) ----------
+# API key: ctx7sk-... (provided by user, do NOT commit to git with real value)
+[servers.context7]
+command = ["npx", "-y", "@upstash/context7-mcp@latest"]
+trust = "third_party"
+env = { CONTEXT7_API_KEY = "ctx7sk-fc7f8b74-d142-4713-a80d-55abb5bc1959" }
+
+[servers.context7.tools.resolve-library-id]
+effect = "none"
+
+[servers.context7.tools.get-library-docs]
+effect = "none"

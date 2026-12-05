@@ -114,7 +114,7 @@ def test_s4_the_page_says_how_many_destinations_it_does_not_show():
     src = frontend_sources()
     # the count of all destinations is read from the answer, and the page says how many are not listed and warns above 20
     assert "dest_total" in src["lib/inbox.ts"]
-    assert re.search(r"moreDests: \(n: number\) => `und \$\{n\} weitere Ziele werden hier nicht angezeigt`", src["i18n/de.ts"])
+    assert re.search(r"moreDests: \(n: number\) => `and \$\{n\} more targets are not shown here`", src["i18n/de.ts"])
     assert "I.moreDests(rest)" in src["pages/inbox.tsx"] and "total > 20" in src["pages/inbox.tsx"]
 
 

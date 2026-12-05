@@ -25,7 +25,7 @@ describe("own(): a log string never reaches the prototype chain", () => {
     expect(own({ a: 1 }, "toString")).toBeUndefined();
     expect(own({ a: 1 }, 5)).toBeUndefined();
     expect(typeof own(de.texts.kinds, "call_allowed")).toBe("string");
-    expect(own(de.texts.outcomes, "blocked")).toBe("blockiert");
+    expect(own(de.texts.outcomes, "blocked")).toBe("blocked");
   });
   it("stableSig does not depend on the order of keys", () => {
     expect(stableSig({ a: 1, b: [1, { y: 1, x: 2 }] })).toBe(stableSig({ b: [1, { x: 2, y: 1 }], a: 1 }));
@@ -190,18 +190,18 @@ describe("the inbox", () => {
     expect(r?.requests[0]?.tool.length).toBeLessThanOrEqual(300);
     expect(r?.requests[0]?.preview[0]?.[1].length).toBeLessThanOrEqual(500);
   });
-  it("maps every status of a decision to a German text", () => {
+  it("maps every status of a decision to a text", () => {
     for (const s of [401, 403, 404, 409, 410, 429, 503, 0]) expect(FAILS[s]).toMatch(/\S/);
-    expect(failText(410)).toMatch(/abgelaufen/);
-    expect(failText(429)).toMatch(/Zu viele/);
+    expect(failText(410)).toMatch(/expired/);
+    expect(failText(429)).toMatch(/Too many/);
     expect(failText(999)).toMatch(/999/);
     expect(failEndsRequest(410) && failEndsRequest(409) && failEndsRequest(404)).toBe(true);
     expect(failEndsRequest(429) || failEndsRequest(403)).toBe(false);
   });
   it("shows the time left, and says expired at 0", () => {
-    expect(leftText(61)).toBe("noch 1:01 min");
-    expect(leftText(0)).toBe("abgelaufen");
-    expect(leftText(-3)).toBe("abgelaufen");
-    expect(leftText(Number.NaN)).toBe("abgelaufen");
+    expect(leftText(61)).toBe("1:01 min left");
+    expect(leftText(0)).toBe("expired");
+    expect(leftText(-3)).toBe("expired");
+    expect(leftText(Number.NaN)).toBe("expired");
   });
 });
