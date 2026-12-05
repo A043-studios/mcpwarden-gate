@@ -1,0 +1,29 @@
+{{- if and .Values.ui.enabled .Values.ui.ingress.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "mcpwarden.fullname" . }}-ui
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "mcpwarden.labels" . | nindent 4 }}
+    app.kubernetes.io/component: ui
+spec:
+  ingressClassName: {{ .Values.ui.ingress.className }}
+  rules:
+    - host: {{ .Values.ui.ingress.host }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "mcpwarden.fullname" . }}-ui
+                port:
+                  name: http
+  {{- if .Values.ui.ingress.tls }}
+  tls:
+    - hosts:
+        - {{ .Values.ui.ingress.host }}
+      secretName: {{ .Values.ui.ingress.tlsSecretName }}
+  {{- end }}
+{{- end }}

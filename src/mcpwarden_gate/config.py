@@ -132,6 +132,11 @@ class ServerConfig:
     sampling_allowed_models: list[str] = field(default_factory=list)   # glob list; empty = all
     allow_roots: bool = False            # allow roots/list from this server
     roots: list[str] = field(default_factory=list)   # fixed root URIs to return
+    # OAuth upstream client (oauth_client.py)
+    oauth_client_id: str | None = None
+    oauth_authorization_endpoint: str | None = None
+    oauth_token_endpoint: str | None = None
+    oauth_scopes: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -321,12 +326,27 @@ class Policy:
                                 f"{sname}: http_headers[{_hk!r}]: "
                                 f"${{{_var}}} is not in env_passthrough (env_passthrough allowlist: "
                                 f"{sorted(_allowed_vars) or 'empty'})")
+                # OAuth upstream client fields (optional)
+                oauth_client_id_raw = s.get("oauth_client_id")
+                oauth_client_id = _str(oauth_client_id_raw, f"{sname}: oauth_client_id") \
+                    if oauth_client_id_raw is not None else None
+                oauth_auth_ep_raw = s.get("oauth_authorization_endpoint")
+                oauth_auth_ep = _str(oauth_auth_ep_raw, f"{sname}: oauth_authorization_endpoint") \
+                    if oauth_auth_ep_raw is not None else None
+                oauth_token_ep_raw = s.get("oauth_token_endpoint")
+                oauth_token_ep = _str(oauth_token_ep_raw, f"{sname}: oauth_token_endpoint") \
+                    if oauth_token_ep_raw is not None else None
+                oauth_scopes = _str_list(s.get("oauth_scopes", []), f"{sname}: oauth_scopes")
                 servers[name] = ServerConfig(
                     name=name, command=[], trust=trust, env=dict(env), tools=tools,
                     env_passthrough=env_passthrough, egress_allow_resources=egress_allow_resources,
                     transport="http", url=url, http_headers=dict(http_headers_raw),
                     tls_verify=not http_tls_insecure, http_timeout=http_timeout_raw,
                     sandbox=sandbox_raw, **_b8_kw,
+                    oauth_client_id=oauth_client_id,
+                    oauth_authorization_endpoint=oauth_auth_ep,
+                    oauth_token_endpoint=oauth_token_ep,
+                    oauth_scopes=oauth_scopes,
                 )
         controls = _controls(_table(raw.get("controls", {}), "[controls]"))
         profiles = {}
@@ -499,7 +519,8 @@ _GATEWAY_KEYS = {"root", "egress_allow", "owner", "lockfile", "audit_log", "max_
 _SERVER_KEYS = {"command", "trust", "env", "tools", "env_passthrough", "egress_allow_resources",
                 "url", "http_headers", "http_timeout", "http_tls_insecure", "sandbox",
                 "allow_sampling", "sampling_max_tokens", "sampling_allowed_models",
-                "allow_roots", "roots"}
+                "allow_roots", "roots",
+                "oauth_client_id", "oauth_authorization_endpoint", "oauth_token_endpoint", "oauth_scopes"}
 _TOOL_KEYS = {"labels", "effect", "recipient_args", "path_args", "owner_reply_ok"}
 
 
@@ -722,6 +743,15 @@ def _parse_cloud_auth(gw: dict) -> "CloudAuthConfig":
         azure_cfg = AzureAuthConfig(tenant_id=tenant_id, client_id=client_id, allowed_oids=allowed_oids)
 
     return CloudAuthConfig(provider=provider, aws=aws_cfg, gcp=gcp_cfg, azure=azure_cfg)
+
+
+def server_has_oauth(server_config: "ServerConfig") -> bool:
+    """True when all three required OAuth client fields are present on the server config."""
+    return (
+        server_config.oauth_client_id is not None
+        and server_config.oauth_authorization_endpoint is not None
+        and server_config.oauth_token_endpoint is not None
+    )
 
 
 def policy_warnings(policy: Policy, listed: dict[str, list[str]]) -> list[str]:

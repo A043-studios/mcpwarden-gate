@@ -8,7 +8,7 @@ library (WebSocket by hand, template: docs/e2e/cdp.py). The server is the real `
 * a hostile log: no element is made from log strings (no img/script/iframe/object/embed from text, no ``on*``
   attribute, no ``javascript:`` target), ``window.__pwned`` stays undefined, the strings show up as text;
 * positive control: a hand-made ``<style>`` is a CSP violation and the test notices it (so a quiet run means something);
-* with ``--inbox``: the request shows up, the dialog puts the focus on "Ablehnen", "Ablehnen" works, and a second try
+* with ``--inbox``: the request shows up, the dialog puts the focus on "Deny", "Deny" works, and a second try
   with the same request ends in the message of 404/409/410 and the dialog closes.
 
 Chrome is looked for in CHROME_BIN, then ``google-chrome``, ``chromium``, the macOS application. Without it the tests
@@ -344,14 +344,14 @@ def hostile_log(tmp_path) -> Path:
     return write_log(tmp_path / "hostile.jsonl", recs)
 
 
-PAGES = [("#/", "Übersicht"), ("#/live", "Live"), ("#/sessions", "Sessions"), (f"#/session/{SID1}", "Session"),
-         ("#/blocks", "Blockierungen"), ("#/egress", "Ziele"), ("#/approvals", "Freigaben"), ("#/quarantine", "Quarantäne"),
-         ("#/policy", "Policy"), ("#/about", "Über das Projekt")]
+PAGES = [("#/", "Overview"), ("#/live", "Live"), ("#/sessions", "Sessions"), (f"#/session/{SID1}", "Session"),
+         ("#/blocks", "Blocks"), ("#/egress", "Egress Targets"), ("#/approvals", "Approvals"), ("#/quarantine", "Quarantine"),
+         ("#/policy", "Policy"), ("#/about", "About the project")]
 
 
 def open_dashboard(page: Page, srv) -> None:
     page.open(f"{base_url(srv)}#t={srv.token}")
-    page.wait_for("document.title.startsWith('Übersicht')", what="the first view")
+    page.wait_for("document.title.startsWith('Overview')", what="the first view")
     page.ws.pump(1.0)
 
 
@@ -414,7 +414,7 @@ def test_hostile_log_makes_no_element_and_runs_nothing(page, tmp_path, server_fa
                                                                                        (f"#/session/{SID2}", "Session")],
               schemes=("light",))
     # the cell of the sessions page / blocks page really holds the string, as text
-    page.goto("#/blocks", "Blockierungen")
+    page.goto("#/blocks", "Blocks")
     assert "<script>window.__pwned=2</script>" in page.eval("document.querySelector('main').innerText")
     page.goto(f"#/session/{SID1}", "Session")
     assert "<img src=x" in page.eval("document.querySelector('main').innerText")
@@ -455,7 +455,7 @@ def test_positive_control_a_handmade_style_is_a_csp_violation(page, tmp_path, se
 
 
 # ---------------------------------------------------------------------------- inbox
-GRANT = "Freigeben …"
+GRANT = "Approve …"
 
 def click_in(page: Page, selector: str, label: str) -> None:
     ok = page.eval(f"""(() => {{ const root = document.querySelector({json.dumps(selector)});
@@ -479,18 +479,18 @@ def test_inbox_routes_and_decisions_in_the_browser(page, tmp_path, server_factor
     page.wait_for(f"document.querySelector({json.dumps(card1)}) && document.querySelector({json.dumps(card2)})", what="both cards")
     assert "first.tool" in page.eval(f"document.querySelector({json.dumps(card1)}).innerText")
 
-    # the dialog: the focus starts on "Ablehnen" (the default is to deny), nothing is sent by opening it
+    # the dialog: the focus starts on "Deny" (the default is to deny), nothing is sent by opening it
     click_in(page, card1, GRANT)
     page.wait_for("document.querySelector('dialog[open]')", what="the open dialog")
-    assert page.eval("document.activeElement && document.activeElement.textContent.trim()") == "Ablehnen"
+    assert page.eval("document.activeElement && document.activeElement.textContent.trim()") == "Deny"
     assert page.eval("document.activeElement.closest('dialog') !== null") is True
     assert read_dec(env.state, r1["id"]) is None
     page.eval("document.querySelector('dialog[open]').close()")   # Escape: closes without a decision
     page.ws.pump(0.3)
     assert read_dec(env.state, r1["id"]) is None
 
-    # "Ablehnen" on the card works
-    click_in(page, card2, "Ablehnen")
+    # "Deny" on the card works
+    click_in(page, card2, "Deny")
     page.wait_for("[...document.querySelectorAll('[role=status]')].some(e => e.textContent.includes('second.tool'))", what="the answer")
     deadline = time.time() + 10
     while read_dec(env.state, r2["id"]) is None and time.time() < deadline:
@@ -510,10 +510,10 @@ def test_inbox_routes_and_decisions_in_the_browser(page, tmp_path, server_factor
     assert "first.tool" in page.eval(f"document.querySelector({json.dumps(card1)}).innerText")   # still shown
     click_in(page, card1, GRANT)
     page.wait_for("document.querySelector('dialog[open]')", what="the dialog for the decided request")
-    assert page.eval("document.activeElement.textContent.trim()") == "Ablehnen"
-    click_in(page, "dialog[open]", "Ablehnen")
-    texts = ("Die Anfrage ist abgelaufen", "Die Anfrage ist nicht (mehr) offen", "Über diese Anfrage wurde schon entschieden")
-    page.wait_for("[...document.querySelectorAll('[role=status]')].some(e => e.textContent.includes('Anfrage'))",
+    assert page.eval("document.activeElement.textContent.trim()") == "Deny"
+    click_in(page, "dialog[open]", "Deny")
+    texts = ("The request has expired", "The request is no longer open", "This request has already been decided")
+    page.wait_for("[...document.querySelectorAll('[role=status]')].some(e => e.textContent.includes('request'))",
                   what="the message of the second try")
     shown = page.eval("[...document.querySelectorAll('[role=status]')].map(e => e.textContent).join(' | ')")
     assert any(t in shown for t in texts), shown

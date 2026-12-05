@@ -50,27 +50,27 @@ export function secondsLeft(req: Pick<InboxRequest, "remaining" | "at">, now: nu
 }
 
 export function leftText(sec: number): string {
-  if (!Number.isFinite(sec) || sec <= 0) return "abgelaufen";
+  if (!Number.isFinite(sec) || sec <= 0) return "expired";
   const n = Math.floor(sec);
-  return `noch ${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")} min`;
+  return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")} min left`;
 }
 
-/** The German text for a failed decision (docs/SPEC-inbox.md, Entscheidungen 5b: 401/403/404/409/410/429/503). */
+/** Text for a failed decision (docs/SPEC-inbox.md, decisions 5b: 401/403/404/409/410/429/503). */
 export const FAILS: Readonly<Record<number, string>> = {
-  410: "Die Anfrage ist abgelaufen. Das Gateway hat den Aufruf abgelehnt.",
-  404: "Die Anfrage ist nicht (mehr) offen.",
-  409: "Über diese Anfrage wurde schon entschieden.",
-  429: "Zu viele Entscheidungen in kurzer Zeit. Einen Moment warten und erneut versuchen.",
-  403: "Die Entscheidung wurde abgewiesen (CSRF-Wert oder Herkunft). Es wurde nichts entschieden; erneut versuchen oder die Seite neu laden.",
-  401: "Kein gültiger Token: die URL aus dem Terminal erneut öffnen.",
-  400: "Die Entscheidung war fehlerhaft; es wurde nichts entschieden.",
-  415: "Die Entscheidung war fehlerhaft; es wurde nichts entschieden.",
-  503: "Der Posteingang ist nicht verfügbar (Schlüssel oder Verzeichnis).",
-  0: "Keine Verbindung zum Dashboard (getrennt). Es wurde nichts entschieden.",
+  410: "The request has expired. The gateway has denied the call.",
+  404: "The request is no longer open.",
+  409: "This request has already been decided.",
+  429: "Too many decisions in a short time. Wait a moment and try again.",
+  403: "The decision was rejected (CSRF value or origin). Nothing was decided; try again or reload the page.",
+  401: "No valid token: open the URL from the terminal again.",
+  400: "The decision was malformed; nothing was decided.",
+  415: "The decision was malformed; nothing was decided.",
+  503: "The inbox is not available (key or directory).",
+  0: "No connection to the dashboard (disconnected). Nothing was decided.",
 };
 
 export function failText(status: number): string {
-  return FAILS[status] ?? `Die Entscheidung konnte nicht gesendet werden (Code ${status}). Es wurde nichts entschieden.`;
+  return FAILS[status] ?? `The decision could not be sent (code ${status}). Nothing was decided.`;
 }
 
 /** After these the request is gone for good: the dialog closes. */

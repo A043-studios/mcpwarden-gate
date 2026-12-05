@@ -5,3 +5,15 @@ __pycache__/
 .claude/
 .mcpwarden-gate/
 build/
+dist/
+
+# runtime state (never commit these)
+state/
+/tmp/pentest-*/
+pentest-audit.jsonl
+pentest-policy.toml
+pentest-report.json
+pentest-run.sh
+redblue.yaml
+pytest_output.txt
+pytest_full_output.txt

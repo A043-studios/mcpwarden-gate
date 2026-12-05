@@ -25,6 +25,9 @@
                                        quarantine-probe one server, show tools, confirm, pin in lockfile
   python -m mcpwarden_gate update <server> --policy P [--yes] [--timeout N] [--format text|json]
                                        re-probe, diff vs lockfile, confirm, re-pin
+  python -m mcpwarden_gate compliance [--policy P] [--audit-log PATH] --format soc2|dora
+                           [--since DATE] [--until DATE] [--out FILE|-]
+                                       structured compliance report mapping gateway events to SOC2 or DORA controls
 """
 
 from __future__ import annotations
@@ -38,7 +41,7 @@ from pathlib import Path
 
 from .audit import Audit
 from .config import Policy, policy_warnings
-from .http_upstream import HttpUpstream, resolve_headers
+from .http_upstream import HttpUpstream, inject_oauth_bearer, resolve_headers
 from .inbox import InboxError
 from . import onboarding as _ob
 from .pinning import (LockFile, LockFileError, command_fingerprint, url_fingerprint, screen_description,
@@ -116,7 +119,8 @@ def _collect_http(policy: Policy, name: str, srv, audit: "Audit | None" = None):
     # Resolve env headers
     try:
         resolved_headers = resolve_headers(srv.http_headers, srv.env_passthrough, server_name=name)
-    except ValueError as exc:
+        resolved_headers = inject_oauth_bearer(resolved_headers, name, srv)
+    except (ValueError, RuntimeError) as exc:
         if audit:
             audit.log("upstream_error", server=name, transport="http",
                       reason="missing_env_var", url_fingerprint=url_fp)
@@ -631,6 +635,73 @@ def client_cmd(policy_path: str, subcommand: str, name: str = "",
         return 2
 
 
+def oauth_login_cmd(a, policy: "Policy") -> int:
+    """oauth-login <server>: perform OAuth 2.1 PKCE login to an upstream MCP server.
+
+    Opens the browser, starts a loopback callback server, exchanges the code for
+    a token and saves it to the token store. The gateway will then inject
+    ``Authorization: Bearer <token>`` automatically on every upstream request.
+    """
+    import datetime
+    import webbrowser
+    from .config import server_has_oauth
+    from .oauth_client import OAuthClient, OAuthClientConfig, TokenStore, _default_state_dir, run_loopback_callback
+
+    if not a.files:
+        print("usage: mcpwarden-gate oauth-login <server-name> --policy FILE", file=sys.stderr)
+        return 2
+    name = a.files[0]
+    if name not in policy.servers:
+        known = ", ".join(_safe(n) for n in sorted(policy.servers))
+        print(f"error: server '{_safe(name)}' not in the policy (known: {known or 'none'})", file=sys.stderr)
+        return 2
+    srv = policy.servers[name]
+    if not server_has_oauth(srv):
+        print(f"error: server '{_safe(name)}' has no OAuth client configured "
+              f"(set oauth_client_id, oauth_authorization_endpoint and oauth_token_endpoint)", file=sys.stderr)
+        return 2
+
+    cfg = OAuthClientConfig(
+        client_id=srv.oauth_client_id,  # type: ignore[arg-type]
+        authorization_endpoint=srv.oauth_authorization_endpoint,  # type: ignore[arg-type]
+        token_endpoint=srv.oauth_token_endpoint,  # type: ignore[arg-type]
+        scopes=list(srv.oauth_scopes),
+    )
+    store = TokenStore(_default_state_dir())
+    client = OAuthClient(cfg, store)
+
+    url, state = client.get_auth_url()
+    print(f"Opening browser for OAuth login to '{_safe(name)}'...")
+    print(f"If the browser does not open, visit:\n  {url}")
+    try:
+        webbrowser.open(url)
+    except Exception:
+        pass  # non-fatal — the URL is already printed
+
+    print(f"Waiting for callback on port {cfg.redirect_port}...")
+    try:
+        code, returned_state = run_loopback_callback(cfg.redirect_port)
+    except RuntimeError as exc:
+        print(f"error: {_safe(str(exc))}", file=sys.stderr)
+        return 1
+
+    try:
+        token = client.exchange_code(code, returned_state)
+    except Exception as exc:
+        print(f"error exchanging authorization code: {_safe(str(exc))}", file=sys.stderr)
+        return 1
+
+    store.save(name, token)
+
+    expires_at = token.get("expires_at")
+    if expires_at:
+        iso = datetime.datetime.fromtimestamp(float(expires_at), tz=datetime.timezone.utc).isoformat()
+        print(f"Logged in to {_safe(name)}. Token expires: {iso}.")
+    else:
+        print(f"Logged in to {_safe(name)}.")
+    return 0
+
+
 def _safe(text) -> str:
     """``text`` made safe for a terminal: control, format (bidi), separator and other unprintable
     characters become ``\\xNN`` / ``\\uNNNN`` escapes. File names in a log directory are written by
@@ -687,6 +758,79 @@ def _write_atomic(out: str, data: bytes) -> None:
         raise
 
 
+
+
+def compliance_cmd(policy_or_none, audit_log: str | None, fmt: str,
+                   since: str | None, until: str | None, out: str | None) -> int:
+    """Generate a SOC2 or DORA compliance report from the audit log.
+    Exit 0 on success, 2 on error (missing audit log path, bad date format, write failure)."""
+    import json as _json
+    from datetime import datetime, timezone
+    from .compliance import generate_report
+
+    # Resolve audit path: --audit-log > policy.audit_log
+    path: str | None = audit_log
+    if path is None and policy_or_none is not None:
+        al = getattr(policy_or_none, "audit_log", None)
+        if al is not None:
+            path = str(al)
+    if path is None:
+        print("compliance: no audit log path — use --audit-log or set audit_log in the policy", file=sys.stderr)
+        return 2
+
+    # Parse date filters
+    since_dt = None
+    until_dt = None
+    try:
+        if since:
+            since_dt = datetime.fromisoformat(since).replace(tzinfo=timezone.utc)
+        if until:
+            until_dt = datetime.fromisoformat(until).replace(tzinfo=timezone.utc)
+    except ValueError as exc:
+        print(f"compliance: bad date value: {_safe(exc)}", file=sys.stderr)
+        return 2
+
+    try:
+        report = generate_report(path, fmt, since=since_dt, until=until_dt)
+    except (ValueError, OSError) as exc:
+        print(f"compliance: {_safe(exc)}", file=sys.stderr)
+        return 2
+
+    data = (_json.dumps(report, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+
+    if out and out != "-":
+        try:
+            _write_atomic(out, data)
+        except OSError as exc:
+            print(f"compliance: cannot write {_safe(out)}: {_safe(exc)}", file=sys.stderr)
+            return 2
+    else:
+        rc = _emit_stdout(data.decode("utf-8"), data)
+        if rc:
+            return rc
+
+    # Print summary to stderr
+    if fmt == "soc2":
+        n_sections = len(report.get("controls", {}))
+        total = next(
+            (e.get("total_events", 0)
+             for e in report.get("controls", {}).get("CC7.2", {}).get("evidence", [])
+             if isinstance(e, dict)),
+            0,
+        )
+    else:
+        n_sections = len(report.get("articles", {}))
+        total = sum(
+            a.get("total", 0)
+            for a in report.get("articles", {}).values()
+            if isinstance(a, dict)
+        )
+    p_from = report["period"]["from"] or "beginning"
+    p_to = report["period"]["to"] or "now"
+    label = "SOC2" if fmt == "soc2" else "DORA"
+    print(f"{label} report: {n_sections} controls, {total} events, period {p_from} to {p_to}",
+          file=sys.stderr)
+    return 0
 
 
 def log_prune_cmd(policy: Policy) -> int:
@@ -1163,15 +1307,29 @@ def main(argv: list[str] | None = None) -> int:
     if _argv[:1] in (["apply-change"], ["manage-log"]):          # the settings page (docs/SPEC-manage.md 4.5, 5)
         from .manage_cli import main as manage_main
         return manage_main(_argv)
-    p = argparse.ArgumentParser(prog="mcpwarden-gate", description="Policy gateway for the Model Context Protocol",
-                                usage="mcpwarden-gate <command> [options]   (options per command: mcpwarden-gate <command> --help)")
+    p = argparse.ArgumentParser(
+        prog="mcpwarden-gate",
+        description="Policy gateway for the Model Context Protocol",
+        usage="mcpwarden-gate <command> [options]   (options per command: mcpwarden-gate <command> --help)",
+        epilog=(
+            "Quick start:\n"
+            "  1. mcpwarden-gate init           # scan client configs, create gateway.toml\n"
+            "  2. mcpwarden-gate add myserver   # probe a server and pin its tools\n"
+            "  3. mcpwarden-gate run --policy gateway.toml --profile default\n"
+            "\n"
+            "Full docs: https://www.a043.xyz/mcpwarden"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     p.add_argument("command", choices=["run", "review", "lock", "probe", "approve",
                                         "derive", "test", "export", "evidence", "report", "scan", "diff", "explain",
                                         "init", "add", "update", "hook", "serve", "anchor", "client", "log",
-                                        "install-client"])
+                                        "install-client", "oauth-login", "compliance", "validate"])
     p.add_argument("files", nargs="*", help="diff: OLD NEW (two policy files; or use --old and --new)")
     p.add_argument("--policy", default=None, help="policy file (default gateway.toml); report: the allowlist is only used when given")
-    p.add_argument("--profile", default="default")
+    p.add_argument("--profile", default="default",
+                   help="which profile to run under — controls which tools the AI is allowed to call "
+                        "(profiles are defined in [profiles.*] sections of the policy file, default: default)")
     p.add_argument("--verbose", action="store_true", help="echo audit events to stderr")
     p.add_argument("--start-changed", action="store_true",
                    help="review, lock: also start servers whose command is new or differs from the lock file "
@@ -1198,8 +1356,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--path", action="append", help="scan: read only this file (repeatable, no automatic search)")
     p.add_argument("--client", action="append", choices=["claude-desktop", "claude-code", "cursor", "vscode", "generic"],
                    help="scan: restrict the search to this client (repeatable)")
-    p.add_argument("--format", choices=["text", "json", "sarif"], default="text",
-                   help="scan, diff: text, json or sarif; explain: text or json")
+    p.add_argument("--format", choices=["text", "json", "sarif", "soc2", "dora"], default="text",
+                   help="scan, diff: text, json or sarif; explain: text or json; compliance: soc2 or dora")
     p.add_argument("--fail-on", default=None,
                    help="scan: critical|high|medium|low|info|never, exit 1 when a finding has this level or higher "
                         "(default high); diff: widening|changed|never, exit 1 when a change has this stage or higher "
@@ -1246,6 +1404,13 @@ def main(argv: list[str] | None = None) -> int:
                    help="client add: profile to assign (default: default)")
     p.add_argument("--expires", default=None, dest="client_expires",
                    help="client add: expiry date YYYY-MM-DD")
+    # compliance subcommand args
+    p.add_argument("--since", default=None, dest="since",
+                   help="compliance: start of reporting period (YYYY-MM-DD)")
+    p.add_argument("--until", default=None, dest="until",
+                   help="compliance: end of reporting period (YYYY-MM-DD)")
+    p.add_argument("--audit-log", default=None, dest="audit_log",
+                   help="compliance: path to audit log file or directory (overrides policy audit_log)")
     from .cli_help import maybe_help
     shown = maybe_help(argv, p)              # -h/--help: the overview or the page of one command; no command: the overview
     if shown is not None:
@@ -1257,12 +1422,24 @@ def main(argv: list[str] | None = None) -> int:
         a.fail_on = "widening" if a.command == "diff" else "high"
     elif a.fail_on not in fail_levels:
         p.error(f"argument --fail-on: invalid choice: {a.fail_on!r} (choose from {', '.join(fail_levels)})")
-    if a.files and a.command not in ("diff", "add", "update", "client", "log", "install-client"):
+    if a.files and a.command not in ("diff", "add", "update", "client", "log", "install-client", "oauth-login"):
         p.error("unrecognized arguments: " + " ".join(a.files))
     policy_given = a.policy is not None
     a.policy = a.policy or "gateway.toml"
     if sum(map(bool, (a.verify, a.verify_log, a.seal))) > 1:
         p.error("--verify, --verify-log and --seal are separate actions; use one at a time")
+    if a.command == "compliance":
+        if a.format not in ("soc2", "dora"):
+            p.error("compliance: --format must be soc2 or dora")
+        # optionally load policy to get audit_log path, but do not fail if policy is absent
+        pol = None
+        if policy_given or not getattr(a, "audit_log", None):
+            try:
+                pol = Policy.load(a.policy)
+            except Exception:
+                pol = None
+        return compliance_cmd(pol, getattr(a, "audit_log", None), a.format,
+                               getattr(a, "since", None), getattr(a, "until", None), a.out)
     if a.command == "derive":
         return derive_cmd(a.traces, a.meta, a.out or "-")
     if a.command == "evidence" and a.verify:
@@ -1296,10 +1473,28 @@ def main(argv: list[str] | None = None) -> int:
         return report_cmd(pol, a.log, a.out or "mcpwarden-gate-report.html", a.title, policy_given)
     try:
         policy = Policy.load(a.policy)
-    except Exception as exc:         # a policy that does not load must not become a traceback
-        print(f"cannot load the policy {_safe(a.policy)}: {type(exc).__name__}"
-              + (f": {_safe(exc)}" if isinstance(exc, (OSError, ValueError)) else ""), file=sys.stderr)
+    except FileNotFoundError:
+        print(f"error: policy file not found: {_safe(a.policy)}\n"
+              "\nHint: run 'mcpwarden-gate init' to create gateway.toml from your existing client configs.",
+              file=sys.stderr)
         return 2
+    except Exception as exc:         # a policy that does not load must not become a traceback
+        import tomllib as _tomllib  # noqa: PLC0415
+        if isinstance(exc, _tomllib.TOMLDecodeError):
+            print(f"error: TOML syntax error in {_safe(a.policy)}: {_safe(exc)}", file=sys.stderr)
+        else:
+            print(f"cannot load the policy {_safe(a.policy)}: {type(exc).__name__}"
+                  + (f": {_safe(exc)}" if isinstance(exc, (OSError, ValueError)) else ""), file=sys.stderr)
+        return 2
+    if a.command == "validate":
+        warnings = list(policy_warnings(policy, {}))
+        if warnings:
+            for w in warnings:
+                print(f"warning: {w}")
+            print(f"{_safe(a.policy)}: {len(warnings)} warning(s)")
+            return 1
+        print(f"{_safe(a.policy)}: OK")
+        return 0
     try:
         if a.command == "review":
             return review(policy, a.start_changed)
@@ -1354,6 +1549,8 @@ def main(argv: list[str] | None = None) -> int:
         return client_cmd(policy_path, sub, name=name,
                           profile=a.client_profile or "default",
                           expires=a.client_expires or "")
+    if a.command == "oauth-login":
+        return oauth_login_cmd(a, policy)
     from .gateway import Gateway
     # G4: set up audit exporter if configured
     _exporter = None
@@ -1371,6 +1568,15 @@ def main(argv: list[str] | None = None) -> int:
     except (LockFileError, InboxError, OSError) as exc:
         print(f"error: {exc if isinstance(exc, (LockFileError, InboxError)) else _safe(exc)}", file=sys.stderr)
         return 2
+    if policy.controls.approval == "stamp":
+        print(
+            "[mcpwarden-gate] WARNING: approval=stamp is active — the AI client "
+            "auto-approves its own tool calls without human review. "
+            "Set approval=inbox in gateway.toml for human-in-the-loop control.",
+            file=sys.stderr, flush=True,
+        )
+        audit.log("config_warning", warning="approval_stamp_active",
+                  detail="tool calls that require approval are auto-approved")
     if policy.controls.approval == "inbox":
         import signal
 

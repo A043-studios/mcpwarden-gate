@@ -50,7 +50,15 @@ export function SessionsTable({ sessions, total }: { sessions: SessionRow[]; tot
               </TableHeader>
               <TableBody>
                 {rows.map((s) => (
-                  <TableRow key={s.sid}>
+                  <TableRow
+                    key={s.sid}
+                    onClick={(e) => {
+                      if (!validSid(s.sid)) return;
+                      if ((e.target as HTMLElement).closest("a,button")) return;
+                      (e.currentTarget.querySelector("a") as HTMLAnchorElement | null)?.click();
+                    }}
+                    className={validSid(s.sid) ? "cursor-pointer transition-colors hover:bg-accent/40" : ""}
+                  >
                     <TableCell className="whitespace-nowrap">{formatDateTime(s.start_ts)}</TableCell>
                     <TableCell className="max-w-40">{s.profile ? <span className="block truncate" title={s.profile}>{s.profile}</span> : de.sessions.noProfile}</TableCell>
                     <TableCell className="text-right">{formatInt(s.calls)}</TableCell>

@@ -131,7 +131,15 @@ export function SessionsPage({ d }: { d: Dashboard }) {
               </TableHeader>
               <TableBody>
                 {list.map((s) => (
-                  <TableRow key={s.sid}>
+                  <TableRow
+                    key={s.sid}
+                    onClick={(e) => {
+                      if (!validSid(s.sid)) return;
+                      if ((e.target as HTMLElement).closest("a,button")) return;
+                      (e.currentTarget.querySelector("a") as HTMLAnchorElement | null)?.click();
+                    }}
+                    className={validSid(s.sid) ? "cursor-pointer transition-colors hover:bg-accent/40" : ""}
+                  >
                     <TableCell className="whitespace-nowrap">{validSid(s.sid) ? <a href={sessionHref(s.sid)} className="rounded-sm underline underline-offset-2 hover:bg-accent"><code>{s.sid}</code></a> : <code>{s.sid}</code>}</TableCell>
                     <TableCell className="whitespace-nowrap"><StateBadge state={s.state} /></TableCell>
                     <TableCell className="whitespace-nowrap">{formatDateTime(s.start_ts)}</TableCell>

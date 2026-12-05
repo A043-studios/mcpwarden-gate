@@ -5,19 +5,34 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "mcpwarden-gate"
 version = "1.1.0.dev0"
-description = "A small policy gateway for the Model Context Protocol (fork of mcp-policy-gateway): pinning, least privilege, egress allowlist, Rule of Two, approvals, audit."
+description = "Policy gateway for the Model Context Protocol: tool pinning, least privilege, egress allowlist, Rule of Two, approvals, and audit log."
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
 authors = [{ name = "Tim Gelzleichter, A+43 Studios" }]
+keywords = ["mcp", "security", "gateway", "ai-safety", "policy"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "Intended Audience :: System Administrators",
+  "Topic :: Security",
+  "Topic :: Internet :: WWW/HTTP :: HTTP Servers",
+  "Topic :: Software Development :: Libraries :: Python Modules",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+]
 dependencies = []
 
 [project.urls]
 Homepage = "https://www.a043.xyz"
-# Repository: none yet (no repository exists for this fork; upstream: https://github.com/A043-studios/mcp-policy-gateway)
+Source = "https://github.com/A043-studios/mcp-policy-gateway"
+Documentation = "https://www.a043.xyz/mcpwarden"
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "mcp>=2"]
+ui  = ["mcpwarden-ui"]
 
 [project.scripts]
 mcpwarden-gate = "mcpwarden_gate.__main__:main"

@@ -37,6 +37,11 @@ def _safe(text) -> str:
     return "".join(c if c.isprintable() else f"\\x{ord(c):02x}" for c in str(text))
 
 
+def _mask(token: str) -> str:
+    """Return first 8 characters of token followed by ellipsis, to avoid logging full tokens."""
+    return token[:8] + "…" if len(token) > 8 else token
+
+
 def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="mcpwarden-ui", description="Local dashboard for the mcpwarden-gate audit log "
                                 "(read-only; with --inbox it also records decisions of the approvals inbox).")
@@ -57,6 +62,12 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--bind-in-container", action="store_true",
                    help="bind to 0.0.0.0 instead of 127.0.0.1 (container use only; requires /.dockerenv or "
                         "MCPWARDEN_IN_CONTAINER=1; map only 127.0.0.1:PORT:PORT on the host)")
+    p.add_argument("--viewer-token", metavar="TOKEN",
+                   default=os.environ.get("MCPWARDEN_VIEWER_TOKEN"),
+                   help="register this token with viewer role (read-only access; or set MCPWARDEN_VIEWER_TOKEN env var)")
+    p.add_argument("--approver-token", metavar="TOKEN",
+                   default=os.environ.get("MCPWARDEN_APPROVER_TOKEN"),
+                   help="register this token with approver role (viewer + inbox decisions; or set MCPWARDEN_APPROVER_TOKEN env var)")
     p.add_argument("--version", action="version", version=f"mcpwarden-ui {__version__}")
     return p
 
@@ -79,7 +90,7 @@ def main(argv: list[str] | None = None) -> int:
         bind_host = "0.0.0.0"
     from mcpwarden_gate.config import Policy
 
-    from . import api, policyview
+    from . import api, policyview, rbac
     from .server import Handoff, StaticError, UIServer, load_static
 
     try:                                                          # the build of the interface must match its manifest
@@ -153,7 +164,11 @@ def main(argv: list[str] | None = None) -> int:
             print(f"mcpwarden-ui: cannot load the policy: {_safe(exc)}", file=sys.stderr)
             return 2
         except Exception as exc:                                  # tomllib.TOMLDecodeError and the like
-            print(f"mcpwarden-ui: cannot load the policy: {type(exc).__name__}", file=sys.stderr)
+            import tomllib as _tomllib  # noqa: PLC0415
+            if isinstance(exc, _tomllib.TOMLDecodeError):
+                print(f"mcpwarden-ui: TOML syntax error in {_safe(args.policy)}: {_safe(exc)}", file=sys.stderr)
+            else:
+                print(f"mcpwarden-ui: cannot load the policy: {type(exc).__name__}: {_safe(exc)}", file=sys.stderr)
             return 2
     log = Path(args.log) if args.log else (policy.audit_log if policy else None)
     if log is None:
@@ -180,13 +195,20 @@ def main(argv: list[str] | None = None) -> int:
             print(f"mcpwarden-ui: the inbox cannot be used: {_safe(exc)}", file=sys.stderr)
             return 2
 
+    config_service = api.ConfigService(Path(args.policy)) if args.policy else None
     token = secrets.token_urlsafe(32)
+    registry = rbac.TokenRegistry()
+    registry.add(token, "admin")
+    if args.viewer_token:
+        registry.add(args.viewer_token, "viewer")
+    if args.approver_token:
+        registry.add(args.approver_token, "approver")
     hub = api.Hub(log, stale_after=args.stale_after, allow=policy.egress_allow if policy else None,
                   policy_path=args.policy)
     handoff = Handoff()
     try:
-        server = UIServer(args.port, hub, token, policy_json, handoff, service, static, bind_host=bind_host,
-                          manage=manager, policy=policy)
+        server = UIServer(args.port, hub, token, policy_json, handoff, service, static, config_service,
+                          registry=registry, bind_host=bind_host, manage=manager, policy=policy)
     except OSError as exc:
         why = "port in use" if exc.errno == errno.EADDRINUSE else _safe(exc.strerror or type(exc).__name__)
         if tty_fd >= 0:
@@ -228,7 +250,11 @@ def main(argv: list[str] | None = None) -> int:
                          daemon=True, name="mcpwarden-ui-login").start()
     else:
         url = f"http://{display_host}:{server.port}/#t={token}"
-        print(f"mcpwarden-ui listening on {url}", flush=True)
+        print(f"Admin:    {url}", flush=True)
+        if args.approver_token:
+            print(f"Approver: {_mask(args.approver_token)}  (Bearer token — see startup log for full value or use env var)", flush=True)
+        if args.viewer_token:
+            print(f"Viewer:   {_mask(args.viewer_token)}    (Bearer token — see startup log for full value or use env var)", flush=True)
         if not args.no_open:                                      # the browser gets a one-time code, not the token
             code_url = f"http://127.0.0.1:{server.port}/#c={handoff.issue()}"
             threading.Thread(target=_open, args=(code_url,), daemon=True).start()

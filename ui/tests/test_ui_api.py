@@ -124,7 +124,7 @@ def test_health_shape(known):
     body = r.json()
     assert body["ok"] is True and body["model_version"] == 1
     assert isinstance(body["version"], str) and body["version"]
-    assert set(body) == {"ok", "model_version", "version", "read_errors"}      # read_errors: review 4b, A14a
+    assert {"ok", "model_version", "version", "read_errors"} <= set(body)      # read_errors: review 4b, A14a; config_editable: config edit UI
     assert body["read_errors"] == 0
 
 

@@ -351,7 +351,7 @@ def test_a4_the_frontend_says_what_the_policy_view_cut(small):
     src = frontend_sources()
     text = "\n".join(src.values())
     for needle in ("servers_truncated", "egress_allow_truncated", "tools_truncated", "profiles_truncated",
-                   "size_truncated", "gekürzt"):
+                   "size_truncated", "truncated:"):
         assert needle in text, needle
     # the targets view needs the policy too (it says when the allowlist is shown cut but applied in full)
     lists = src["pages/lists.tsx"]
@@ -496,7 +496,7 @@ def test_a14a_read_errors_are_counted_and_shown(small):
 
 def test_a14a_the_banner_says_it():
     text = "\n".join(frontend_sources().values())
-    assert "Lesefehler" in text and "read_errors" in text and "veraltet" in text
+    assert "Read errors" in text and "read_errors" in text and "outdated" in text
 
 
 def test_a14b_public_names_in_the_core():
@@ -606,13 +606,13 @@ def test_a12_the_answers_of_a_real_server_pass_the_validators_of_the_page(real_a
 def test_a12_the_page_has_an_unreadable_answer_page():
     src = frontend_sources()
     text = "\n".join(src.values())
-    assert "Unlesbare Antwort" in text and "Version" in text
+    assert "Unreadable response" in text and "Version" in text
     api = src["lib/api.ts"]
     assert "validateModel(" in api and "validatePage(" in api and "validatePolicy(" in api and "validateStats(" in api
     assert "BAD" in src["pages/lists.tsx"] or "modelError" in src["App.tsx"]
     # a model that cannot be read shows nothing of itself, not even a chain status
     app = src["App.tsx"]
-    assert re.search(r"unreadable = !!d\.modelError && !d\.model", app) and "unreadable ? null : <Page" in app
+    assert re.search(r"unreadable = !!d\.modelError && !d\.model", app) and "unreadable ? null : <" in app
 
 
 def test_a3_the_client_pages_by_cursor_and_flags_a_stuck_page():

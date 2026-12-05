@@ -1,0 +1,91 @@
+# mcpwarden-gate (gateway)
+# The gate binary is stdio-based and is not a network service.
+# In Kubernetes, run it as a sidecar to the AI agent pod or use kubectl exec.
+# This Deployment keeps it running so you can exec into it.
+gate:
+  image:
+    repository: ghcr.io/a043-studios/mcpwarden-gate
+    # Overrides the image tag whose default is the chart appVersion.
+    tag: ""
+    pullPolicy: IfNotPresent
+  # Path inside the container where gateway.toml is mounted.
+  configMountPath: /etc/mcpwarden/gateway.toml
+  # Name of an existing ConfigMap holding the gateway.toml content.
+  # Create via: kubectl create configmap mcpwarden-config --from-file=gateway.toml
+  configMapName: mcpwarden-config
+  # Key within the ConfigMap that contains the gateway.toml content.
+  configMapKey: gateway.toml
+  resources:
+    requests:
+      cpu: "50m"
+      memory: "64Mi"
+    limits:
+      cpu: "500m"
+      memory: "256Mi"
+
+# mcpwarden-ui (dashboard)
+ui:
+  # Set to false to skip deploying the dashboard.
+  enabled: true
+  image:
+    repository: ghcr.io/a043-studios/mcpwarden-ui
+    # Overrides the image tag whose default is the chart appVersion.
+    tag: ""
+    pullPolicy: IfNotPresent
+  service:
+    # ClusterIP is the default; set to LoadBalancer or NodePort as needed.
+    type: ClusterIP
+    port: 8421
+  ingress:
+    # Set to true to create an Ingress resource for the dashboard.
+    enabled: false
+    # Ingress class name (e.g. nginx, traefik, alb).
+    className: nginx
+    # Hostname for the dashboard.
+    host: mcpwarden.example.com
+    # Set to true to enable TLS on the ingress (requires a valid secret).
+    tls: false
+    # Name of the TLS Secret containing the certificate (used when tls: true).
+    tlsSecretName: mcpwarden-tls
+  resources:
+    requests:
+      cpu: "50m"
+      memory: "64Mi"
+    limits:
+      cpu: "200m"
+      memory: "128Mi"
+
+# Shared persistent volume for audit.jsonl
+# The gate writes to it; the UI reads from it.
+persistence:
+  # Set to false to disable the PVC (audit log will be lost on pod restart).
+  enabled: true
+  # Storage class name. Leave empty to use the cluster default.
+  storageClass: ""
+  # Size of the persistent volume.
+  size: 1Gi
+  # Access mode. Keep ReadWriteOnce unless running on a shared-filesystem class.
+  accessMode: ReadWriteOnce
+
+# Pod-level security context applied to all pods.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  fsGroup: 1000
+
+# Number of replicas.
+# The gate is stateful via audit.jsonl — keep at 1 to avoid write conflicts.
+replicaCount: 1
+
+# Image pull secrets for private registries (e.g. ghcr.io with a PAT).
+# Example: [{name: my-registry-secret}]
+imagePullSecrets: []
+
+# Restrict which nodes pods are scheduled on.
+nodeSelector: {}
+
+# Tolerate node taints.
+tolerations: []
+
+# Advanced pod scheduling constraints.
+affinity: {}

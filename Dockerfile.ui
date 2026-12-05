@@ -32,7 +32,7 @@ COPY src/ src/
 RUN pip install --no-cache-dir --no-deps --prefix=/install .
 
 # Install mcpwarden-ui (depends on the kernel installed above)
-COPY ui/pyproject.toml ui/
+COPY ui/pyproject.toml ui/README.md ui/
 COPY ui/src/ ui/src/
 RUN PYTHONPATH=/install/lib/python$(python3 -c 'import sys; print(".".join(map(str, sys.version_info[:2])))')/site-packages \
     pip install --no-cache-dir --no-deps --prefix=/install ./ui

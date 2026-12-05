@@ -4,7 +4,7 @@
 import { parseCredential, TOKEN_SHAPE, type Credential } from "./credential";
 import { cleanInbox, validRequestId } from "./inbox";
 import { validSid } from "./safe-href";
-import type { EventPage, Health, InboxRequest, Model, PolicyView, Stats, StatsParams } from "./types";
+import type { ClientConfig, ClientsData, EventPage, Health, InboxRequest, Model, PolicyView, Stats, StatsParams } from "./types";
 import { validateHealth, validateModel, validatePage, validatePolicy, validateStats } from "./validate";
 
 let token = "";
@@ -122,6 +122,37 @@ export function statsQuery(p: StatsParams): string {
 }
 
 export type Decision = "grant" | "deny";
+export type TransportType = "stdio" | "http" | "sse";
+export interface AddServerArgs { command?: string[]; url?: string; sse_url?: string }
+
+export interface GatewayUpdate {
+  owner?: string;
+  egress_allow?: string[];
+  max_calls?: number;
+  max_calls_per_tool?: number;
+  initial_labels?: string[];
+}
+
+export interface ControlsUpdate {
+  pinning?: boolean;
+  least_privilege?: boolean;
+  egress?: boolean;
+  sanitise?: boolean;
+  flow?: boolean;
+  outbound_filter?: boolean;
+  circuit_breaker?: boolean;
+  approval?: "elicit" | "deny" | "stamp";
+}
+
+export type ToolEffect = "none" | "state" | "destructive" | "communication";
+
+export interface ToolPolicy {
+  effect?: ToolEffect;
+  labels?: string[];
+  recipient_args?: string[];
+  path_args?: string[];
+  owner_reply_ok?: boolean;
+}
 
 export interface Transport {
   model(): Promise<Model>;
@@ -135,11 +166,34 @@ export interface Transport {
   inbox(): Promise<{ requests: InboxRequest[]; invalid: number }>;
   /** The one request of this page that is not a GET. Called only from the click handler of a button. */
   decide(id: string, decision: Decision): Promise<void>;
+  /** Append a server block to gateway.toml (only when config_editable). NetError(409) = already exists. */
+  addServer(name: string, transport: TransportType, args: AddServerArgs, trust: "third_party" | "internal"): Promise<void>;
+  /** Update [gateway] fields in gateway.toml. */
+  updateGateway(fields: GatewayUpdate): Promise<void>;
+  /** Update [controls] fields in gateway.toml. */
+  updateControls(fields: ControlsUpdate): Promise<void>;
+  /** Append a [profiles.NAME] block to gateway.toml. NetError(409) = already exists. */
+  addProfile(name: string, allow: string[]): Promise<void>;
+  /** Replace the allow list of an existing profile. NetError(404) = not found. */
+  updateProfile(name: string, allow: string[]): Promise<void>;
+  /** Remove a [servers.NAME] block (and all tool subsections). NetError(404) = not found. */
+  deleteServer(name: string): Promise<void>;
+  /** Remove a [profiles.NAME] block. NetError(404) = not found. */
+  deleteProfile(name: string): Promise<void>;
+  /** Append a [servers.SERVER.tools.TOOL] block. NetError(409) = already exists. */
+  addToolPolicy(server: string, tool: string, policy: ToolPolicy): Promise<void>;
+  /** Replace a [servers.SERVER.tools.TOOL] block. */
+  updateToolPolicy(server: string, tool: string, policy: ToolPolicy): Promise<void>;
+  /** Installed AI-client apps and whether they route through the gateway. */
+  clients(): Promise<ClientsData>;
+  /** Scan one arbitrary config file path and return its gateway-routing status. */
+  checkClientPath(path: string): Promise<ClientConfig>;
 }
 
 // ---- the approvals inbox (only with --inbox): the CSRF value of this server process, kept in memory
 const CSRF_SHAPE = /^[A-Za-z0-9_-]{8,64}$/;
 let csrf = "";
+let configCsrf = "";
 
 async function getCsrf(): Promise<string> {
   if (csrf) return csrf;
@@ -164,6 +218,25 @@ async function postDecision(id: string, decision: Decision): Promise<void> {
     throw new NetError(0);
   }
   if (res.status === 403) csrf = ""; // the value may be stale (a restarted server): fetch it again next time
+  if (!res.ok) throw new NetError(res.status);
+}
+
+async function configPost(path: string, body: Record<string, unknown>): Promise<void> {
+  if (!configCsrf) {
+    const r = await getJson("/api/v1/config/csrf");
+    const v = r !== null && typeof r === "object" ? (r as { csrf?: unknown }).csrf : undefined;
+    if (typeof v !== "string" || !CSRF_SHAPE.test(v)) throw new NetError(-1);
+    configCsrf = v;
+  }
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      ...FETCH_BASE, method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "X-MWG-CSRF": configCsrf, Accept: "application/json" },
+      body: JSON.stringify(body),
+    });
+  } catch { throw new NetError(0); }
+  if (res.status === 403) configCsrf = "";
   if (!res.ok) throw new NetError(res.status);
 }
 
@@ -204,4 +277,43 @@ export const realTransport: Transport = {
     return clean;
   },
   decide: postDecision,
+  async addServer(name, transport, args, trust) {
+    await configPost("/api/v1/config/servers", { name, transport, trust, ...args });
+  },
+  async updateGateway(fields) {
+    await configPost("/api/v1/config/gateway", fields as Record<string, unknown>);
+  },
+  async updateControls(fields) {
+    await configPost("/api/v1/config/controls", fields as Record<string, unknown>);
+  },
+  async addProfile(name, allow) {
+    await configPost("/api/v1/config/profiles", { name, allow });
+  },
+  async updateProfile(name, allow) {
+    await configPost("/api/v1/config/profiles/update", { name, allow });
+  },
+  async deleteServer(name) {
+    await configPost("/api/v1/config/servers/delete", { name });
+  },
+  async deleteProfile(name) {
+    await configPost("/api/v1/config/profiles/delete", { name });
+  },
+  async addToolPolicy(server, tool, policy) {
+    await configPost("/api/v1/config/tools", { server, tool, ...policy });
+  },
+  async updateToolPolicy(server, tool, policy) {
+    await configPost("/api/v1/config/tools/update", { server, tool, ...policy });
+  },
+  async clients() {
+    const data = await getJson("/api/v1/clients");
+    if (!data || typeof data !== "object" || !Array.isArray((data as { clients?: unknown }).clients))
+      throw new NetError(BAD);
+    return data as ClientsData;
+  },
+  async checkClientPath(path: string) {
+    const data = await getJson(`/api/v1/clients/check?path=${encodeURIComponent(path)}`);
+    const cfg = data && typeof data === "object" ? (data as { config?: unknown }).config : undefined;
+    if (!cfg || typeof cfg !== "object") throw new NetError(BAD);
+    return cfg as ClientConfig;
+  },
 };
