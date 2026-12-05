@@ -34,17 +34,20 @@ Companion code to the **"Notes on agentic AI security"** working-paper series by
 
 ## Install
 
+**From PyPI (recommended):**
+
+```bash
+pip install mcpwarden-gate           # gateway only
+pip install "mcpwarden-gate[ui]"     # gateway + dashboard (mcpwarden-ui + mcpwarden-mcp)
+```
+
+**From source:**
+
 ```bash
 git clone https://github.com/A043-studios/mcpwarden-gate.git
 cd mcpwarden-gate
 pip install -e .                     # Python 3.11+, no runtime dependencies
 pip install -e ui/                   # dashboard (mcpwarden-ui + mcpwarden-mcp)
-```
-
-No package-index release yet. The dashboard needs `mcp>=2` and `httpx` for the MCP server bridge:
-
-```bash
-pip install "mcp>=2" httpx
 ```
 
 ---
@@ -63,18 +66,27 @@ mcpwarden-gate init
 mcpwarden-gate add myserver
 ```
 
-**Step 3 — Point your AI client at the gateway** (example for Claude Desktop):
+**Step 3 — Point your AI client at the gateway**
+
+Add this to your MCP client config. `--profile` controls which tools the AI is allowed to call (defined in `gateway.toml`).
+
+**Claude Desktop** — edit `claude_desktop_config.json`:
+- macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`
+- Windows: `%APPDATA%\Claude\claude_desktop_config.json`
+- Linux: `~/.config/Claude/claude_desktop_config.json`
 
 ```json
 {
   "mcpServers": {
     "gateway": {
       "command": "mcpwarden-gate",
-      "args": ["run", "--policy", "/path/to/gateway.toml", "--profile", "my_profile"]
+      "args": ["run", "--policy", "/path/to/gateway.toml", "--profile", "default"]
     }
   }
 }
 ```
+
+**VS Code / Cursor** — see [docs/Integrations.md](docs/Integrations.md) for IDE-specific snippets.
 
 After any server update: `mcpwarden-gate update myserver` — it shows what changed and asks before locking the new state.
 
