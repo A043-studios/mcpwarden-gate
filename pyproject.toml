@@ -32,6 +32,7 @@ Documentation = "https://www.a043.xyz/mcpwarden"
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "mcp>=2"]
+ui  = ["mcpwarden-ui"]
 
 [project.scripts]
 mcpwarden-gate = "mcpwarden_gate.__main__:main"

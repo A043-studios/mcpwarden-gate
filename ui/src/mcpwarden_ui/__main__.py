@@ -164,7 +164,11 @@ def main(argv: list[str] | None = None) -> int:
             print(f"mcpwarden-ui: cannot load the policy: {_safe(exc)}", file=sys.stderr)
             return 2
         except Exception as exc:                                  # tomllib.TOMLDecodeError and the like
-            print(f"mcpwarden-ui: cannot load the policy: {type(exc).__name__}", file=sys.stderr)
+            import tomllib as _tomllib  # noqa: PLC0415
+            if isinstance(exc, _tomllib.TOMLDecodeError):
+                print(f"mcpwarden-ui: TOML syntax error in {_safe(args.policy)}: {_safe(exc)}", file=sys.stderr)
+            else:
+                print(f"mcpwarden-ui: cannot load the policy: {type(exc).__name__}: {_safe(exc)}", file=sys.stderr)
             return 2
     log = Path(args.log) if args.log else (policy.audit_log if policy else None)
     if log is None:

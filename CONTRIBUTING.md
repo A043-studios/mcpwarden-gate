@@ -41,7 +41,7 @@ The build output is checked in (`ui/src/mcpwarden_ui/static/`).  Run
 
 Each feature or fix follows the same cycle (see `AGENTS.md` for details):
 
-1. **Spec first.** Ambiguities are resolved in the spec file (`docs/SPEC-*.md`),
+1. **Spec first.** Ambiguities are resolved in the spec file (`docs/dev/SPEC-*.md`),
    not silently in the code.
 2. **Builder** implements the spec in `src/` or `ui/`.
 3. **Spec-tester** writes tests from the spec only (not by reading the
@@ -64,7 +64,7 @@ Each feature or fix follows the same cycle (see `AGENTS.md` for details):
 
 - Keep one logical change per PR.
 - The PR description should say what the spec says the change does and
-  reference the relevant `docs/SPEC-*.md` section.
+  reference the relevant `docs/dev/SPEC-*.md` section.
 - `ops/check-local.sh` must pass before merge (GitHub Actions is switched off on purpose; the script runs the same checks locally).
 - Security-relevant changes (policy logic, audit log, dashboard auth) need an
   adversarial review comment before merge.

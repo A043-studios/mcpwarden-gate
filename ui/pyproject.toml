@@ -6,6 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "mcpwarden-ui"
 version = "1.1.0.dev0"
 description = "Local dashboard for mcpwarden-gate: visualise audit logs, edit policy, and manage approval requests."
+readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
 authors = [{ name = "Tim Gelzleichter, A+43 Studios" }]

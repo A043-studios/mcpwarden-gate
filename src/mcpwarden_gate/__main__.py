@@ -1307,15 +1307,29 @@ def main(argv: list[str] | None = None) -> int:
     if _argv[:1] in (["apply-change"], ["manage-log"]):          # the settings page (docs/SPEC-manage.md 4.5, 5)
         from .manage_cli import main as manage_main
         return manage_main(_argv)
-    p = argparse.ArgumentParser(prog="mcpwarden-gate", description="Policy gateway for the Model Context Protocol",
-                                usage="mcpwarden-gate <command> [options]   (options per command: mcpwarden-gate <command> --help)")
+    p = argparse.ArgumentParser(
+        prog="mcpwarden-gate",
+        description="Policy gateway for the Model Context Protocol",
+        usage="mcpwarden-gate <command> [options]   (options per command: mcpwarden-gate <command> --help)",
+        epilog=(
+            "Quick start:\n"
+            "  1. mcpwarden-gate init           # scan client configs, create gateway.toml\n"
+            "  2. mcpwarden-gate add myserver   # probe a server and pin its tools\n"
+            "  3. mcpwarden-gate run --policy gateway.toml --profile default\n"
+            "\n"
+            "Full docs: https://www.a043.xyz/mcpwarden"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     p.add_argument("command", choices=["run", "review", "lock", "probe", "approve",
                                         "derive", "test", "export", "evidence", "report", "scan", "diff", "explain",
                                         "init", "add", "update", "hook", "serve", "anchor", "client", "log",
-                                        "install-client", "oauth-login", "compliance"])
+                                        "install-client", "oauth-login", "compliance", "validate"])
     p.add_argument("files", nargs="*", help="diff: OLD NEW (two policy files; or use --old and --new)")
     p.add_argument("--policy", default=None, help="policy file (default gateway.toml); report: the allowlist is only used when given")
-    p.add_argument("--profile", default="default")
+    p.add_argument("--profile", default="default",
+                   help="which profile to run under — controls which tools the AI is allowed to call "
+                        "(profiles are defined in [profiles.*] sections of the policy file, default: default)")
     p.add_argument("--verbose", action="store_true", help="echo audit events to stderr")
     p.add_argument("--start-changed", action="store_true",
                    help="review, lock: also start servers whose command is new or differs from the lock file "
@@ -1459,10 +1473,28 @@ def main(argv: list[str] | None = None) -> int:
         return report_cmd(pol, a.log, a.out or "mcpwarden-gate-report.html", a.title, policy_given)
     try:
         policy = Policy.load(a.policy)
-    except Exception as exc:         # a policy that does not load must not become a traceback
-        print(f"cannot load the policy {_safe(a.policy)}: {type(exc).__name__}"
-              + (f": {_safe(exc)}" if isinstance(exc, (OSError, ValueError)) else ""), file=sys.stderr)
+    except FileNotFoundError:
+        print(f"error: policy file not found: {_safe(a.policy)}\n"
+              "\nHint: run 'mcpwarden-gate init' to create gateway.toml from your existing client configs.",
+              file=sys.stderr)
         return 2
+    except Exception as exc:         # a policy that does not load must not become a traceback
+        import tomllib as _tomllib  # noqa: PLC0415
+        if isinstance(exc, _tomllib.TOMLDecodeError):
+            print(f"error: TOML syntax error in {_safe(a.policy)}: {_safe(exc)}", file=sys.stderr)
+        else:
+            print(f"cannot load the policy {_safe(a.policy)}: {type(exc).__name__}"
+                  + (f": {_safe(exc)}" if isinstance(exc, (OSError, ValueError)) else ""), file=sys.stderr)
+        return 2
+    if a.command == "validate":
+        warnings = list(policy_warnings(policy, {}))
+        if warnings:
+            for w in warnings:
+                print(f"warning: {w}")
+            print(f"{_safe(a.policy)}: {len(warnings)} warning(s)")
+            return 1
+        print(f"{_safe(a.policy)}: OK")
+        return 0
     try:
         if a.command == "review":
             return review(policy, a.start_changed)

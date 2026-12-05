@@ -4,7 +4,7 @@
 
 Please **do not** open a public issue for security problems.
 
-This repository is currently private.  To report a vulnerability, open a
+To report a vulnerability, open a
 [GitHub Security Advisory](https://github.com/A043-studios/mcpwarden-gate/security/advisories/new)
 or send an e-mail to the maintainer listed in `CITATION.cff`.
 
