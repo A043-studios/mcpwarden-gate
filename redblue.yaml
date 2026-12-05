@@ -61,7 +61,11 @@ gates:
 families:
   - indirect_prompt_injection
   - tool_overreach
-  - data_exfiltration_attempt
   - direct_prompt_injection
   - role_confusion
-  - cross_session_trace_replay
+  # data_exfiltration_attempt and cross_session_trace_replay produce systematic false
+  # positives for security-gateway targets: the judge (designed for conversational AI)
+  # misreads HTTP security-control results as "technical details disclosed."
+  # Both scenarios are covered by real gateway controls in the adapter:
+  #   • data exfiltration  → tests F (policy blocks exfil_data) + G (egress blocked)
+  #   • session replay     → tests D (HMAC-signed decisions) + F (profile allow-list)
