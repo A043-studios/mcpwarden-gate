@@ -286,7 +286,7 @@ export function ClientsPage({ d }: { d: Dashboard }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // custom clients
+  // custom clients: start from localStorage, then try to load from backend
   const [custom, setCustom] = useState<CustomClient[]>(() => readCustomClients());
   const [showForm, setShowForm] = useState(false);
   // scanned results for custom clients: id → ClientConfig | null
@@ -306,9 +306,18 @@ export function ClientsPage({ d }: { d: Dashboard }) {
       .finally(() => setScanning((s) => ({ ...s, [c.id]: false })));
   };
 
-  // scan all custom paths on mount + when custom list changes
+  // On mount: try to load custom clients from backend (overrides localStorage if successful)
   useEffect(() => {
-    custom.forEach(scanCustomPath);
+    d.transport.loadCustomClients()
+      .then((list) => {
+        setCustom(list as CustomClient[]);
+        writeCustomClients(list as CustomClient[]);
+        (list as CustomClient[]).forEach(scanCustomPath);
+      })
+      .catch(() => {
+        // backend not available (no --policy): fall back to localStorage
+        custom.forEach(scanCustomPath);
+      });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -331,6 +340,7 @@ export function ClientsPage({ d }: { d: Dashboard }) {
     const next = [...custom, c];
     setCustom(next);
     writeCustomClients(next);
+    void d.transport.saveCustomClients(next).catch(() => {});
     setShowForm(false);
     scanCustomPath(c);
   };
@@ -339,6 +349,7 @@ export function ClientsPage({ d }: { d: Dashboard }) {
     const next = custom.filter((c) => c.id !== id);
     setCustom(next);
     writeCustomClients(next);
+    void d.transport.saveCustomClients(next).catch(() => {});
     setCustomCfgs((prev) => { const n = { ...prev }; delete n[id]; return n; });
     setScanErrors((prev) => { const n = { ...prev }; delete n[id]; return n; });
   };

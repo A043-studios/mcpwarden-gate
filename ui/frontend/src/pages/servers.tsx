@@ -2,7 +2,7 @@
 // With --policy the add-dialog can write directly to gateway.toml (config_editable).
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Check, ChevronDown, Cpu, ExternalLink, FilePlus, Globe, Lock, Package, Radio, Save, Server, Shield, Terminal, X } from "lucide-react";
+import { Check, ChevronDown, Cpu, ExternalLink, FilePlus, Globe, Lock, Package, Pencil, Radio, Save, Server, Shield, Terminal, X } from "lucide-react";
 import { de } from "@/i18n/de";
 import type { Dashboard } from "@/hooks/use-dashboard";
 import { usePolicy } from "@/hooks/use-events";
@@ -38,20 +38,20 @@ const CATALOG: CatalogEntry[] = [
   {
     id: "filesystem",
     name: "Filesystem",
-    description: "Liest und schreibt lokale Dateien und Verzeichnisse. Nützlich für Dateioperationen, Suche und Bearbeitung.",
-    category: "Dateisystem",
+    description: "Reads and writes local files and directories. Useful for file operations, search, and editing.",
+    category: "Filesystem",
     developer: "Anthropic / MCP",
     homepage: "https://github.com/modelcontextprotocol/servers/tree/main/src/filesystem",
     transport: "stdio",
-    command: "npx -y @modelcontextprotocol/server-filesystem /pfad/zum/verzeichnis",
+    command: "npx -y @modelcontextprotocol/server-filesystem /path/to/directory",
     tools: ["read_file", "write_file", "list_directory", "create_directory", "move_file", "search_files", "get_file_info"],
     trust: "internal",
   },
   {
     id: "github",
     name: "GitHub",
-    description: "Zugriff auf Repositories, Issues, Pull Requests und Code. Benötigt GITHUB_PERSONAL_ACCESS_TOKEN.",
-    category: "Entwicklung",
+    description: "Access repositories, issues, pull requests and code. Requires GITHUB_PERSONAL_ACCESS_TOKEN.",
+    category: "Development",
     developer: "Anthropic / MCP",
     homepage: "https://github.com/modelcontextprotocol/servers/tree/main/src/github",
     transport: "stdio",
@@ -62,8 +62,8 @@ const CATALOG: CatalogEntry[] = [
   {
     id: "gitlab",
     name: "GitLab",
-    description: "Repositories, Issues und Merge Requests auf GitLab. Benötigt GITLAB_PERSONAL_ACCESS_TOKEN.",
-    category: "Entwicklung",
+    description: "Repositories, issues and merge requests on GitLab. Requires GITLAB_PERSONAL_ACCESS_TOKEN.",
+    category: "Development",
     developer: "Anthropic / MCP",
     homepage: "https://github.com/modelcontextprotocol/servers/tree/main/src/gitlab",
     transport: "stdio",
@@ -74,8 +74,8 @@ const CATALOG: CatalogEntry[] = [
   {
     id: "google-drive",
     name: "Google Drive",
-    description: "Sucht, liest und lädt Dateien in Google Drive hoch. Benötigt OAuth-Authentifizierung.",
-    category: "Dateisystem",
+    description: "Search, read and upload files in Google Drive. Requires OAuth authentication.",
+    category: "Filesystem",
     developer: "Google",
     homepage: "https://github.com/modelcontextprotocol/servers/tree/main/src/gdrive",
     transport: "stdio",
@@ -86,32 +86,32 @@ const CATALOG: CatalogEntry[] = [
   {
     id: "postgres",
     name: "PostgreSQL",
-    description: "Liest Datenbankschemas und führt SQL-Abfragen aus. Verbindung über Datenbank-URL.",
-    category: "Datenbank",
+    description: "Reads database schemas and runs SQL queries. Connect via database URL.",
+    category: "Database",
     developer: "Anthropic / MCP",
     homepage: "https://github.com/modelcontextprotocol/servers/tree/main/src/postgres",
     transport: "stdio",
-    command: "npx -y @modelcontextprotocol/server-postgres postgresql://localhost/meine_db",
+    command: "npx -y @modelcontextprotocol/server-postgres postgresql://localhost/mydb",
     tools: ["query", "list_tables", "describe_table"],
     trust: "internal",
   },
   {
     id: "sqlite",
     name: "SQLite",
-    description: "Liest und schreibt SQLite-Datenbanken. Business-Intelligence-Abfragen und Schema-Analyse.",
-    category: "Datenbank",
+    description: "Reads and writes SQLite databases. Business intelligence queries and schema analysis.",
+    category: "Database",
     developer: "Anthropic / MCP",
     homepage: "https://github.com/modelcontextprotocol/servers/tree/main/src/sqlite",
     transport: "stdio",
-    command: "uvx mcp-server-sqlite --db-path /pfad/zur/datenbank.db",
+    command: "uvx mcp-server-sqlite --db-path /path/to/database.db",
     tools: ["read_query", "write_query", "create_table", "list_tables", "describe_table", "append_insight"],
     trust: "internal",
   },
   {
     id: "brave-search",
     name: "Brave Search",
-    description: "Web- und Lokalsuche über die Brave Search API. Benötigt BRAVE_API_KEY.",
-    category: "Suche",
+    description: "Web and local search via the Brave Search API. Requires BRAVE_API_KEY.",
+    category: "Search",
     developer: "Anthropic / MCP",
     homepage: "https://github.com/modelcontextprotocol/servers/tree/main/src/brave-search",
     transport: "stdio",
@@ -122,8 +122,8 @@ const CATALOG: CatalogEntry[] = [
   {
     id: "fetch",
     name: "Fetch",
-    description: "Ruft URLs ab und konvertiert Webseiten in Markdown. Nützlich für Web-Recherche.",
-    category: "Suche",
+    description: "Fetches URLs and converts web pages to Markdown. Useful for web research.",
+    category: "Search",
     developer: "Anthropic / MCP",
     homepage: "https://github.com/modelcontextprotocol/servers/tree/main/src/fetch",
     transport: "stdio",
@@ -134,8 +134,8 @@ const CATALOG: CatalogEntry[] = [
   {
     id: "slack",
     name: "Slack",
-    description: "Liest Kanäle und Nachrichten, sendet Nachrichten. Benötigt SLACK_BOT_TOKEN.",
-    category: "Kommunikation",
+    description: "Reads channels and messages, sends messages. Requires SLACK_BOT_TOKEN.",
+    category: "Communication",
     developer: "Anthropic / MCP",
     homepage: "https://github.com/modelcontextprotocol/servers/tree/main/src/slack",
     transport: "stdio",
@@ -146,8 +146,8 @@ const CATALOG: CatalogEntry[] = [
   {
     id: "google-maps",
     name: "Google Maps",
-    description: "Geocodierung, Routenplanung und lokale Suche. Benötigt GOOGLE_MAPS_API_KEY.",
-    category: "Suche",
+    description: "Geocoding, routing and local search. Requires GOOGLE_MAPS_API_KEY.",
+    category: "Search",
     developer: "Anthropic / MCP",
     homepage: "https://github.com/modelcontextprotocol/servers/tree/main/src/google-maps",
     transport: "stdio",
@@ -158,7 +158,7 @@ const CATALOG: CatalogEntry[] = [
   {
     id: "puppeteer",
     name: "Puppeteer",
-    description: "Browser-Automatisierung: Seiten öffnen, klicken, Screenshots und JavaScript ausführen.",
+    description: "Browser automation: open pages, click, take screenshots and run JavaScript.",
     category: "Browser",
     developer: "Anthropic / MCP",
     homepage: "https://github.com/modelcontextprotocol/servers/tree/main/src/puppeteer",
@@ -170,8 +170,8 @@ const CATALOG: CatalogEntry[] = [
   {
     id: "memory",
     name: "Memory",
-    description: "Persistenter Wissensgraph: Entitäten und Relationen speichern und abrufen.",
-    category: "KI",
+    description: "Persistent knowledge graph: store and retrieve entities and relations.",
+    category: "AI",
     developer: "Anthropic / MCP",
     homepage: "https://github.com/modelcontextprotocol/servers/tree/main/src/memory",
     transport: "stdio",
@@ -182,8 +182,8 @@ const CATALOG: CatalogEntry[] = [
   {
     id: "sentry",
     name: "Sentry",
-    description: "Liest Fehler und Issues aus Sentry. Benötigt SENTRY_AUTH_TOKEN.",
-    category: "Entwicklung",
+    description: "Reads errors and issues from Sentry. Requires SENTRY_AUTH_TOKEN.",
+    category: "Development",
     developer: "Anthropic / MCP",
     homepage: "https://github.com/modelcontextprotocol/servers/tree/main/src/sentry",
     transport: "stdio",
@@ -194,8 +194,8 @@ const CATALOG: CatalogEntry[] = [
   {
     id: "sequentialthinking",
     name: "Sequential Thinking",
-    description: "Strukturiertes schrittweises Denken für komplexe Probleme.",
-    category: "KI",
+    description: "Structured step-by-step reasoning for complex problems.",
+    category: "AI",
     developer: "Anthropic / MCP",
     homepage: "https://github.com/modelcontextprotocol/servers/tree/main/src/sequentialthinking",
     transport: "stdio",
@@ -206,8 +206,8 @@ const CATALOG: CatalogEntry[] = [
   {
     id: "aws-kb",
     name: "AWS KB Retrieval",
-    description: "Ruft Daten aus AWS Bedrock Knowledge Bases ab. Benötigt AWS-Credentials.",
-    category: "KI",
+    description: "Retrieves data from AWS Bedrock Knowledge Bases. Requires AWS credentials.",
+    category: "AI",
     developer: "Anthropic / MCP",
     homepage: "https://github.com/modelcontextprotocol/servers/tree/main/src/aws-kb-retrieval-server",
     transport: "stdio",
@@ -218,8 +218,8 @@ const CATALOG: CatalogEntry[] = [
   {
     id: "everart",
     name: "EverArt",
-    description: "Bildgenerierung über die EverArt API. Benötigt EVERART_API_KEY.",
-    category: "KI",
+    description: "Image generation via the EverArt API. Requires EVERART_API_KEY.",
+    category: "AI",
     developer: "Anthropic / MCP",
     homepage: "https://github.com/modelcontextprotocol/servers/tree/main/src/everart",
     transport: "stdio",
@@ -229,7 +229,7 @@ const CATALOG: CatalogEntry[] = [
   },
 ];
 
-const CATEGORIES = ["Alle", ...Array.from(new Set(CATALOG.map((e) => e.category))).sort()];
+const CATEGORIES = ["All", ...Array.from(new Set(CATALOG.map((e) => e.category))).sort()];
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -254,13 +254,13 @@ function toml(name: string, trust: string, type: TransportType, cmd: string): st
 
 function categoryColor(cat: string) {
   const map: Record<string, string> = {
-    Dateisystem: "bg-blue-500/15 text-blue-400",
-    Entwicklung: "bg-purple-500/15 text-purple-400",
-    Datenbank: "bg-orange-500/15 text-orange-400",
-    Suche: "bg-green-500/15 text-green-400",
-    Kommunikation: "bg-yellow-500/15 text-yellow-400",
+    Filesystem: "bg-blue-500/15 text-blue-400",
+    Development: "bg-purple-500/15 text-purple-400",
+    Database: "bg-orange-500/15 text-orange-400",
+    Search: "bg-green-500/15 text-green-400",
+    Communication: "bg-yellow-500/15 text-yellow-400",
     Browser: "bg-cyan-500/15 text-cyan-400",
-    KI: "bg-pink-500/15 text-pink-400",
+    AI: "bg-pink-500/15 text-pink-400",
   };
   return map[cat] ?? "bg-muted text-muted-foreground";
 }
@@ -510,6 +510,130 @@ function AddDialog({ onClose, prefill, transport, configEditable, onSaved }: Add
   );
 }
 
+// ── Edit server dialog ────────────────────────────────────────────────────────
+
+interface EditDialogProps {
+  server: PolicyServer;
+  onClose(): void;
+  transport: Transport;
+  onSaved?(): void;
+}
+
+function EditDialog({ server, onClose, transport: api, onSaved }: EditDialogProps) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const initialTransport: TransportType =
+    server.start.length === 1 && /^https?:\/\//.test(server.start[0] ?? "") ? "http" : "stdio";
+  const initialCmd =
+    initialTransport === "stdio" ? server.start.join(" ") : server.start[0] ?? "";
+  const [type, setType] = useState<TransportType>(initialTransport);
+  const [cmd, setCmd] = useState(initialTransport === "stdio" ? server.start.join(" ") : initialCmd);
+  const [trust, setTrust] = useState<"internal" | "third_party">(
+    (server.trust === "internal" || server.trust === "third_party") ? server.trust : "third_party"
+  );
+  const [saveState, setSaveState] = useState<SaveState>("idle");
+
+  useEffect(() => { dialogRef.current?.showModal(); }, []);
+
+  const save = useCallback(async () => {
+    if (saveState === "saving" || !cmd.trim()) return;
+    setSaveState("saving");
+    try {
+      if (type === "stdio") {
+        const parts = cmd.trim().split(/\s+/).filter(Boolean);
+        await api.updateServer(server.name, "stdio", { command: parts }, trust);
+      } else if (type === "http") {
+        await api.updateServer(server.name, "http", { url: cmd.trim() }, trust);
+      } else {
+        await api.updateServer(server.name, "sse", { sse_url: cmd.trim() }, trust);
+      }
+      setSaveState("saved");
+      onSaved?.();
+    } catch (e) {
+      setSaveState(e instanceof NetError && e.status === 404 ? "error" : "error");
+    }
+  }, [server.name, type, cmd, trust, api, saveState, onSaved]);
+
+  const close = () => { dialogRef.current?.close(); onClose(); };
+  const canSave = !!cmd.trim();
+
+  return (
+    <dialog
+      ref={dialogRef}
+      onClose={onClose}
+      className="m-auto w-full max-w-lg rounded-xl border bg-card p-0 text-card-foreground shadow-2xl backdrop:bg-black/55"
+    >
+      <div className="flex items-center justify-between border-b px-5 py-4">
+        <div className="flex items-center gap-2.5">
+          <Pencil aria-hidden className="size-5 text-muted-foreground" />
+          <h2 className="label-caps text-[15px] font-bold">{S.editDlgTitle}: <span className="font-mono">{server.name}</span></h2>
+        </div>
+        <button type="button" onClick={close} aria-label={S.dlgClose} className="rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-accent-foreground transition-colors">
+          <X aria-hidden className="size-4" />
+        </button>
+      </div>
+
+      <div className="flex flex-col gap-4 px-5 py-4">
+        <label className="flex flex-col gap-1.5">
+          <span className="label-caps text-[12px] font-medium text-muted-foreground">{S.dlgType}</span>
+          <div className="relative">
+            <select
+              value={type}
+              onChange={(e) => { setType(e.target.value as TransportType); setSaveState("idle"); }}
+              className="h-9 w-full appearance-none rounded-md border border-input bg-background pl-3 pr-8 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              {(["stdio", "http", "sse"] as const).map((t) => (
+                <option key={t} value={t}>{S.dlgTypes[t]}</option>
+              ))}
+            </select>
+            <ChevronDown aria-hidden className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          </div>
+        </label>
+
+        <label className="flex flex-col gap-1.5">
+          <span className="label-caps text-[12px] font-medium text-muted-foreground">{S.dlgCmd}</span>
+          <input
+            type="text"
+            value={cmd}
+            onChange={(e) => { setCmd(e.target.value); setSaveState("idle"); }}
+            placeholder={S.dlgCmdHint[type]}
+            className="h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          />
+        </label>
+
+        <fieldset className="flex flex-col gap-1.5">
+          <legend className="label-caps text-[12px] font-medium text-muted-foreground">{S.dlgTrust}</legend>
+          <div className="flex flex-col gap-1.5 pt-0.5">
+            {(["third_party", "internal"] as const).map((t) => (
+              <label key={t} className="flex cursor-pointer items-center gap-2 text-sm">
+                <input type="radio" name="trust-edit" value={t} checked={trust === t} onChange={() => setTrust(t)} className="accent-primary" />
+                {t === "internal" ? S.dlgTrustInternal : S.dlgTrustThird}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+
+        {saveState === "error" && (
+          <p className="rounded-md bg-bad/10 px-3 py-2 text-xs text-bad">{S.dlgSaveError}</p>
+        )}
+        {saveState === "saved" && (
+          <div className="flex flex-col gap-1">
+            <p className="rounded-md bg-ok/10 px-3 py-2 text-xs text-ok">{S.editSaved}</p>
+            <p className="rounded-md bg-warn-bg px-3 py-2 text-xs text-warn">{S.dlgSavedReview}</p>
+          </div>
+        )}
+      </div>
+
+      <div className="flex justify-end gap-2 border-t px-5 py-3">
+        <Button variant="outline" onClick={close}>{S.dlgClose}</Button>
+        <Button onClick={save} disabled={!canSave || saveState === "saving" || saveState === "saved"}>
+          <Save aria-hidden />
+          {saveState === "saving" ? S.dlgSaving : S.dlgSave}
+        </Button>
+      </div>
+    </dialog>
+  );
+}
+
 // ── Catalog detail dialog ─────────────────────────────────────────────────────
 
 function CatalogDetailDialog({ entry, onClose, onConfigure }: { entry: CatalogEntry; onClose(): void; onConfigure(e: CatalogEntry): void }) {
@@ -599,7 +723,13 @@ const cardVariant = {
   }),
 };
 
-function ServerCard({ server, index }: { server: PolicyServer; index: number }) {
+function ServerCard({ server, index, transport, configEditable, onEdited }: {
+  server: PolicyServer;
+  index: number;
+  transport: Transport;
+  configEditable: boolean;
+  onEdited?(): void;
+}) {
   const Icon = transportIcon(server.program);
   const trust = S.trust[server.trust] ?? server.trust;
   const toolCount = server.tools.length;
@@ -607,6 +737,7 @@ function ServerCard({ server, index }: { server: PolicyServer; index: number }) 
   const hasOAuth = !!server.oauth_client_id;
   const isSandboxed = server.sandbox && server.sandbox !== "none";
   const [loginModal, setLoginModal] = useState(false);
+  const [editModal, setEditModal] = useState(false);
 
   return (
     <motion.div custom={index} variants={cardVariant} initial="hidden" animate="visible">
@@ -623,7 +754,19 @@ function ServerCard({ server, index }: { server: PolicyServer; index: number }) 
                 <p className="text-xs text-muted-foreground">{server.program || "stdio"}</p>
               </div>
             </div>
-            <Badge variant={server.trust === "internal" ? "ok" : "warn"} className="shrink-0 mt-0.5">{trust}</Badge>
+            <div className="flex items-center gap-1.5">
+              <Badge variant={server.trust === "internal" ? "ok" : "warn"} className="shrink-0 mt-0.5">{trust}</Badge>
+              {configEditable && (
+                <button
+                  type="button"
+                  onClick={() => setEditModal(true)}
+                  aria-label="Edit server"
+                  className="mt-0.5 rounded-md p-1 text-muted-foreground opacity-0 group-hover:opacity-100 hover:bg-accent hover:text-accent-foreground transition-all duration-150"
+                >
+                  <Pencil aria-hidden className="size-3.5" />
+                </button>
+              )}
+            </div>
           </div>
           {cmd ? (
             <code className="block truncate rounded-md bg-muted px-2 py-1.5 text-xs text-muted-foreground" title={cmd}>{cmd}</code>
@@ -661,6 +804,7 @@ function ServerCard({ server, index }: { server: PolicyServer; index: number }) 
         </div>
       </Card>
       {loginModal && <OAuthLoginModal serverName={server.name} onClose={() => setLoginModal(false)} />}
+      {editModal && <EditDialog server={server} onClose={() => setEditModal(false)} transport={transport} onSaved={onEdited} />}
     </motion.div>
   );
 }
@@ -746,7 +890,7 @@ function TabBar({ tab, onChange, configuredCount }: { tab: Tab; onChange(t: Tab)
 
 function CategoryFilter({ active, onChange }: { active: string; onChange(c: string): void }) {
   return (
-    <div className="flex gap-1.5 overflow-x-auto pb-1" role="group" aria-label="Kategorie">
+    <div className="flex gap-1.5 overflow-x-auto pb-1" role="group" aria-label="Category">
       {CATEGORIES.map((c) => (
         <button
           key={c}
@@ -771,7 +915,7 @@ function CategoryFilter({ active, onChange }: { active: string; onChange(c: stri
 export function ServersPage({ d }: { d: Dashboard }) {
   const policy = usePolicy(d, true);
   const [tab, setTab] = useState<Tab>("configured");
-  const [category, setCategory] = useState("Alle");
+  const [category, setCategory] = useState("All");
   const [addEntry, setAddEntry] = useState<CatalogEntry | null | "manual">(null);
   const [detailEntry, setDetailEntry] = useState<CatalogEntry | null>(null);
 
@@ -781,7 +925,7 @@ export function ServersPage({ d }: { d: Dashboard }) {
   const servers: PolicyServer[] = policy.known ? policy.servers : [];
   const configuredIds = new Set(servers.map((s) => s.name));
 
-  const filtered = category === "Alle" ? CATALOG : CATALOG.filter((e) => e.category === category);
+  const filtered = category === "All" ? CATALOG : CATALOG.filter((e) => e.category === category);
 
   return (
     <div className="flex flex-col gap-5">
@@ -821,7 +965,7 @@ export function ServersPage({ d }: { d: Dashboard }) {
             ) : (
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                 {servers.map((srv, i) => (
-                  <ServerCard key={`${i}:${srv.name}`} server={srv} index={i} />
+                  <ServerCard key={`${i}:${srv.name}`} server={srv} index={i} transport={d.transport} configEditable={d.configEditable} onEdited={d.reload} />
                 ))}
               </div>
             )}
@@ -847,7 +991,7 @@ export function ServersPage({ d }: { d: Dashboard }) {
                   <CatalogCard entry={entry} index={i} onDetail={setDetailEntry} />
                   {configuredIds.has(entry.id) && (
                     <span className="absolute right-3 top-3 flex items-center gap-1 rounded-full bg-ok/15 px-2 py-0.5 text-[11px] font-medium text-ok">
-                      <Check aria-hidden className="size-3" /> konfiguriert
+                      <Check aria-hidden className="size-3" /> configured
                     </span>
                   )}
                 </div>
