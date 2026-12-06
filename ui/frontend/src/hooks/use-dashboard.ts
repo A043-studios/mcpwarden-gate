@@ -44,6 +44,8 @@ export interface Dashboard {
   reload(): void;
   /** True when the server runs with --manage (the write layer is active). */
   manageEnabled: boolean;
+  /** Alias for manageEnabled: whether the policy config is editable. */
+  configEditable: boolean;
 }
 
 const failure = (e: unknown): Failure => ({ status: e instanceof NetError ? e.status : -1 });
@@ -267,6 +269,7 @@ export function useDashboard(transport: Transport = realTransport, mock = false,
   return {
     conn, retryAt, fatal, model, modelError, stats, statsError, statsLoading, readErrors, inbox, transport, version: nonce, dataEpoch, fail,
     range, setRange, resolved, bucket, bucketPref, setBucket: setBucketPref, profile, setProfile, profiles, reload, manageEnabled,
+    configEditable: manageEnabled,
   };
 }
 

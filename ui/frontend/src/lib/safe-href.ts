@@ -17,11 +17,7 @@ export function anchorHref(anchor: unknown): string | undefined {
   return validAnchor(anchor) ? `#${anchor}` : undefined;
 }
 
-<<<<<<< HEAD
-export const ROUTES = ["overview", "live", "sessions", "blocks", "egress", "approvals", "inbox", "quarantine", "policy", "policy-editor", "servers", "clients", "compliance", "settings", "health", "about", "setup", "service", "playground", "policy-dryrun", "cost", "templates", "pii", "replay", "marketplace", "siem"] as const;
-=======
-export const ROUTES = ["overview", "live", "sessions", "blocks", "egress", "approvals", "inbox", "quarantine", "policy", "settings", "health", "about", "setup", "playground", "policy-dryrun"] as const;
->>>>>>> upstream/main
+export const ROUTES = ["overview", "live", "sessions", "blocks", "egress", "approvals", "inbox", "quarantine", "policy", "policy-editor", "servers", "clients", "compliance", "settings", "health", "about", "setup", "service", "playground", "policy-dryrun", "cost", "templates", "pii", "replay", "marketplace", "siem", "policy-ai"] as const;
 export type RouteId = (typeof ROUTES)[number];
 export type Route = { id: RouteId } | { id: "session"; sid: string; anchor?: string } | { id: "server"; name: string };
 
@@ -30,15 +26,18 @@ const ROUTE_HASH: Record<RouteId, string> = {
   approvals: "#/approvals", inbox: "#/inbox", quarantine: "#/quarantine", policy: "#/policy",
   settings: "#/settings", health: "#/health", about: "#/about", setup: "#/setup",
   playground: "#/playground", "policy-dryrun": "#/policy-dryrun",
-<<<<<<< HEAD
   cost: "#/cost",
   templates: "#/templates",
   pii: "#/pii",
   replay: "#/replay",
   marketplace: "#/marketplace",
   siem: "#/siem",
-=======
->>>>>>> upstream/main
+  "policy-editor": "#/policy-editor",
+  "policy-ai": "#/policy-ai",
+  servers: "#/servers",
+  clients: "#/clients",
+  compliance: "#/compliance",
+  service: "#/service",
 };
 export function routeHref(id: RouteId): string {
   return ROUTE_HASH[id];
@@ -63,4 +62,9 @@ export function parseRoute(hash: string): Route | null {
   m = /^#\/server\/([A-Za-z0-9_-]{1,80})$/.exec(hash);
   if (m?.[1]) return { id: "server", name: m[1] };
   return null;
+}
+
+export function safeHref(url: unknown): string | undefined {
+  if (typeof url !== "string" || url.length === 0) return undefined;
+  try { const u = new URL(url); return (u.protocol === "https:" || u.protocol === "http:") ? url : undefined; } catch { return undefined; }
 }

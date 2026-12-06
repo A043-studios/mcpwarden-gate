@@ -68,7 +68,7 @@ Dates are intentionally omitted — the working-paper series sets the actual rel
 | **Client SDKs (Python + TypeScript)** | Thin SDK packages for querying the mcpwarden-gate HTTP API — sessions, audit, policy, cost, health, stats — **Shipped** (`sdk/python/`, `sdk/typescript/`) |
 | **Kubernetes sidecar** | Helm chart, K8s-native sidecar pattern for agent pods — **Shipped** (`helm/mcpwarden-gate/`) |
 | **MCP server marketplace** | Verified lock files for well-known MCP servers (filesystem, github, postgres, …) — **Shipped** (`marketplace/`) |
-| **Policy AI assistant** | "Suggest a policy for my use-case" — natural-language policy generation |
+| **Policy AI assistant** | "Suggest a policy for my use-case" — natural-language policy generation — **Shipped** (see `docs/policy-ai.md`) |
 | **Mobile approvals** | iOS / Android UI for inbox approval requests |
 | **SIEM integration** | Direct export to Splunk HEC, Elasticsearch, and generic JSON webhooks — **Shipped** (see `docs/siem-integration.md`) |
 
