@@ -315,7 +315,7 @@ Full view of the loaded `gateway.toml`: gateway settings, all controls with thei
 - **Servers** — per server: transport, trust level, lock status, every tool with effect annotation, labels, path_args, recipient_args, and whether it is in the profile allowlist
 - **Profiles** — the full `allow = [...]` list of each profile
 
-When started with `--policy`, the policy page also lets you **edit** the config: add/remove servers and profiles, toggle controls, change allowlists — all written atomically to `gateway.toml`.
+When started with `--policy`, the policy page also lets you **edit** the config: add/remove servers and profiles, toggle controls, change allowlists — all written atomically to `gateway.toml`. Inline edits show a before/after diff preview before writing to gateway.toml.
 
 ---
 
