@@ -20,6 +20,7 @@ from pathlib import Path
 from urllib.parse import parse_qsl
 
 from mcpwarden_gate import logmodel, logstats
+from mcpwarden_gate.cost import estimate_cost
 from mcpwarden_gate.logtail import LogTail
 
 from . import __version__
@@ -727,6 +728,52 @@ class Hub:
             return dumps(dict(data, stats_age_s=round(max(age, 0.1), 1)))
         return None
 
+    def cost(self, model: str = "") -> bytes:
+        """The body of ``/api/v1/cost``: token usage and estimated cost from the audit log.
+
+        Reads ``call_allowed`` events from the log tail and estimates token counts from
+        argument/result sizes (4 chars ≈ 1 token).  When a model is specified, cost is
+        estimated via ``estimate_cost``; otherwise the cost is 0.0 (no model known).
+        """
+        _stamp, rows = self.tail.records()
+        total_input = 0
+        total_output = 0
+        total_cost = 0.0
+        per_tool: dict[str, dict] = {}
+        per_session: dict[str, dict] = {}
+        for row in rows:
+            if not isinstance(row, dict) or row.get("event") != "call_allowed":
+                continue
+            tool = str(row.get("tool", ""))
+            sid = str(row.get("session_id", ""))
+            args = row.get("args") or {}
+            # Token estimation: 4 chars ≈ 1 token
+            try:
+                in_tok = len(json.dumps(args)) // 4
+            except (TypeError, ValueError):
+                in_tok = 0
+            out_tok = 0  # result not stored in audit log; use 0 as conservative estimate
+            call_cost = estimate_cost(model, in_tok, out_tok)
+            total_input += in_tok
+            total_output += out_tok
+            total_cost += call_cost
+            if tool not in per_tool:
+                per_tool[tool] = {"input_tokens": 0, "output_tokens": 0, "cost_usd": 0.0}
+            per_tool[tool]["input_tokens"] += in_tok
+            per_tool[tool]["output_tokens"] += out_tok
+            per_tool[tool]["cost_usd"] += call_cost
+            if sid:
+                if sid not in per_session:
+                    per_session[sid] = {"total_cost_usd": 0.0, "total_tokens": 0}
+                per_session[sid]["total_cost_usd"] += call_cost
+                per_session[sid]["total_tokens"] += in_tok + out_tok
+        return dumps({
+            "total_cost_usd": total_cost,
+            "total_tokens": total_input + total_output,
+            "per_tool": per_tool,
+            "per_session": per_session,
+        })
+
     # ------------------------------------------------------------------ what clients read
     def wait(self, version: int, timeout: float) -> int:
         """Block until ``version`` has moved on (or the hub is closed or ``timeout`` ran out); the current version."""
@@ -924,6 +971,14 @@ def route(hub: Hub, policy_json: bytes, path: str, query: str, inbox=None, confi
             return _check_client_path(p)
         except ValueError:
             raise ApiError(400, "bad_request") from None
+    if path == "/api/v1/cost":
+        q = _query(query)
+        if set(q) - {"model"}:
+            raise ApiError(400, "bad_request")
+        model = q.get("model", "")
+        if len(model) > 200:
+            raise ApiError(400, "bad_request")
+        return hub.cost(model)
     if path == "/api/v1/stats":
         q = _query(query)
         if set(q) - {"from", "to", "bucket", "profile"}:

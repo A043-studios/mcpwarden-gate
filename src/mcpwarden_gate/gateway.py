@@ -29,6 +29,7 @@ from urllib.parse import urlparse
 from . import approval, approve as readable, telemetry as _otel
 from .audit import Audit, args_digest, audit_name
 from .config import Policy
+from .session_cost import SessionCostAccumulator
 from .http_upstream import HttpUpstream, inject_oauth_bearer, resolve_headers
 from .inbox import POLL_INTERVAL, Inbox, InboxError, Outcome, unsafe_location
 from .pinning import (VISIBLE_FIELDS, LockFile, command_fingerprint, url_fingerprint, read_lock_bytes,
@@ -215,6 +216,7 @@ class Gateway:
         self._cancelled: set = set()                   # ids the client cancelled (notifications/cancelled)
         self._by_person = False                        # the denial of the current call is a person's decision
         self.reload_policy_path: str | None = None     # set by the caller to enable SIGHUP hot-reload
+        self._cost_accumulator = SessionCostAccumulator()   # per-session cost tracking
         # B8: thread-safe stdout + routing for server-to-client requests (sampling/roots)
         self._stdout_lock = threading.Lock()
         self._server_pending: dict[str, queue.Queue] = {}   # id -> queue for sampling responses from client
@@ -1396,6 +1398,17 @@ class Gateway:
                   duration_ms=_duration_ms)
         _otel.record_call(tool=name, session=self.audit.session_id, decision="allowed",
                           control=decision.control, latency_ms=float(_duration_ms))
+        if self.policy.cost_tracking_enabled:
+            # Use token counts from MCP response metadata when available; otherwise estimate from sizes.
+            meta = result.get("_meta") if isinstance(result, dict) else None
+            usage = meta.get("usage") if isinstance(meta, dict) else None
+            if isinstance(usage, dict) and isinstance(usage.get("inputTokens"), int):
+                input_tokens = usage["inputTokens"]
+                output_tokens = usage.get("outputTokens", 0) if isinstance(usage.get("outputTokens"), int) else 0
+            else:
+                input_tokens = len(json.dumps(args)) // 4
+                output_tokens = len(json.dumps(result)) // 4
+            self._cost_accumulator.add(self.policy.cost_model, input_tokens, output_tokens, name)
         return self._filter_result(info, result)
 
     def _resolve_approval(self, info: ToolInfo, args: dict, d: Decision, params: dict, stateless: bool):

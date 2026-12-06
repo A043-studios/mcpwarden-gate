@@ -50,7 +50,7 @@ Dates are intentionally omitted — the working-paper series sets the actual rel
 | Item | What it does |
 |---|---|
 | **Team dashboard** | Multi-user, RBAC, shared session view, team approvals |
-| **Cost tracking** | Token usage and estimated API cost per session and tool |
+| **Cost tracking** | Token usage and estimated API cost per session and tool — shipped, see Cost Tracking page in dashboard |
 | **PII detector** | Detect SSNs, email addresses, credit-card numbers in tool arguments |
 | **Policy template library** | 15+ ready-to-use `gateway.toml` templates for common scenarios (dev, ops, analyst, CI) — **Shipped** |
 | **Policy visual editor** | Browser-based drag-and-drop policy builder inside the dashboard |

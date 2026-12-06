@@ -198,6 +198,8 @@ class Policy:
     manage_escalate_after: int = 0         # settings page: 0 off; N widening entries by click, then the terminal
     otel_endpoint: str = ""                # e.g. "http://localhost:4318"; empty = disabled
     otel_service_name: str = "mcpwarden-gate"
+    cost_tracking_enabled: bool = True     # accumulate token usage and estimated cost per tool/session
+    cost_model: str = ""                   # model name for cost estimation; empty = no-cost (0.0 for unknown)
 
     def resolved_state_dir(self) -> Path:
         """The state directory of the inbox: ``state_dir`` of the policy, or by default
@@ -419,6 +421,9 @@ class Policy:
         # OpenTelemetry (opt-in)
         otel_endpoint_raw = _str(gw.get("otel_endpoint", ""), "otel_endpoint")
         otel_service_name_raw = _str(gw.get("otel_service_name", "mcpwarden-gate"), "otel_service_name")
+        # cost tracking
+        cost_tracking_enabled_raw = _bool(gw.get("cost_tracking_enabled", True), "cost_tracking_enabled")
+        cost_model_raw = _str(gw.get("cost_model", ""), "cost_model")
         # G4: export and retention
         audit_export_syslog = _bool(gw.get("audit_export_syslog", False), "audit_export_syslog")
         audit_export_file_raw = _str(gw.get("audit_export_file", ""), "audit_export_file")
@@ -469,6 +474,8 @@ class Policy:
             webhook_events=webhook_events_raw,
             otel_endpoint=otel_endpoint_raw,
             otel_service_name=otel_service_name_raw,
+            cost_tracking_enabled=cost_tracking_enabled_raw,
+            cost_model=cost_model_raw,
         )
 
 
@@ -536,6 +543,8 @@ _GATEWAY_KEYS = {"root", "egress_allow", "owner", "lockfile", "audit_log", "max_
                  "webhook_url", "webhook_events",
                  # OpenTelemetry (opt-in, install with: pip install mcpwarden-gate[otel])
                  "otel_endpoint", "otel_service_name",
+                 # cost tracking
+                 "cost_tracking_enabled", "cost_model",
                  # B4: cloud provider auth (AWS/GCP/Azure)
                  "cloud_auth_provider",
                  "cloud_auth_aws_region", "cloud_auth_aws_allowed_arns",

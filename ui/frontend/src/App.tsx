@@ -33,6 +33,7 @@ import { ServicePage } from "@/pages/service";
 import { SettingsPage } from "@/pages/settings";
 import { PlaygroundPage } from "@/pages/playground";
 import { PolicyDryRunPage } from "@/pages/policy-dryrun";
+import { CostPage } from "@/pages/cost";
 import { TemplatesPage } from "@/pages/templates";
 
 function Page({ d, route }: { d: Dashboard; route: Route }) {
@@ -59,6 +60,7 @@ function Page({ d, route }: { d: Dashboard; route: Route }) {
     case "health": return <HealthPage />;
     case "server": return <ServerDetailPage d={d} serverName={route.name} />;
     case "about": return <AboutPage d={d} />;
+    case "cost": return <CostPage />;
   }
 }
 
