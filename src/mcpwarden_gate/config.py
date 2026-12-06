@@ -200,6 +200,10 @@ class Policy:
     otel_service_name: str = "mcpwarden-gate"
     cost_tracking_enabled: bool = True     # accumulate token usage and estimated cost per tool/session
     cost_model: str = ""                   # model name for cost estimation; empty = no-cost (0.0 for unknown)
+    # PII detection
+    pii_detection_enabled: bool = True
+    pii_action: str = "log"                # "log" (audit only) or "block" (reject the call)
+    pii_kinds: list[str] = field(default_factory=lambda: ["ssn", "credit_card", "aws_key", "github_token"])
 
     def resolved_state_dir(self) -> Path:
         """The state directory of the inbox: ``state_dir`` of the policy, or by default
@@ -424,6 +428,13 @@ class Policy:
         # cost tracking
         cost_tracking_enabled_raw = _bool(gw.get("cost_tracking_enabled", True), "cost_tracking_enabled")
         cost_model_raw = _str(gw.get("cost_model", ""), "cost_model")
+        # PII detection
+        pii_detection_enabled_raw = _bool(gw.get("pii_detection_enabled", True), "pii_detection_enabled")
+        pii_action_raw = _str(gw.get("pii_action", "log"), "pii_action")
+        if pii_action_raw not in ("log", "block"):
+            raise ValueError("pii_action must be \"log\" or \"block\"")
+        pii_kinds_raw = _str_list(gw.get("pii_kinds",
+            ["ssn", "credit_card", "aws_key", "github_token"]), "pii_kinds")
         # G4: export and retention
         audit_export_syslog = _bool(gw.get("audit_export_syslog", False), "audit_export_syslog")
         audit_export_file_raw = _str(gw.get("audit_export_file", ""), "audit_export_file")
@@ -476,6 +487,9 @@ class Policy:
             otel_service_name=otel_service_name_raw,
             cost_tracking_enabled=cost_tracking_enabled_raw,
             cost_model=cost_model_raw,
+            pii_detection_enabled=pii_detection_enabled_raw,
+            pii_action=pii_action_raw,
+            pii_kinds=pii_kinds_raw,
         )
 
 
@@ -545,6 +559,8 @@ _GATEWAY_KEYS = {"root", "egress_allow", "owner", "lockfile", "audit_log", "max_
                  "otel_endpoint", "otel_service_name",
                  # cost tracking
                  "cost_tracking_enabled", "cost_model",
+                 # PII detection
+                 "pii_detection_enabled", "pii_action", "pii_kinds",
                  # B4: cloud provider auth (AWS/GCP/Azure)
                  "cloud_auth_provider",
                  "cloud_auth_aws_region", "cloud_auth_aws_allowed_arns",

@@ -562,6 +562,36 @@ class ConfigService:
         return []
 
 
+def _pii_events(log_path) -> bytes:
+    """Read the audit log and return the last 200 pii_detected events, newest first."""
+    events: list[dict] = []
+    try:
+        with open(log_path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    row = json.loads(line)
+                except (ValueError, KeyError):
+                    continue
+                if not isinstance(row, dict):
+                    continue
+                if row.get("event") != "pii_detected":
+                    continue
+                events.append({
+                    "ts": row.get("ts", 0),
+                    "session": str(row.get("session", "")),
+                    "tool": str(row.get("tool", "")),
+                    "findings": row.get("findings", []),
+                    "action": str(row.get("action", "log")),
+                })
+    except OSError:
+        pass
+    events.sort(key=lambda e: e["ts"], reverse=True)
+    return dumps({"events": events[:200]})
+
+
 def dumps(obj) -> bytes:
     return json.dumps(obj, sort_keys=True, ensure_ascii=True, allow_nan=False, separators=(",", ":")).encode("ascii")
 
@@ -1027,6 +1057,8 @@ def route(hub: Hub, policy_json: bytes, path: str, query: str, inbox=None, confi
         except (ValueError, OSError) as exc:
             raise ApiError(400, "bad_request") from None
         return dumps(report)
+    if path == "/api/v1/pii-events":
+        return _pii_events(hub.tail.path)
     if path.startswith("/api/v1/sessions/"):
         sid = path[len("/api/v1/sessions/"):]
         if not (_SID.match(sid) or sid == "n1"):

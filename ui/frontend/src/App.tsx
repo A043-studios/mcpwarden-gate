@@ -35,6 +35,7 @@ import { PlaygroundPage } from "@/pages/playground";
 import { PolicyDryRunPage } from "@/pages/policy-dryrun";
 import { CostPage } from "@/pages/cost";
 import { TemplatesPage } from "@/pages/templates";
+import { PiiPage } from "@/pages/pii";
 
 function Page({ d, route }: { d: Dashboard; route: Route }) {
   switch (route.id) {
@@ -61,6 +62,7 @@ function Page({ d, route }: { d: Dashboard; route: Route }) {
     case "server": return <ServerDetailPage d={d} serverName={route.name} />;
     case "about": return <AboutPage d={d} />;
     case "cost": return <CostPage />;
+    case "pii": return <PiiPage d={d} />;
   }
 }
 

@@ -16,6 +16,11 @@ initial_labels = ["D"]                     # the request and the system prompt a
 # otel_endpoint = "http://localhost:4318"
 # otel_service_name = "mcpwarden-gate"
 
+# PII detection — scan tool arguments before forwarding
+# pii_detection_enabled = true
+# pii_action = "log"           # "log" to audit only, "block" to reject the call
+# pii_kinds = ["ssn", "credit_card", "aws_key", "github_token"]
+
 [controls]                                 # all on; ablation.py switches them off one by one
 pinning = true
 least_privilege = true
