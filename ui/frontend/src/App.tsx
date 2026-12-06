@@ -36,6 +36,7 @@ import { PolicyDryRunPage } from "@/pages/policy-dryrun";
 import { CostPage } from "@/pages/cost";
 import { TemplatesPage } from "@/pages/templates";
 import { PiiPage } from "@/pages/pii";
+import { ReplayPage } from "@/pages/replay";
 import { PolicyEditorPage } from "@/pages/policy-editor";
 
 function Page({ d, route }: { d: Dashboard; route: Route }) {
@@ -65,6 +66,7 @@ function Page({ d, route }: { d: Dashboard; route: Route }) {
     case "about": return <AboutPage d={d} />;
     case "cost": return <CostPage />;
     case "pii": return <PiiPage d={d} />;
+    case "replay": return <ReplayPage d={d} />;
   }
 }
 
