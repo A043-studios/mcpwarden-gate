@@ -197,6 +197,8 @@ export type PolicyView =
       servers_truncated?: number;
       profiles: PolicyProfile[];
       profiles_truncated?: number;
+      webhook_url?: string | null;
+      webhook_events?: string[];
       size_truncated?: boolean;
     };
 

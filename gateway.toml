@@ -9,6 +9,8 @@ audit_log = "audit.jsonl"
 max_calls = 50
 max_calls_per_tool = 20
 initial_labels = ["D"]                     # the request and the system prompt are private (Paper 1)
+# Optional: fire a webhook on blocks, quarantine, circuit-breaker
+# webhook_url = "https://hooks.slack.com/services/YOUR/WEBHOOK/URL"
 
 [controls]                                 # all on; ablation.py switches them off one by one
 pinning = true

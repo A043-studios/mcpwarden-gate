@@ -126,6 +126,32 @@ export function SettingsPage({ d }: { d: Dashboard }) {
         </Card>
       </section>
 
+      <section className="flex flex-col gap-2">
+        <h2 className="text-[13px] font-semibold uppercase tracking-wider text-muted-foreground">
+          Webhook
+        </h2>
+        <Card>
+          <CardContent className="p-4">
+            {policy.webhook_url ? (
+              <div className="flex flex-col gap-2">
+                <div className="flex items-start gap-2">
+                  <span className="text-xs text-muted-foreground w-24 flex-shrink-0 pt-0.5">URL</span>
+                  <span className="font-mono text-xs break-all">{policy.webhook_url}</span>
+                </div>
+                <div className="flex items-start gap-2">
+                  <span className="text-xs text-muted-foreground w-24 flex-shrink-0 pt-0.5">Events</span>
+                  <span className="font-mono text-xs">{(policy.webhook_events ?? []).join(", ")}</span>
+                </div>
+              </div>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                Not configured — add <code className="font-mono">webhook_url</code> to <code className="font-mono">[gateway]</code> in gateway.toml
+              </p>
+            )}
+          </CardContent>
+        </Card>
+      </section>
+
       {!d.manageEnabled && (
         <p className="text-xs text-muted-foreground">
           Start with <code className="font-mono">--manage --policy gateway.toml</code> to test server tools directly and manage OAuth tokens.

@@ -190,6 +190,9 @@ class Policy:
     anchor_webhook_url: str = ""           # required when anchor_backend="webhook"
     anchor_dir: str = ""                   # where anchor files land (default: state_dir)
     manage_confirm: str = "click"          # settings page: "click" | "terminal" (the gateway itself does not read it)
+    # alert webhooks: fire a best-effort HTTP POST on block/quarantine/circuit-breaker
+    webhook_url: str | None = None
+    webhook_events: list[str] = field(default_factory=lambda: ["call_blocked", "tool_quarantined", "circuit_breaker"])
     manage_escalate_after: int = 0         # settings page: 0 off; N widening entries by click, then the terminal
 
     def resolved_state_dir(self) -> Path:
@@ -402,6 +405,13 @@ class Policy:
         manage_escalate_after = _int(gw.get("manage_escalate_after", 0), "manage_escalate_after")
         if manage_escalate_after > 100:
             raise ValueError("manage_escalate_after must be a whole number from 0 to 100")
+        # alert webhooks
+        webhook_url_raw = gw.get("webhook_url", None)
+        if webhook_url_raw is not None:
+            if not isinstance(webhook_url_raw, str):
+                raise ValueError("webhook_url must be a string")
+        webhook_events_raw = _str_list(gw.get("webhook_events",
+            ["call_blocked", "tool_quarantined", "circuit_breaker"]), "webhook_events")
         # G4: export and retention
         audit_export_syslog = _bool(gw.get("audit_export_syslog", False), "audit_export_syslog")
         audit_export_file_raw = _str(gw.get("audit_export_file", ""), "audit_export_file")
@@ -448,6 +458,8 @@ class Policy:
             audit_export_file=audit_export_file_raw,
             audit_retention_days=audit_retention_days_raw,
             audit_max_bytes=audit_max_bytes_raw,
+            webhook_url=webhook_url_raw,
+            webhook_events=webhook_events_raw,
         )
 
 
@@ -511,6 +523,8 @@ _GATEWAY_KEYS = {"root", "egress_allow", "owner", "lockfile", "audit_log", "max_
                  "manage_confirm", "manage_escalate_after",
                  # G4: audit export and retention
                  "audit_export_syslog", "audit_export_file", "audit_retention_days", "audit_max_bytes",
+                 # alert webhooks
+                 "webhook_url", "webhook_events",
                  # B4: cloud provider auth (AWS/GCP/Azure)
                  "cloud_auth_provider",
                  "cloud_auth_aws_region", "cloud_auth_aws_allowed_arns",
