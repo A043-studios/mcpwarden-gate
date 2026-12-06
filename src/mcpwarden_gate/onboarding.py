@@ -155,8 +155,31 @@ def show_tools_table(name: str, tools: list[dict], cmd_fp: str) -> None:
             print(f"             {desc}")
 
 
-def client_snippets(policy_path: str, name: str, srv=None) -> str:
-    """Copy-pasteable MCP client config snippets — three separate sections."""
+_CLIENT_CONFIG_PATHS = {
+    "claude-desktop": [
+        os.path.expanduser("~/Library/Application Support/Claude/claude_desktop_config.json"),
+        os.path.expandvars("%APPDATA%\\Claude\\claude_desktop_config.json"),
+    ],
+    "claude-code": [
+        os.path.expanduser("~/.mcp.json"),
+    ],
+    "cursor": [
+        os.path.expanduser("~/.cursor/mcp.json"),
+    ],
+}
+
+
+def _detected_clients() -> list[str]:
+    """Return list of client names whose config paths exist on this machine."""
+    found = []
+    for cname, paths in _CLIENT_CONFIG_PATHS.items():
+        if any(os.path.exists(p) for p in paths):
+            found.append(cname)
+    return found
+
+
+def client_snippets(policy_path: str, name: str, srv=None, clients: "list[str] | None" = None) -> str:
+    """Copy-pasteable MCP client config snippets. ``clients`` filters to specific client names."""
     import json as _json
     abs_policy = os.path.abspath(policy_path)
     safe_name = _safe(name)
@@ -183,21 +206,25 @@ def client_snippets(policy_path: str, name: str, srv=None) -> str:
             + (f"\n{env_hint}" if env_hint else "")
         )
 
-    sections = [
-        _block(
+    all_sections = [
+        ("claude-desktop", _block(
             "Claude Desktop",
             "~/Library/Application Support/Claude/claude_desktop_config.json  (macOS)\n"
             "  or  %APPDATA%\\Claude\\claude_desktop_config.json  (Windows)",
-        ),
-        _block(
+        )),
+        ("claude-code", _block(
             "Claude Code  (.mcp.json in project root or ~/.mcp.json globally)",
             "see: https://docs.anthropic.com/claude-code/mcp",
-        ),
-        _block(
+        )),
+        ("cursor", _block(
             f"Cursor  ({safe_name})",
             "~/.cursor/mcp.json",
-        ),
+        )),
     ]
+    if clients is not None:
+        sections = [s for key, s in all_sections if key in clients]
+    else:
+        sections = [s for _, s in all_sections]
     return "\n── Client config snippets (paste into mcpServers / servers) ──" + "".join(sections) + "\n"
 
 
@@ -235,15 +262,18 @@ def lock_one(policy: Policy, name: str, tools: list[dict], cmd_fp: str,
 def init(a, policy_given: bool) -> int:
     """init: scan client configs, write starter policy, print next step."""
     from . import scan as sc
-    policy_out = getattr(a, "policy_out", None) or "gateway.toml"
+    # --policy-out takes precedence; fall back to --policy (which the user may pass
+    # intending it as the output path, since the file does not need to exist for init).
+    policy_out = getattr(a, "policy_out", None) or (a.policy if policy_given else None) or "gateway.toml"
     try:
         root = getattr(a, "root", None) or os.getcwd()
         home = getattr(a, "home", None) or os.path.expanduser("~")
     except OSError as exc:
         print(f"mcpwarden-gate init: cannot determine working directory: {_safe(exc)}", file=sys.stderr)
         return 2
+    # Only load an existing policy (for context); a non-existent --policy is fine for init.
     pol = None
-    if policy_given:
+    if policy_given and os.path.exists(a.policy):
         try:
             pol = Policy.load(a.policy)
         except Exception as exc:
@@ -280,10 +310,17 @@ def init(a, policy_given: bool) -> int:
     except OSError as exc:
         print(f"mcpwarden-gate init: cannot write {_safe(policy_out)}: {_safe(exc)}", file=sys.stderr)
         return 2
-    first = next((s["name"] for s in res.servers if s.get("kind") == "stdio"), "<server-name>")
+    # Exclude the gateway itself — it won't appear in the generated policy
+    stdio_names = [s["name"] for s in res.servers
+                   if s.get("kind") == "stdio" and not sc.is_gateway(
+                       sc.prog_name(s["command"][0]) if s.get("command") else "", s.get("command", [])[1:])]
     status_file = sys.stderr if getattr(a, "format", "text") == "json" else sys.stdout
     print(f"\nmcpwarden-gate init: policy written to {_safe(policy_out)}", file=status_file)
-    print(f"Next:  mcpwarden-gate add {_safe(first)} --policy {_safe(policy_out)}", file=status_file)
+    if stdio_names:
+        for srv_name in stdio_names:
+            print(f"Next:  mcpwarden-gate add {_safe(srv_name)} --policy {_safe(policy_out)}", file=status_file)
+    else:
+        print(f"Next:  mcpwarden-gate add <server-name> --policy {_safe(policy_out)}", file=status_file)
     return 0
 
 
@@ -327,6 +364,22 @@ def add(a, policy: Policy, confirm_fn: "Callable[[str], bool] | None" = None) ->
               + ", ".join(_safe(h) for h in hints)
               + "\n  (not set now — the gateway will start but those tools may fail)",
               file=sys.stderr)
+    # Warn about P001 (unpinned package) and P002 (auto-install) even with --yes
+    srv_obj = policy.servers[name]
+    if srv_obj.command:
+        from . import scan as _sc
+        from .scan import prog_name, resolve, expand
+        try:
+            toks, _ = resolve(expand(srv_obj.command))
+            prog = prog_name(toks[0]) if toks else ""
+            pkg_issues = _sc._package_check(prog, toks[1:] if toks else [])
+            for pid, sev, evidence, _ in pkg_issues:
+                label = "SECURITY WARNING" if sev == "high" else "warning"
+                print(f"\n{label} [{pid}]: {_sc.RULES[pid][1]}\n  evidence: {_safe(evidence)}", file=sys.stderr)
+            if pkg_issues and getattr(a, "yes", False):
+                print("  (--yes is set — pinning anyway; consider pinning an exact version)", file=sys.stderr)
+        except Exception:
+            pass
     if getattr(a, "yes", False):
         confirmed = True
     else:
@@ -337,9 +390,20 @@ def add(a, policy: Policy, confirm_fn: "Callable[[str], bool] | None" = None) ->
     rc = lock_one(policy, name, tools, cmd_fp, resources, resource_templates, prompts)
     if rc != 0:
         return rc
-    print(client_snippets(a.policy, name, srv=policy.servers.get(name)))
     print(f"mcpwarden-gate add: '{_safe(name)}' pinned.")
-    print(f"Next:  mcpwarden-gate run --policy {_safe(a.policy)}")
+    # Suggest adding tools to a profile allow list
+    if tools:
+        tool_entries = ", ".join(f'"{_safe(name)}.{_safe(t.get("name", "?"))}"' for t in tools[:30])
+        ellipsis = ", ..." if len(tools) > 30 else ""
+        print(f"\nAdd to [profiles.default] in {_safe(a.policy)}:")
+        print(f"  allow = [{tool_entries}{ellipsis}]")
+    # Detect which clients exist and show only relevant snippets
+    _detected = _detected_clients()
+    if _detected:
+        print(client_snippets(a.policy, name, srv=policy.servers.get(name), clients=_detected))
+    else:
+        print(client_snippets(a.policy, name, srv=policy.servers.get(name)))
+    print(f"Next:  mcpwarden-gate run --policy {_safe(a.policy)} --profile default")
     return 0
 
 

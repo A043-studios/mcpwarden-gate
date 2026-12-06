@@ -16,8 +16,8 @@ import sys
 
 # name -> (group, one line, usage tail, examples)
 COMMANDS: dict[str, tuple[str, str, str, tuple[str, ...]]] = {
-    "init": ("Get started", "Interaktiver Wizard: erstellt gateway.toml für neue User", "--policy PATH [--force]",
-             ("mcpwarden-gate init", "mcpwarden-gate init --policy meine-policy.toml")),
+    "init": ("Get started", "Scan client configs and write a starter gateway.toml (non-interactive)", "[--policy-out PATH] [--force]",
+             ("mcpwarden-gate init", "mcpwarden-gate init --policy-out my-policy.toml")),
     "add": ("Get started", "Add one server from your client config: start it once in quarantine, show its tools, lock them", "SERVER [--policy PATH]",
             ("mcpwarden-gate add files --policy gateway.toml",)),
     "update": ("Get started", "Re-check a server after an update: show what changed in its tools and lock the new state", "SERVER [--policy PATH]",
