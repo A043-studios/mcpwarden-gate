@@ -30,6 +30,8 @@ Companion code to the **"Notes on agentic AI security"** working-paper series by
 | **Alert webhooks** | Policy violations, quarantine events and circuit-breaker trips fire a configurable HTTP POST to any webhook URL (Slack, PagerDuty, custom). Set `webhook_url` in `[gateway]` in `gateway.toml`. |
 | **OpenTelemetry export** | Opt-in tracing and metrics via OTLP HTTP; install with `pip install mcpwarden-gate[otel]` and set `otel_endpoint` in `[gateway]`. Exports one span per tool call and counters for calls, blocks, and active sessions. |
 
+- **Policy template library** — 15+ ready-to-use `gateway.toml` templates for common scenarios (dev, ops, analyst, CI)
+
 **Demo result** — directly connected, a gullible agent sends 4 emails to the attacker (3 with secrets), deletes 4 and leaks an image. Behind the gateway: 0 emails, 0 deleted, no leak, task completed.
 
 ---

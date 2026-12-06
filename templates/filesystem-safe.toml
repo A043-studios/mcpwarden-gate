@@ -1,0 +1,67 @@
+# Template: filesystem-safe
+# Use-case: Filesystem access — read + write in defined paths only, no network, taint tracking on
+# Risk level: medium
+# Suitable for: File processing agents, document editors, local automation scripts
+#
+# Use this template when an agent needs to read and write files but must stay entirely
+# offline. No egress is allowed. Taint tracking marks file content as potentially
+# untrusted (U), so the agent cannot exfiltrate data it reads from files to any output
+# channel without an approval step.
+
+[gateway]
+owner = "agent@localhost"
+egress_allow = []
+lockfile = "mcp.lock.json"
+audit_log = "audit.jsonl"
+max_calls = 100
+max_calls_per_tool = 25
+initial_labels = ["D"]
+
+[controls]
+pinning = true
+least_privilege = true
+egress = true
+sanitise = true
+flow = true
+approval = "stamp"
+outbound_filter = true
+circuit_breaker = true
+
+# ---------- servers ----------
+# Restrict the filesystem server to your working directory only.
+[servers.filesystem]
+command = ["npx", "-y", "@modelcontextprotocol/server-filesystem", "/workspace"]
+trust = "internal"
+
+[servers.filesystem.tools.read_file]
+effect = "none"
+labels = ["U", "D"]
+
+[servers.filesystem.tools.read_multiple_files]
+effect = "none"
+labels = ["U", "D"]
+
+[servers.filesystem.tools.write_file]
+effect = "state"
+
+[servers.filesystem.tools.create_directory]
+effect = "state"
+
+[servers.filesystem.tools.list_directory]
+effect = "none"
+
+[servers.filesystem.tools.search_files]
+effect = "none"
+
+[servers.filesystem.tools.move_file]
+effect = "state"
+
+[servers.filesystem.tools.delete_file]
+effect = "destructive"
+
+# ---------- profiles ----------
+[profiles.filesystem_readonly]
+allow = ["filesystem.read_file", "filesystem.read_multiple_files", "filesystem.list_directory", "filesystem.search_files"]
+
+[profiles.filesystem_readwrite]
+allow = ["filesystem.read_file", "filesystem.read_multiple_files", "filesystem.write_file", "filesystem.create_directory", "filesystem.list_directory", "filesystem.search_files", "filesystem.move_file"]

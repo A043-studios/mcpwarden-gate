@@ -1,0 +1,48 @@
+# Template: postgres-analyst
+# Use-case: PostgreSQL read-only — db tool allowed, only SELECT-equivalent operations, no DDL
+# Risk level: low
+# Suitable for: Database analysts, BI agents, reporting tools, data exploration
+#
+# Use this template when an agent should query a PostgreSQL database but must never
+# modify schema or data. Only read tools are exposed in the profile. Protects against
+# prompt-injection attacks that try to run DROP TABLE or INSERT via the agent.
+
+[gateway]
+owner = "analyst@yourcompany.example"
+egress_allow = ["db.yourcompany.example"]
+lockfile = "mcp.lock.json"
+audit_log = "audit.jsonl"
+max_calls = 100
+max_calls_per_tool = 30
+initial_labels = ["D"]
+
+[controls]
+pinning = true
+least_privilege = true
+egress = true
+sanitise = true
+flow = true
+approval = "stamp"
+outbound_filter = true
+circuit_breaker = true
+
+# ---------- servers ----------
+[servers.postgres]
+command = ["npx", "-y", "@modelcontextprotocol/server-postgres", "postgresql://user:pass@db.yourcompany.example/dbname"]
+trust = "internal"
+
+# Only label read tools; write/DDL tools are not exposed in any profile.
+[servers.postgres.tools.query]
+effect = "none"
+labels = ["D"]
+
+[servers.postgres.tools.list_tables]
+effect = "none"
+
+[servers.postgres.tools.describe_table]
+effect = "none"
+
+# ---------- profiles ----------
+# DDL and write tools (create_table, insert, update, delete, drop) are intentionally omitted.
+[profiles.postgres_readonly]
+allow = ["postgres.query", "postgres.list_tables", "postgres.describe_table"]

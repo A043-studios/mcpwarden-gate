@@ -1,0 +1,46 @@
+# Template: ops-readonly
+# Use-case: Ops read-only — all write tools blocked, only read/list/get operations allowed
+# Risk level: low
+# Suitable for: SREs doing read-only investigations, monitoring agents, on-call dashboards
+#
+# Use this template when you want an agent that can observe and report but never
+# modify infrastructure state. All tools with destructive or state-changing effects
+# are blocked at the profile level. Protects against accidental or injected writes.
+
+[gateway]
+owner = "ops@yourcompany.example"
+egress_allow = ["yourcompany.example", "monitoring.yourcompany.example"]
+lockfile = "mcp.lock.json"
+audit_log = "audit.jsonl"
+max_calls = 100
+max_calls_per_tool = 20
+initial_labels = ["D"]
+
+[controls]
+pinning = true
+least_privilege = true
+egress = true
+sanitise = true
+flow = true
+approval = "stamp"
+outbound_filter = true
+circuit_breaker = true
+
+# ---------- servers ----------
+# [servers.infra]
+# command = ["{python}", "servers/infra.py"]
+# trust = "internal"
+
+# [servers.infra.tools.list_instances]
+# effect = "none"
+
+# [servers.infra.tools.get_logs]
+# effect = "none"
+
+# [servers.infra.tools.describe_service]
+# effect = "none"
+
+# ---------- profiles ----------
+# Only read/list/get tools are allowed — no write, delete, or update tools.
+# [profiles.readonly_ops]
+# allow = ["infra.list_instances", "infra.get_logs", "infra.describe_service"]

@@ -52,7 +52,7 @@ Dates are intentionally omitted — the working-paper series sets the actual rel
 | **Team dashboard** | Multi-user, RBAC, shared session view, team approvals |
 | **Cost tracking** | Token usage and estimated API cost per session and tool |
 | **PII detector** | Detect SSNs, email addresses, credit-card numbers in tool arguments |
-| **Policy template library** | 15+ ready-to-use `gateway.toml` templates for common scenarios (dev, ops, analyst, CI) |
+| **Policy template library** | 15+ ready-to-use `gateway.toml` templates for common scenarios (dev, ops, analyst, CI) — **Shipped** |
 | **Policy visual editor** | Browser-based drag-and-drop policy builder inside the dashboard |
 | **Policy diff view** | Before saving, show a before/after diff of what changes in `gateway.toml` |
 
