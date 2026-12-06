@@ -64,6 +64,7 @@ Dates are intentionally omitted — the working-paper series sets the actual rel
 
 | Item | What it does |
 |---|---|
+| **Client SDKs (Python + TypeScript)** | Thin SDK packages for querying the mcpwarden-gate HTTP API — sessions, audit, policy, cost, health, stats — **Shipped** (`sdk/python/`, `sdk/typescript/`) |
 | **Kubernetes sidecar** | Helm chart, K8s-native sidecar pattern for agent pods |
 | **MCP server marketplace** | Verified lock files for well-known MCP servers (filesystem, github, postgres, …) |
 | **Policy AI assistant** | "Suggest a policy for my use-case" — natural-language policy generation |
