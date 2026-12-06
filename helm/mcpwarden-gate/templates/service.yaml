@@ -1,0 +1,22 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "mcpwarden-gate.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "mcpwarden-gate.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.service.type }}
+  ports:
+    - name: gateway
+      port: {{ .Values.service.port }}
+      targetPort: gateway
+      protocol: TCP
+    {{- if .Values.ui.enabled }}
+    - name: ui
+      port: {{ .Values.ui.port }}
+      targetPort: ui
+      protocol: TCP
+    {{- end }}
+  selector:
+    {{- include "mcpwarden-gate.selectorLabels" . | nindent 4 }}

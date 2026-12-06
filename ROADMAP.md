@@ -64,12 +64,9 @@ Dates are intentionally omitted — the working-paper series sets the actual rel
 
 | Item | What it does |
 |---|---|
-<<<<<<< HEAD
 | **Replay & simulation** | Re-evaluate historical tool calls against the current policy to surface decisions that would change — **Shipped** |
-=======
 | **Client SDKs (Python + TypeScript)** | Thin SDK packages for querying the mcpwarden-gate HTTP API — sessions, audit, policy, cost, health, stats — **Shipped** (`sdk/python/`, `sdk/typescript/`) |
->>>>>>> origin/main
-| **Kubernetes sidecar** | Helm chart, K8s-native sidecar pattern for agent pods |
+| **Kubernetes sidecar** | Helm chart, K8s-native sidecar pattern for agent pods — **Shipped** (`helm/mcpwarden-gate/`) |
 | **MCP server marketplace** | Verified lock files for well-known MCP servers (filesystem, github, postgres, …) |
 | **Policy AI assistant** | "Suggest a policy for my use-case" — natural-language policy generation |
 | **Mobile approvals** | iOS / Android UI for inbox approval requests |

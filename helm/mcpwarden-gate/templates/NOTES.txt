@@ -1,0 +1,30 @@
+mcpwarden-gate has been deployed to namespace {{ .Release.Namespace }}.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Gateway URL (ClusterIP — not exposed outside the cluster):
+  {{ include "mcpwarden-gate.fullname" . }}.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.service.port }}
+
+Port-forward the gateway:
+  kubectl port-forward -n {{ .Release.Namespace }} svc/{{ include "mcpwarden-gate.fullname" . }} {{ .Values.service.port }}:{{ .Values.service.port }}
+
+{{- if .Values.ui.enabled }}
+
+Port-forward the dashboard:
+  kubectl port-forward -n {{ .Release.Namespace }} svc/{{ include "mcpwarden-gate.fullname" . }} {{ .Values.ui.port }}:{{ .Values.ui.port }}
+  Then open: http://localhost:{{ .Values.ui.port }}
+{{- end }}
+
+Check gateway logs:
+  kubectl logs -n {{ .Release.Namespace }} -l app.kubernetes.io/name={{ include "mcpwarden-gate.name" . }} -c mcpwarden-gate
+
+{{- if .Values.ui.enabled }}
+
+Check UI logs:
+  kubectl logs -n {{ .Release.Namespace }} -l app.kubernetes.io/name={{ include "mcpwarden-gate.name" . }} -c mcpwarden-ui
+{{- end }}
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Sidecar pattern: inject mcpwarden-gate into your agent pod so MCP clients
+connect via localhost:{{ .Values.service.port }} with zero network hops.
+See docs/kubernetes.md for a complete example.
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
