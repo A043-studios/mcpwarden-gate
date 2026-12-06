@@ -425,6 +425,11 @@ export const de = {
     profiles: "Profiles", profileCols: { name: "Profile", allow: "Allowed tools" },
     allowCutProfile: (n: string) => ` … truncated: ${n} more not shown`,
     serversCut: "Servers", profilesCut: "Profiles", toolsCut: "Tools", startCut: "Start command arguments",
+    // diff preview
+    diffOld: "Before",
+    diffNew: "After",
+    diffConfirm: "Save",
+    diffCancel: "Cancel",
     // editable fields (shown with --policy)
     edit: "Edit",
     editSave: "Save",

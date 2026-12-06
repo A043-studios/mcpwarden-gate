@@ -20,6 +20,32 @@ const P = de.policyPage;
 
 type Known = Extract<PolicyView, { known: true }>;
 
+// ── Diff preview ──────────────────────────────────────────────────────────────
+
+function DiffPreview({ oldVal, newVal, onConfirm, onCancel, saving }: {
+  oldVal: string; newVal: string;
+  onConfirm: () => void; onCancel: () => void; saving: boolean;
+}) {
+  return (
+    <span className="inline-flex flex-col gap-1">
+      <span className="rounded border px-2 py-1 font-mono text-xs bg-muted/40 flex flex-col gap-0.5 min-w-[12rem]">
+        <span className="text-destructive/80"><span className="select-none">− </span>{oldVal || "–"}</span>
+        <span className="text-ok"><span className="select-none">+ </span>{newVal || "–"}</span>
+      </span>
+      <span className="inline-flex items-center gap-1">
+        <button onClick={onConfirm} disabled={saving}
+          className="rounded border px-1.5 py-0.5 text-xs hover:bg-muted disabled:opacity-50">
+          {saving ? P.editSaving : P.diffConfirm}
+        </button>
+        <button onClick={onCancel} disabled={saving}
+          className="rounded border px-1.5 py-0.5 text-xs hover:bg-muted disabled:opacity-50">
+          {P.diffCancel}
+        </button>
+      </span>
+    </span>
+  );
+}
+
 // ── Editable value components ─────────────────────────────────────────────────
 
 function EditableTextValue({ value, updateKey, type, transport, onSaved }: {
@@ -33,9 +59,10 @@ function EditableTextValue({ value, updateKey, type, transport, onSaved }: {
   const [inputVal, setInputVal] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(false);
+  const [confirming, setConfirming] = useState(false);
 
-  const startEdit = () => { setInputVal(value); setEditing(true); setError(false); };
-  const cancel = () => { setEditing(false); setError(false); };
+  const startEdit = () => { setInputVal(value); setEditing(true); setError(false); setConfirming(false); };
+  const cancel = () => { setEditing(false); setError(false); setConfirming(false); };
 
   const save = useCallback(async () => {
     setSaving(true);
@@ -55,6 +82,20 @@ function EditableTextValue({ value, updateKey, type, transport, onSaved }: {
   }, [inputVal, type, updateKey, transport, onSaved]);
 
   if (editing) {
+    if (confirming) {
+      return (
+        <span className="inline-flex flex-col gap-1">
+          <DiffPreview
+            oldVal={value}
+            newVal={inputVal}
+            onConfirm={() => void save()}
+            onCancel={() => setConfirming(false)}
+            saving={saving}
+          />
+          {error && <span className="text-xs text-destructive">{P.saveError}</span>}
+        </span>
+      );
+    }
     return (
       <span className="inline-flex items-center gap-1">
         <input
@@ -63,13 +104,13 @@ function EditableTextValue({ value, updateKey, type, transport, onSaved }: {
           onChange={(e) => setInputVal(e.target.value)}
           disabled={saving}
           className="rounded border px-2 py-0.5 text-sm bg-background w-48"
-          onKeyDown={(e) => { if (e.key === "Escape") cancel(); if (e.key === "Enter") void save(); }}
+          onKeyDown={(e) => { if (e.key === "Escape") cancel(); if (e.key === "Enter") setConfirming(true); }}
           autoFocus
           min={type === "number" ? 1 : undefined}
           max={type === "number" ? 10000 : undefined}
         />
-        <button onClick={() => void save()} disabled={saving} aria-label={P.editSave} className="rounded border px-1.5 py-0.5 hover:bg-muted disabled:opacity-50">
-          {saving ? <span className="text-xs">{P.editSaving}</span> : <Check className="h-3 w-3" />}
+        <button onClick={() => setConfirming(true)} disabled={saving} aria-label={P.editSave} className="rounded border px-1.5 py-0.5 hover:bg-muted disabled:opacity-50">
+          <Check className="h-3 w-3" />
         </button>
         <button onClick={cancel} aria-label={P.editCancel} className="rounded border px-1.5 py-0.5 hover:bg-muted">
           <X className="h-3 w-3" />
@@ -99,6 +140,7 @@ function EditableTagsValue({ items, addPlaceholder, updateKey, transport, onSave
   const [addVal, setAddVal] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(false);
+  const [pendingList, setPendingList] = useState<string[] | null>(null);
 
   const saveList = useCallback(async (newItems: string[]) => {
     setSaving(true);
@@ -110,8 +152,26 @@ function EditableTagsValue({ items, addPlaceholder, updateKey, transport, onSave
       setError(true);
     } finally {
       setSaving(false);
+      setPendingList(null);
     }
   }, [transport, updateKey, onSaved]);
+
+  const requestSave = (newItems: string[]) => { setPendingList(newItems); };
+
+  if (pendingList !== null) {
+    return (
+      <span className="inline-flex flex-col gap-1">
+        <DiffPreview
+          oldVal={items.join(", ") || "–"}
+          newVal={pendingList.join(", ") || "–"}
+          onConfirm={() => void saveList(pendingList)}
+          onCancel={() => setPendingList(null)}
+          saving={saving}
+        />
+        {error && <span className="text-xs text-destructive">{P.saveError}</span>}
+      </span>
+    );
+  }
 
   return (
     <span className="inline-flex flex-wrap items-center gap-1">
@@ -123,7 +183,7 @@ function EditableTagsValue({ items, addPlaceholder, updateKey, transport, onSave
             aria-label={`${x} entfernen`}
             disabled={saving}
             className="text-muted-foreground hover:text-destructive disabled:opacity-50 ml-0.5"
-            onClick={() => void saveList(items.filter((_, j) => j !== i))}
+            onClick={() => requestSave(items.filter((_, j) => j !== i))}
           >
             <X className="h-2.5 w-2.5" />
           </button>
@@ -140,7 +200,7 @@ function EditableTagsValue({ items, addPlaceholder, updateKey, transport, onSave
             if (e.key === "Enter") {
               e.preventDefault();
               const v = addVal.trim();
-              if (v && !items.includes(v)) { void saveList([...items, v]); setAddVal(""); }
+              if (v && !items.includes(v)) { requestSave([...items, v]); setAddVal(""); }
             }
           }}
           disabled={saving}
@@ -152,7 +212,7 @@ function EditableTagsValue({ items, addPlaceholder, updateKey, transport, onSave
           className="rounded border px-1.5 py-0.5 hover:bg-muted disabled:opacity-40"
           onClick={() => {
             const v = addVal.trim();
-            if (v && !items.includes(v)) { void saveList([...items, v]); setAddVal(""); }
+            if (v && !items.includes(v)) { requestSave([...items, v]); setAddVal(""); }
           }}
         >
           <Plus className="h-3 w-3" />
