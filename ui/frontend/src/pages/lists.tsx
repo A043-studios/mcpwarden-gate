@@ -30,7 +30,7 @@ export function BlocksPage({ d }: { d: Dashboard }) {
   return (
     <div className="flex flex-col gap-4">
       <PageIntro>{de.blocksPage.intro}</PageIntro>
-      {m.blocks.length === 0 ? <Empty>No blocks yet — all tool calls were allowed.</Empty> : (
+      {m.blocks.length === 0 ? <Empty>Noch keine Blockierungen — alle Tool-Calls wurden erlaubt.</Empty> : (
         <Card><CardContent>
           <Table label={de.blocksPage.tableLabel}>
             <TableHeader><TableRow><TableHead>{c.control}</TableHead><TableHead className="text-right">{c.count}</TableHead><TableHead>{c.tools}</TableHead><TableHead>{c.reasons}</TableHead></TableRow></TableHeader>

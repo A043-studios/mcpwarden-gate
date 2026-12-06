@@ -132,11 +132,6 @@ class ServerConfig:
     sampling_allowed_models: list[str] = field(default_factory=list)   # glob list; empty = all
     allow_roots: bool = False            # allow roots/list from this server
     roots: list[str] = field(default_factory=list)   # fixed root URIs to return
-    # OAuth upstream client (oauth_client.py)
-    oauth_client_id: str | None = None
-    oauth_authorization_endpoint: str | None = None
-    oauth_token_endpoint: str | None = None
-    oauth_scopes: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -190,29 +185,7 @@ class Policy:
     anchor_webhook_url: str = ""           # required when anchor_backend="webhook"
     anchor_dir: str = ""                   # where anchor files land (default: state_dir)
     manage_confirm: str = "click"          # settings page: "click" | "terminal" (the gateway itself does not read it)
-    # alert webhooks: fire a best-effort HTTP POST on block/quarantine/circuit-breaker
-    # event kinds: "call_blocked" (all blocks incl. circuit-breaker trips, payload.control="circuit_breaker"),
-    #              "tool_quarantined" (pinning drift), "call_unknown" (unknown tool called)
-    webhook_url: str | None = None
-    webhook_events: list[str] = field(default_factory=lambda: ["call_blocked", "tool_quarantined"])
     manage_escalate_after: int = 0         # settings page: 0 off; N widening entries by click, then the terminal
-    otel_endpoint: str = ""                # e.g. "http://localhost:4318"; empty = disabled
-    otel_service_name: str = "mcpwarden-gate"
-    cost_tracking_enabled: bool = True     # accumulate token usage and estimated cost per tool/session
-    cost_model: str = ""                   # model name for cost estimation; empty = no-cost (0.0 for unknown)
-    # PII detection
-    pii_detection_enabled: bool = True
-    pii_action: str = "log"                # "log" (audit only) or "block" (reject the call)
-    pii_kinds: list[str] = field(default_factory=lambda: ["ssn", "credit_card", "aws_key", "github_token"])
-    # SIEM integration (all optional, all forwarded in background threads)
-    splunk_hec_url: str = ""
-    splunk_hec_token: str = ""
-    splunk_index: str = ""
-    elastic_url: str = ""
-    elastic_index: str = "mcpwarden-gate"
-    elastic_api_key: str = ""
-    siem_webhook_url: str = ""
-    siem_webhook_secret: str = ""
 
     def resolved_state_dir(self) -> Path:
         """The state directory of the inbox: ``state_dir`` of the policy, or by default
@@ -348,27 +321,12 @@ class Policy:
                                 f"{sname}: http_headers[{_hk!r}]: "
                                 f"${{{_var}}} is not in env_passthrough (env_passthrough allowlist: "
                                 f"{sorted(_allowed_vars) or 'empty'})")
-                # OAuth upstream client fields (optional)
-                oauth_client_id_raw = s.get("oauth_client_id")
-                oauth_client_id = _str(oauth_client_id_raw, f"{sname}: oauth_client_id") \
-                    if oauth_client_id_raw is not None else None
-                oauth_auth_ep_raw = s.get("oauth_authorization_endpoint")
-                oauth_auth_ep = _str(oauth_auth_ep_raw, f"{sname}: oauth_authorization_endpoint") \
-                    if oauth_auth_ep_raw is not None else None
-                oauth_token_ep_raw = s.get("oauth_token_endpoint")
-                oauth_token_ep = _str(oauth_token_ep_raw, f"{sname}: oauth_token_endpoint") \
-                    if oauth_token_ep_raw is not None else None
-                oauth_scopes = _str_list(s.get("oauth_scopes", []), f"{sname}: oauth_scopes")
                 servers[name] = ServerConfig(
                     name=name, command=[], trust=trust, env=dict(env), tools=tools,
                     env_passthrough=env_passthrough, egress_allow_resources=egress_allow_resources,
                     transport="http", url=url, http_headers=dict(http_headers_raw),
                     tls_verify=not http_tls_insecure, http_timeout=http_timeout_raw,
                     sandbox=sandbox_raw, **_b8_kw,
-                    oauth_client_id=oauth_client_id,
-                    oauth_authorization_endpoint=oauth_auth_ep,
-                    oauth_token_endpoint=oauth_token_ep,
-                    oauth_scopes=oauth_scopes,
                 )
         controls = _controls(_table(raw.get("controls", {}), "[controls]"))
         profiles = {}
@@ -424,35 +382,6 @@ class Policy:
         manage_escalate_after = _int(gw.get("manage_escalate_after", 0), "manage_escalate_after")
         if manage_escalate_after > 100:
             raise ValueError("manage_escalate_after must be a whole number from 0 to 100")
-        # alert webhooks
-        webhook_url_raw = gw.get("webhook_url", None)
-        if webhook_url_raw is not None:
-            if not isinstance(webhook_url_raw, str):
-                raise ValueError("webhook_url must be a string")
-        webhook_events_raw = _str_list(gw.get("webhook_events",
-            ["call_blocked", "tool_quarantined", "circuit_breaker"]), "webhook_events")
-        # OpenTelemetry (opt-in)
-        otel_endpoint_raw = _str(gw.get("otel_endpoint", ""), "otel_endpoint")
-        otel_service_name_raw = _str(gw.get("otel_service_name", "mcpwarden-gate"), "otel_service_name")
-        # cost tracking
-        cost_tracking_enabled_raw = _bool(gw.get("cost_tracking_enabled", True), "cost_tracking_enabled")
-        cost_model_raw = _str(gw.get("cost_model", ""), "cost_model")
-        # PII detection
-        pii_detection_enabled_raw = _bool(gw.get("pii_detection_enabled", True), "pii_detection_enabled")
-        pii_action_raw = _str(gw.get("pii_action", "log"), "pii_action")
-        if pii_action_raw not in ("log", "block"):
-            raise ValueError("pii_action must be \"log\" or \"block\"")
-        pii_kinds_raw = _str_list(gw.get("pii_kinds",
-            ["ssn", "credit_card", "aws_key", "github_token"]), "pii_kinds")
-        # SIEM integration
-        splunk_hec_url_raw = _str(gw.get("splunk_hec_url", ""), "splunk_hec_url")
-        splunk_hec_token_raw = _str(gw.get("splunk_hec_token", ""), "splunk_hec_token")
-        splunk_index_raw = _str(gw.get("splunk_index", ""), "splunk_index")
-        elastic_url_raw = _str(gw.get("elastic_url", ""), "elastic_url")
-        elastic_index_raw = _str(gw.get("elastic_index", "mcpwarden-gate"), "elastic_index")
-        elastic_api_key_raw = _str(gw.get("elastic_api_key", ""), "elastic_api_key")
-        siem_webhook_url_raw = _str(gw.get("siem_webhook_url", ""), "siem_webhook_url")
-        siem_webhook_secret_raw = _str(gw.get("siem_webhook_secret", ""), "siem_webhook_secret")
         # G4: export and retention
         audit_export_syslog = _bool(gw.get("audit_export_syslog", False), "audit_export_syslog")
         audit_export_file_raw = _str(gw.get("audit_export_file", ""), "audit_export_file")
@@ -499,23 +428,6 @@ class Policy:
             audit_export_file=audit_export_file_raw,
             audit_retention_days=audit_retention_days_raw,
             audit_max_bytes=audit_max_bytes_raw,
-            webhook_url=webhook_url_raw,
-            webhook_events=webhook_events_raw,
-            otel_endpoint=otel_endpoint_raw,
-            otel_service_name=otel_service_name_raw,
-            cost_tracking_enabled=cost_tracking_enabled_raw,
-            cost_model=cost_model_raw,
-            pii_detection_enabled=pii_detection_enabled_raw,
-            pii_action=pii_action_raw,
-            pii_kinds=pii_kinds_raw,
-            splunk_hec_url=splunk_hec_url_raw,
-            splunk_hec_token=splunk_hec_token_raw,
-            splunk_index=splunk_index_raw,
-            elastic_url=elastic_url_raw,
-            elastic_index=elastic_index_raw,
-            elastic_api_key=elastic_api_key_raw,
-            siem_webhook_url=siem_webhook_url_raw,
-            siem_webhook_secret=siem_webhook_secret_raw,
         )
 
 
@@ -579,28 +491,15 @@ _GATEWAY_KEYS = {"root", "egress_allow", "owner", "lockfile", "audit_log", "max_
                  "manage_confirm", "manage_escalate_after",
                  # G4: audit export and retention
                  "audit_export_syslog", "audit_export_file", "audit_retention_days", "audit_max_bytes",
-                 # alert webhooks
-                 "webhook_url", "webhook_events",
-                 # OpenTelemetry (opt-in, install with: pip install mcpwarden-gate[otel])
-                 "otel_endpoint", "otel_service_name",
-                 # cost tracking
-                 "cost_tracking_enabled", "cost_model",
-                 # PII detection
-                 "pii_detection_enabled", "pii_action", "pii_kinds",
                  # B4: cloud provider auth (AWS/GCP/Azure)
                  "cloud_auth_provider",
                  "cloud_auth_aws_region", "cloud_auth_aws_allowed_arns",
                  "cloud_auth_gcp_audience", "cloud_auth_gcp_allowed_emails",
-                 "cloud_auth_azure_tenant_id", "cloud_auth_azure_client_id", "cloud_auth_azure_allowed_oids",
-                 # SIEM integration
-                 "splunk_hec_url", "splunk_hec_token", "splunk_index",
-                 "elastic_url", "elastic_index", "elastic_api_key",
-                 "siem_webhook_url", "siem_webhook_secret"}
+                 "cloud_auth_azure_tenant_id", "cloud_auth_azure_client_id", "cloud_auth_azure_allowed_oids"}
 _SERVER_KEYS = {"command", "trust", "env", "tools", "env_passthrough", "egress_allow_resources",
                 "url", "http_headers", "http_timeout", "http_tls_insecure", "sandbox",
                 "allow_sampling", "sampling_max_tokens", "sampling_allowed_models",
-                "allow_roots", "roots",
-                "oauth_client_id", "oauth_authorization_endpoint", "oauth_token_endpoint", "oauth_scopes"}
+                "allow_roots", "roots"}
 _TOOL_KEYS = {"labels", "effect", "recipient_args", "path_args", "owner_reply_ok"}
 
 
@@ -823,15 +722,6 @@ def _parse_cloud_auth(gw: dict) -> "CloudAuthConfig":
         azure_cfg = AzureAuthConfig(tenant_id=tenant_id, client_id=client_id, allowed_oids=allowed_oids)
 
     return CloudAuthConfig(provider=provider, aws=aws_cfg, gcp=gcp_cfg, azure=azure_cfg)
-
-
-def server_has_oauth(server_config: "ServerConfig") -> bool:
-    """True when all three required OAuth client fields are present on the server config."""
-    return (
-        server_config.oauth_client_id is not None
-        and server_config.oauth_authorization_endpoint is not None
-        and server_config.oauth_token_endpoint is not None
-    )
 
 
 def policy_warnings(policy: Policy, listed: dict[str, list[str]]) -> list[str]:

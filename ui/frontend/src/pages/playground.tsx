@@ -43,9 +43,9 @@ export function PlaygroundPage({ d }: { d: Dashboard }) {
     try {
       const r = await serversPost("/api/v1/servers/probe", { name: srv }) as { ok: boolean; tools?: ToolDef[]; error?: string };
       if (r.ok && r.tools) setTools(r.tools);
-      else setResult({ ok: false, data: r.error ?? "Error loading tools" });
+      else setResult({ ok: false, data: r.error ?? "Fehler beim Laden der Tools" });
     } catch {
-      setResult({ ok: false, data: "Connection error" });
+      setResult({ ok: false, data: "Verbindungsfehler" });
     } finally {
       setProbing(false);
     }
@@ -56,7 +56,7 @@ export function PlaygroundPage({ d }: { d: Dashboard }) {
     try {
       parsed = JSON.parse(args) as Record<string, unknown>;
     } catch {
-      setArgsError("Invalid JSON");
+      setArgsError("Ungültiges JSON");
       return;
     }
     setArgsError("");
@@ -64,16 +64,16 @@ export function PlaygroundPage({ d }: { d: Dashboard }) {
     setResult(null);
     try {
       const r = await serversPost(`/api/v1/servers/${server}/tool-call`, { tool: toolName, arguments: parsed }) as { ok: boolean; result?: unknown; error?: string };
-      setResult({ ok: r.ok, data: r.ok ? r.result : (r.error ?? "Error") });
+      setResult({ ok: r.ok, data: r.ok ? r.result : (r.error ?? "Fehler") });
     } catch {
-      setResult({ ok: false, data: "Connection error" });
+      setResult({ ok: false, data: "Verbindungsfehler" });
     } finally {
       setLoading(false);
     }
   }
 
   if (!policy) {
-    return <InfoNotice>Loading policy…</InfoNotice>;
+    return <InfoNotice>Policy wird geladen…</InfoNotice>;
   }
 
   if (servers.length === 0) {
@@ -96,7 +96,7 @@ export function PlaygroundPage({ d }: { d: Dashboard }) {
                 onChange={(e) => { setServer(e.target.value); setTools([]); setToolName(""); setResult(null); }}
                 className="h-8 rounded-md border bg-background px-2 text-sm text-foreground"
               >
-                <option value="">– select –</option>
+                <option value="">– wählen –</option>
                 {servers.map((s) => <option key={s} value={s}>{s}</option>)}
               </select>
             </label>
@@ -106,20 +106,20 @@ export function PlaygroundPage({ d }: { d: Dashboard }) {
               disabled={!server || probing}
               onClick={() => void loadTools(server)}
             >
-              {probing ? "Loading…" : "Load tools"}
+              {probing ? "Lade…" : "Tools laden"}
             </Button>
           </div>
 
           {/* Tool select */}
           {tools.length > 0 && (
             <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-              Tool ({tools.length} found)
+              Tool ({tools.length} gefunden)
               <select
                 value={toolName}
                 onChange={(e) => { setToolName(e.target.value); setResult(null); }}
                 className="h-8 rounded-md border bg-background px-2 text-sm text-foreground"
               >
-                <option value="">– select –</option>
+                <option value="">– wählen –</option>
                 {tools.map((t) => <option key={t.name} value={t.name}>{t.name}</option>)}
               </select>
             </label>
@@ -163,7 +163,7 @@ export function PlaygroundPage({ d }: { d: Dashboard }) {
         <Card>
           <CardHeader>
             <CardTitle className={`text-sm ${result.ok ? "text-ok" : "text-bad"}`}>
-              {result.ok ? "✓ Result" : "✗ Error"}
+              {result.ok ? "✓ Ergebnis" : "✗ Fehler"}
             </CardTitle>
           </CardHeader>
           <CardContent>

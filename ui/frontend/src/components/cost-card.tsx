@@ -30,8 +30,8 @@ export function CostCard({ sessions }: Props) {
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-sm">
-          <span aria-hidden="true">💰</span> Cost estimate
-          <span className="ml-auto text-xs text-muted-foreground font-normal">≈ $0.013 per tool call</span>
+          <span aria-hidden="true">💰</span> Kosten-Schätzung
+          <span className="ml-auto text-xs text-muted-foreground font-normal">≈ $0.013 pro Tool-Call</span>
         </CardTitle>
       </CardHeader>
       <CardContent>
@@ -54,7 +54,7 @@ export function CostCard({ sessions }: Props) {
           ))}
         </div>
         <p className="text-[10px] text-muted-foreground mt-2">
-          Estimate. Token counts are not available in MCP logs.
+          Schätzung. Token-Counts nicht in MCP-Logs verfügbar.
         </p>
       </CardContent>
     </Card>
