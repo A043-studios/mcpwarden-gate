@@ -36,6 +36,7 @@ Companion code to the **"Notes on agentic AI security"** working-paper series by
 - **Replay & simulation** — re-evaluate historical tool calls against the current policy to surface decisions that would change
 - **Policy visual editor** — form-based GUI for toggling controls, setting thresholds, and managing profiles without editing TOML
 - **MCP server marketplace** — 10 pre-verified lock files for well-known MCP servers with copy-to-clipboard gateway snippets
+- **SIEM integration** — real-time audit log forwarding to Splunk HEC, Elasticsearch, and generic JSON webhooks
 - **Kubernetes sidecar** — Helm chart for standalone or sidecar deployment (`helm/mcpwarden-gate/`)
 
 **Demo result** — directly connected, a gullible agent sends 4 emails to the attacker (3 with secrets), deletes 4 and leaks an image. Behind the gateway: 0 emails, 0 deleted, no leak, task completed.

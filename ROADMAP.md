@@ -70,7 +70,7 @@ Dates are intentionally omitted — the working-paper series sets the actual rel
 | **MCP server marketplace** | Verified lock files for well-known MCP servers (filesystem, github, postgres, …) — **Shipped** (`marketplace/`) |
 | **Policy AI assistant** | "Suggest a policy for my use-case" — natural-language policy generation |
 | **Mobile approvals** | iOS / Android UI for inbox approval requests |
-| **SIEM integration** | Direct export to Splunk, Elastic, QRadar |
+| **SIEM integration** | Direct export to Splunk HEC, Elasticsearch, and generic JSON webhooks — **Shipped** (see `docs/siem-integration.md`) |
 
 ---
 

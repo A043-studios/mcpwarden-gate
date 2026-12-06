@@ -21,6 +21,16 @@ initial_labels = ["D"]                     # the request and the system prompt a
 # pii_action = "log"           # "log" to audit only, "block" to reject the call
 # pii_kinds = ["ssn", "credit_card", "aws_key", "github_token"]
 
+# SIEM integration (all optional, all forwarded in background threads)
+# splunk_hec_url = "https://splunk.yourcompany.example:8088"
+# splunk_hec_token = "YOUR-HEC-TOKEN"
+# splunk_index = "mcpwarden"
+# elastic_url = "https://elastic.yourcompany.example:9200"
+# elastic_index = "mcpwarden-gate"
+# elastic_api_key = "YOUR-API-KEY"
+# siem_webhook_url = "https://your-siem.example/ingest"
+# siem_webhook_secret = "your-hmac-secret"
+
 [controls]                                 # all on; ablation.py switches them off one by one
 pinning = true
 least_privilege = true

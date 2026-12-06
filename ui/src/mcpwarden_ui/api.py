@@ -1150,6 +1150,22 @@ def route(hub: Hub, policy_json: bytes, path: str, query: str, inbox=None, confi
         return dumps(report)
     if path == "/api/v1/pii-events":
         return _pii_events(hub.tail.path)
+    if path == "/api/v1/siem/stats":
+        _p = policy  # may be None when started without --policy
+        return dumps({
+            "splunk": {
+                "configured": bool(_p and getattr(_p, "splunk_hec_url", "")),
+                "forwarded": 0,
+            },
+            "elastic": {
+                "configured": bool(_p and getattr(_p, "elastic_url", "")),
+                "forwarded": 0,
+            },
+            "webhook": {
+                "configured": bool(_p and getattr(_p, "siem_webhook_url", "")),
+                "forwarded": 0,
+            },
+        })
     if path == "/api/v1/replay/summary":
         return replay_summary(hub, policy)
     if path.startswith("/api/v1/sessions/"):

@@ -27,6 +27,7 @@ from typing import IO
 from urllib.parse import urlparse
 
 from . import approval, approve as readable, pii as _pii, telemetry as _otel
+from .siem import build_forwarders as _build_siem_forwarders
 from .audit import Audit, args_digest, audit_name
 from .config import Policy
 from .session_cost import SessionCostAccumulator
@@ -217,6 +218,7 @@ class Gateway:
         self._by_person = False                        # the denial of the current call is a person's decision
         self.reload_policy_path: str | None = None     # set by the caller to enable SIGHUP hot-reload
         self._cost_accumulator = SessionCostAccumulator()   # per-session cost tracking
+        self._siem_forwarders = _build_siem_forwarders(policy)
         # B8: thread-safe stdout + routing for server-to-client requests (sampling/roots)
         self._stdout_lock = threading.Lock()
         self._server_pending: dict[str, queue.Queue] = {}   # id -> queue for sampling responses from client
@@ -618,6 +620,11 @@ class Gateway:
                 fields["labels_before"] = (list(self._labels_before) if self._labels_before is not None
                                            else fields["labels"])
             self.audit.log(event, **fields)
+            if self._siem_forwarders:
+                _siem_event = {"event": event, "ts": round(time.time(), 3),
+                               "session_id": self.audit.session_id, **fields}
+                for _fwd in self._siem_forwarders:
+                    _fwd.forward(_siem_event)
             if self.policy.webhook_url and event in self.policy.webhook_events:
                 _fire_webhook(self.policy.webhook_url, {
                     "event": event,

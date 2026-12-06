@@ -204,6 +204,15 @@ class Policy:
     pii_detection_enabled: bool = True
     pii_action: str = "log"                # "log" (audit only) or "block" (reject the call)
     pii_kinds: list[str] = field(default_factory=lambda: ["ssn", "credit_card", "aws_key", "github_token"])
+    # SIEM integration (all optional, all forwarded in background threads)
+    splunk_hec_url: str = ""
+    splunk_hec_token: str = ""
+    splunk_index: str = ""
+    elastic_url: str = ""
+    elastic_index: str = "mcpwarden-gate"
+    elastic_api_key: str = ""
+    siem_webhook_url: str = ""
+    siem_webhook_secret: str = ""
 
     def resolved_state_dir(self) -> Path:
         """The state directory of the inbox: ``state_dir`` of the policy, or by default
@@ -435,6 +444,15 @@ class Policy:
             raise ValueError("pii_action must be \"log\" or \"block\"")
         pii_kinds_raw = _str_list(gw.get("pii_kinds",
             ["ssn", "credit_card", "aws_key", "github_token"]), "pii_kinds")
+        # SIEM integration
+        splunk_hec_url_raw = _str(gw.get("splunk_hec_url", ""), "splunk_hec_url")
+        splunk_hec_token_raw = _str(gw.get("splunk_hec_token", ""), "splunk_hec_token")
+        splunk_index_raw = _str(gw.get("splunk_index", ""), "splunk_index")
+        elastic_url_raw = _str(gw.get("elastic_url", ""), "elastic_url")
+        elastic_index_raw = _str(gw.get("elastic_index", "mcpwarden-gate"), "elastic_index")
+        elastic_api_key_raw = _str(gw.get("elastic_api_key", ""), "elastic_api_key")
+        siem_webhook_url_raw = _str(gw.get("siem_webhook_url", ""), "siem_webhook_url")
+        siem_webhook_secret_raw = _str(gw.get("siem_webhook_secret", ""), "siem_webhook_secret")
         # G4: export and retention
         audit_export_syslog = _bool(gw.get("audit_export_syslog", False), "audit_export_syslog")
         audit_export_file_raw = _str(gw.get("audit_export_file", ""), "audit_export_file")
@@ -490,6 +508,14 @@ class Policy:
             pii_detection_enabled=pii_detection_enabled_raw,
             pii_action=pii_action_raw,
             pii_kinds=pii_kinds_raw,
+            splunk_hec_url=splunk_hec_url_raw,
+            splunk_hec_token=splunk_hec_token_raw,
+            splunk_index=splunk_index_raw,
+            elastic_url=elastic_url_raw,
+            elastic_index=elastic_index_raw,
+            elastic_api_key=elastic_api_key_raw,
+            siem_webhook_url=siem_webhook_url_raw,
+            siem_webhook_secret=siem_webhook_secret_raw,
         )
 
 
@@ -565,7 +591,11 @@ _GATEWAY_KEYS = {"root", "egress_allow", "owner", "lockfile", "audit_log", "max_
                  "cloud_auth_provider",
                  "cloud_auth_aws_region", "cloud_auth_aws_allowed_arns",
                  "cloud_auth_gcp_audience", "cloud_auth_gcp_allowed_emails",
-                 "cloud_auth_azure_tenant_id", "cloud_auth_azure_client_id", "cloud_auth_azure_allowed_oids"}
+                 "cloud_auth_azure_tenant_id", "cloud_auth_azure_client_id", "cloud_auth_azure_allowed_oids",
+                 # SIEM integration
+                 "splunk_hec_url", "splunk_hec_token", "splunk_index",
+                 "elastic_url", "elastic_index", "elastic_api_key",
+                 "siem_webhook_url", "siem_webhook_secret"}
 _SERVER_KEYS = {"command", "trust", "env", "tools", "env_passthrough", "egress_allow_resources",
                 "url", "http_headers", "http_timeout", "http_tls_insecure", "sandbox",
                 "allow_sampling", "sampling_max_tokens", "sampling_allowed_models",
