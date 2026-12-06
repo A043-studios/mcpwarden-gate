@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import IO
 from urllib.parse import urlparse
 
-from . import approval, approve as readable, telemetry as _otel
+from . import approval, approve as readable, pii as _pii, telemetry as _otel
 from .audit import Audit, args_digest, audit_name
 from .config import Policy
 from .session_cost import SessionCostAccumulator
@@ -1355,6 +1355,28 @@ class Gateway:
             args, n = strip_foreign_links(args, self.policy.egress_allow)
             if n:
                 self._log("outbound_filtered", tool=name, removed=n)
+
+        # PII detection: scan arguments before forwarding
+        if self.policy.pii_detection_enabled:
+            pii_findings = _pii.scan_arguments(args)
+            enforced = [f for f in pii_findings if f["kind"] in self.policy.pii_kinds]
+            if enforced:
+                audit_findings = [{"kind": f["kind"], "redacted_match": f["match"]} for f in enforced]
+                self._log("pii_detected", tool=name, session=self.audit.session_id,
+                          findings=audit_findings, action=self.policy.pii_action)
+                if "pii_detected" in self.policy.webhook_events and self.policy.webhook_url:
+                    _fire_webhook(self.policy.webhook_url, {
+                        "event": "pii_detected",
+                        "session": self.audit.session_id,
+                        "tool": name,
+                        "findings": audit_findings,
+                        "action": self.policy.pii_action,
+                        "ts": time.time(),
+                    })
+                if self.policy.pii_action == "block":
+                    self._calls_blocked += 1
+                    self._note_rejected()
+                    return _error_result("Blocked by gateway (pii_detected): tool arguments contain sensitive data.")
 
         up = self.upstreams.get(info.server)
         if up is None:

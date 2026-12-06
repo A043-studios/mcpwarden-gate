@@ -17,7 +17,7 @@ export function anchorHref(anchor: unknown): string | undefined {
   return validAnchor(anchor) ? `#${anchor}` : undefined;
 }
 
-export const ROUTES = ["overview", "live", "sessions", "blocks", "egress", "approvals", "inbox", "quarantine", "policy", "servers", "clients", "compliance", "settings", "health", "about", "setup", "service", "playground", "policy-dryrun", "cost", "templates"] as const;
+export const ROUTES = ["overview", "live", "sessions", "blocks", "egress", "approvals", "inbox", "quarantine", "policy", "servers", "clients", "compliance", "settings", "health", "about", "setup", "service", "playground", "policy-dryrun", "cost", "templates", "pii"] as const;
 export type RouteId = (typeof ROUTES)[number];
 export type Route = { id: RouteId } | { id: "session"; sid: string; anchor?: string } | { id: "server"; name: string };
 
@@ -30,6 +30,7 @@ const ROUTE_HASH: Record<RouteId, string> = {
   playground: "#/playground", "policy-dryrun": "#/policy-dryrun",
   cost: "#/cost",
   templates: "#/templates",
+  pii: "#/pii",
 };
 export function routeHref(id: RouteId): string {
   return ROUTE_HASH[id];
