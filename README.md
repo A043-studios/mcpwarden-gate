@@ -110,7 +110,7 @@ mcpwarden-ui --policy gateway.toml          # read-only dashboard
 mcpwarden-ui --policy gateway.toml --inbox  # + live approvals inbox
 ```
 
-Opens at `http://127.0.0.1:8421` with a bearer-token link. No data leaves your machine.
+Opens at `http://127.0.0.1:8421` with a bearer-token link. No data leaves your machine. The dashboard is fully responsive — tables scroll horizontally on small screens and the sidebar collapses to an overlay on mobile.
 
 **Fixed viewer token** (share with teammates — read-only, no approve/config rights):
 
