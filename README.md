@@ -419,6 +419,13 @@ The token is printed by `mcpwarden-ui` at startup in the `#t=…` fragment of th
 
 ---
 
+## Client SDKs
+
+- **Python**: `pip install mcpwarden-client` (see [`sdk/python/`](sdk/python/))
+- **TypeScript**: `npm install @mcpwarden/client` (see [`sdk/typescript/`](sdk/typescript/))
+
+---
+
 ## Roadmap
 
 See [ROADMAP.md](ROADMAP.md) for the full document.
