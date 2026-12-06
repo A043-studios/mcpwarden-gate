@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Copy, Minimize2, RefreshCw, Sparkles, X, Zap } from "lucide-react";
+import { Copy, FolderDown, Minimize2, RefreshCw, Sparkles, X, Zap } from "lucide-react";
 import { de } from "@/i18n/de";
 import { postJson, getJson, NetError } from "@/lib/api";
 import { useToast } from "@/components/toast";
@@ -52,6 +52,9 @@ export function PolicyAiFloat({ d }: { d: Dashboard }) {
   const [result, setResult] = useState<PolicyAiResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [applying, setApplying] = useState(false);
+  const [savePath, setSavePath] = useState("gateway.toml");
+  const [saving, setSaving] = useState(false);
+  const csrfRef = useRef<string>("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
 
@@ -78,6 +81,33 @@ export function PolicyAiFloat({ d }: { d: Dashboard }) {
       setTimeout(() => textareaRef.current?.focus(), 120);
     }
   }, [open, minimised]);
+
+  async function getCsrf(): Promise<string> {
+    if (csrfRef.current) return csrfRef.current;
+    const r = await getJson("/api/v1/policy-ai/csrf") as { csrf?: string };
+    csrfRef.current = r?.csrf ?? "";
+    return csrfRef.current;
+  }
+
+  async function saveToFile() {
+    if (!result?.toml || !savePath.trim()) return;
+    setSaving(true);
+    try {
+      const csrf = await getCsrf();
+      const r = await postJson("/api/v1/policy-ai/save", { toml: result.toml, path: savePath.trim() }, { "X-MWG-CSRF": csrf }) as { written?: string };
+      toast.show(`${P.savedOk} ${r?.written ?? savePath}`, "ok");
+    } catch (e) {
+      if (e instanceof NetError) {
+        const body = (e as NetError & { body?: unknown }).body;
+        const msg = body && typeof body === "object" ? (body as { error?: unknown }).error : null;
+        toast.show(typeof msg === "string" ? msg : P.savedErr, "error");
+      } else {
+        toast.show(P.savedErr, "error");
+      }
+    } finally {
+      setSaving(false);
+    }
+  }
 
   async function generate() {
     if (!description.trim() || loading) return;
@@ -272,6 +302,26 @@ export function PolicyAiFloat({ d }: { d: Dashboard }) {
                             {P.applyButton}
                           </button>
                         )}
+                      </div>
+                      {/* Save to file */}
+                      <div className="flex gap-1.5 pt-1 border-t border-border/30">
+                        <input
+                          type="text"
+                          aria-label="Output file path"
+                          value={savePath}
+                          onChange={(e) => setSavePath(e.target.value)}
+                          placeholder="gateway.toml"
+                          className="flex-1 min-w-0 rounded-lg border bg-muted/30 px-2.5 py-1.5 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-primary/50"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void saveToFile()}
+                          disabled={saving || !savePath.trim()}
+                          className="flex shrink-0 items-center gap-1.5 rounded-lg border border-border/60 px-3 py-1.5 text-xs font-medium hover:bg-accent transition-colors disabled:opacity-50"
+                        >
+                          <FolderDown className={cn("size-3", saving && "animate-pulse")} aria-hidden />
+                          {saving ? "…" : P.saveButton}
+                        </button>
                       </div>
                     </div>
                   )}

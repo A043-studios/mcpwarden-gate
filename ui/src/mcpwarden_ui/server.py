@@ -534,9 +534,11 @@ class Handler(BaseHTTPRequestHandler):
                 _m = _OAUTH_START_PATH.match(path)
                 if method == "POST" and _m:
                     return self._server_oauth_start(srv, sock, _m.group(1), query, headers, send)
-            # policy-ai generate (available without --manage, requires bearer + same-origin + CSRF)
+            # policy-ai endpoints (available without --manage, require bearer + same-origin)
             if method == "POST" and path == "/api/v1/policy-ai/generate":
                 return self._policy_ai_generate(srv, sock, query, headers, send)
+            if method == "POST" and path == "/api/v1/policy-ai/save":
+                return self._policy_ai_save(srv, sock, query, headers, send)
             return send(error_response(405, "method_not_allowed", extra=(("Allow", "GET, HEAD"),)))
         # 3. the API (token) or a static file (no token, no data)
         if path == "/api/v1/handoff":
@@ -560,6 +562,9 @@ class Handler(BaseHTTPRequestHandler):
             if _m:
                 return self._server_oauth_status(srv, _m.group(1), head_only, send)
             try:
+                if path == "/api/v1/policy-ai/csrf":
+                    body2 = json.dumps({"csrf": srv.csrf}).encode("ascii")
+                    return send(build_response(200, body2, head_only=head_only))
                 body = api.route(srv.hub, srv.policy_json, path, query, srv.inbox)
             except api.ApiError as exc:
                 return send(error_response(exc.status, exc.code, head_only=head_only))
@@ -709,6 +714,48 @@ class Handler(BaseHTTPRequestHandler):
         except policy_ai.PolicyAiError as exc:
             return send(build_response(500, json.dumps({"error": str(exc)}).encode("ascii")))
         return send(build_response(200, json.dumps(result).encode("utf-8")))
+
+    def _policy_ai_save(self, srv: UIServer, sock: socket.socket, query: str, headers: dict, send) -> None:
+        """``POST /api/v1/policy-ai/save``: write a generated gateway.toml to a file on disk.
+        Requires bearer token + same-origin + CSRF.  The path is resolved relative to the server CWD;
+        parent directories are created as needed.  Returns ``{"ok": true, "written": "<absolute-path>"}``.
+        """
+        # Same-origin check
+        host = headers.get("host", "").lower()
+        if headers.get("origin", "").lower() != f"http://{host}":
+            return send(error_response(403, "forbidden"))
+        # Bearer token check
+        sent = headers.get("authorization", "")
+        given = sent[7:] if sent[:7].lower() == "bearer " else ""
+        if not hmac.compare_digest(given.encode("latin-1", "replace"), srv.token):
+            return send(error_response(401, "unauthorized", extra=(("WWW-Authenticate", "Bearer"),)))
+        # CSRF check (write-to-disk action)
+        if not hmac.compare_digest(headers.get("x-mwg-csrf", "").encode("latin-1", "replace"),
+                                   srv.csrf.encode("ascii")):
+            return send(error_response(403, "forbidden"))
+        if query:
+            return send(error_response(400, "bad_request"))
+        body = self._get_body(sock, headers, 65536, send)
+        if body is None:
+            return
+        try:
+            doc = json.loads(body)
+        except (ValueError, UnicodeError):
+            return send(error_response(400, "bad_request"))
+        if not isinstance(doc, dict):
+            return send(error_response(400, "bad_request"))
+        toml_text = doc.get("toml")
+        path_str = doc.get("path")
+        if not isinstance(toml_text, str) or not isinstance(path_str, str):
+            return send(error_response(400, "bad_request"))
+        if not toml_text.strip() or not path_str.strip():
+            return send(error_response(400, "bad_request"))
+        from mcpwarden_gate import policy_ai
+        try:
+            written = policy_ai.write_policy(toml_text, path_str)
+        except policy_ai.PolicyAiError as exc:
+            return send(build_response(400, json.dumps({"error": str(exc)}).encode("utf-8")))
+        return send(build_response(200, json.dumps({"ok": True, "written": written}).encode("utf-8")))
 
     def _reload_policy(self, srv: UIServer) -> None:
         """Reload policy and policy_json after a successful apply/undo."""

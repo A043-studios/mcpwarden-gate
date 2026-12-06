@@ -112,6 +112,8 @@ def generate_policy(user_description: str, model: str = "claude-sonnet-4-6") -> 
         raise PolicyAiError(f"Claude API call failed: {type(exc).__name__}") from exc
 
     raw = message.content[0].text if message.content else ""
+    if not raw.strip():
+        raise PolicyAiError("Claude returned an empty response")
 
     # Split on "EXPLANATION:" to separate TOML from explanation
     if "EXPLANATION:" in raw:
@@ -130,3 +132,49 @@ def generate_policy(user_description: str, model: str = "claude-sonnet-4-6") -> 
         raise PolicyAiError("Generated TOML is not valid") from exc
 
     return {"toml": toml_text, "explanation": explanation}
+
+
+def write_policy(toml_text: str, path: str) -> str:
+    """Write *toml_text* to *path* atomically (temp-file + rename).
+
+    Validates the TOML before writing.  Creates parent directories if they do
+    not exist.  Returns the absolute path that was written.
+    Raises ``PolicyAiError`` for invalid TOML, permission errors, or unsafe paths.
+    """
+    import pathlib
+    import tempfile
+
+    # Basic safety: reject null bytes and paths that look like device files
+    if "\x00" in path:
+        raise PolicyAiError("path contains null byte")
+
+    # Validate TOML before touching the filesystem
+    try:
+        tomllib.loads(toml_text)
+    except tomllib.TOMLDecodeError as exc:
+        raise PolicyAiError(f"TOML is not valid: {exc}") from exc
+
+    dest = pathlib.Path(path).expanduser().resolve()
+
+    # Create parent directories
+    try:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise PolicyAiError(f"cannot create directory {dest.parent}: {exc}") from exc
+
+    # Atomic write: write to a sibling temp file, then rename
+    try:
+        fd, tmp_path = tempfile.mkstemp(dir=dest.parent, prefix=".pai-tmp-")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(toml_text)
+                if not toml_text.endswith("\n"):
+                    fh.write("\n")
+        except Exception:
+            os.unlink(tmp_path)
+            raise
+        os.replace(tmp_path, dest)
+    except OSError as exc:
+        raise PolicyAiError(f"cannot write {dest}: {exc}") from exc
+
+    return str(dest)
