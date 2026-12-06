@@ -35,6 +35,31 @@ Companion code to the **"Notes on agentic AI security"** working-paper series by
 
 ## Install
 
+### macOS (Homebrew)
+
+```bash
+# coming soon — tap not yet published
+# brew tap a043-studios/mcpwarden https://github.com/A043-studios/homebrew-mcpwarden
+# brew install mcpwarden-gate
+```
+
+### Windows (Winget)
+
+```bash
+# coming soon — package not yet submitted
+# winget install A043Studios.mcpwardenGate
+```
+
+> **Note:** The Homebrew tap and Winget package are not yet published. Use pip until they are live.
+
+### pip (all platforms)
+
+```bash
+pip install mcpwarden-gate
+```
+
+---
+
 **Recommended — with [uv](https://docs.astral.sh/uv/):**
 
 ```bash
