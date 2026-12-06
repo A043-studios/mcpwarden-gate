@@ -1,0 +1,24 @@
+[servers.filesystem]
+command = ["npx", "-y", "@modelcontextprotocol/server-filesystem@2.0.2", "/your/allowed/path"]
+trust = "internal"
+
+[servers.filesystem.tools.read_file]
+effect = "none"
+
+[servers.filesystem.tools.write_file]
+effect = "state"
+
+[servers.filesystem.tools.list_directory]
+effect = "none"
+
+[servers.filesystem.tools.create_directory]
+effect = "state"
+
+[servers.filesystem.tools.move_file]
+effect = "state"
+
+[servers.filesystem.tools.search_files]
+effect = "none"
+
+[servers.filesystem.tools.get_file_info]
+effect = "none"

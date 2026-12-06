@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "servers": {
+    "google-maps": {
+      "command": ["npx", "-y", "@modelcontextprotocol/server-google-maps@2.0.1"],
+      "tools": ["maps_geocode", "maps_reverse_geocode", "maps_search_places", "maps_place_details", "maps_distance_matrix", "maps_elevation", "maps_directions"],
+      "hash": "sha256:bd4a6f61c6f41511851a2ac35293537c77829aad48d942fff1449f93e9f90833"
+    }
+  }
+}

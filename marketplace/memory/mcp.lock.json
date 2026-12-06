@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "servers": {
+    "memory": {
+      "command": ["npx", "-y", "@modelcontextprotocol/server-memory@2.0.1"],
+      "tools": ["create_entities", "create_relations", "add_observations", "delete_entities", "delete_observations", "delete_relations", "read_graph", "search_nodes", "open_nodes"],
+      "hash": "sha256:3d7d270192b13b2212442e53a958fa6e4405ea95a57e20153cdf8fa275542477"
+    }
+  }
+}

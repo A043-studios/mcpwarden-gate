@@ -1,0 +1,31 @@
+[servers.slack]
+command = ["npx", "-y", "@modelcontextprotocol/server-slack@2.0.1"]
+trust = "third_party"
+env = { SLACK_BOT_TOKEN = "xoxb-REPLACE_ME", SLACK_TEAM_ID = "REPLACE_ME" }
+
+[servers.slack.tools.slack_list_channels]
+effect = "none"
+
+[servers.slack.tools.slack_post_message]
+effect = "communication"
+
+[servers.slack.tools.slack_reply_to_thread]
+effect = "communication"
+
+[servers.slack.tools.slack_add_reaction]
+effect = "communication"
+
+[servers.slack.tools.slack_get_channel_history]
+effect = "none"
+labels = ["U", "D"]
+
+[servers.slack.tools.slack_get_thread_replies]
+effect = "none"
+labels = ["U", "D"]
+
+[servers.slack.tools.slack_get_users]
+effect = "none"
+
+[servers.slack.tools.slack_get_user_profile]
+effect = "none"
+labels = ["D"]

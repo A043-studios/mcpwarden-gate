@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "servers": {
+    "github": {
+      "command": ["npx", "-y", "@modelcontextprotocol/server-github@2.0.0"],
+      "tools": ["create_or_update_file", "search_repositories", "get_file_contents", "push_files", "create_issue", "create_pull_request", "list_commits", "list_issues", "fork_repository"],
+      "hash": "sha256:a19a5100dccfa551e66375c9fe1870480db217345639f4664c5ca8c4967c5d63"
+    }
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "servers": {
+    "filesystem": {
+      "command": ["npx", "-y", "@modelcontextprotocol/server-filesystem@2.0.2"],
+      "tools": ["read_file", "write_file", "list_directory", "create_directory", "move_file", "search_files", "get_file_info"],
+      "hash": "sha256:e890470604ef4b17208b4e1d8e3aded38d186c9037195c50bf32def870da8d2b"
+    }
+  }
+}
