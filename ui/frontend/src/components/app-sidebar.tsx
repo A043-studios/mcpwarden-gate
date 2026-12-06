@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { BadgeCheck, BookOpen, ExternalLink, FileText, FlaskConical, Globe, Inbox, LayoutDashboard, Radio, Rows3, ScanSearch, Settings, ShieldAlert, ShieldBan, X , Store } from "lucide-react";
+import { BadgeCheck, BookOpen, ExternalLink, FileText, FlaskConical, Globe, Inbox, LayoutDashboard, Radio, Rows3, ScanSearch, Settings, ShieldAlert, ShieldBan, X , Store, Waypoints } from "lucide-react";
 import { de } from "@/i18n/de";
 import { A043_NAME, A043_URL } from "@/lib/brand";
 import { chainState } from "@/lib/chain";

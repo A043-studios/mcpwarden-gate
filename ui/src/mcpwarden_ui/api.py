@@ -302,6 +302,56 @@ def route(hub: Hub, policy_json: bytes, path: str, query: str, inbox=None) -> by
             return hub.stats(times.get("from"), times.get("to"), bucket, profile)
         except ValueError:                                # from > to, a range over 366 days, a time out of range
             raise ApiError(400, "bad_request") from None
+<<<<<<< HEAD
+    if path == "/api/v1/compliance":
+        q = _query(query)
+        fmt = q.get("format", "")
+        if fmt not in ("soc2", "dora"):
+            raise ApiError(400, "bad_request")
+        since_dt = None
+        until_dt = None
+        since_str = q.get("since")
+        until_str = q.get("until")
+        if since_str:
+            try:
+                from datetime import datetime, timezone as _tz
+                since_dt = datetime.fromisoformat(since_str).replace(tzinfo=_tz.utc)
+            except ValueError:
+                raise ApiError(400, "bad_request") from None
+        if until_str:
+            try:
+                from datetime import datetime, timezone as _tz
+                until_dt = datetime.fromisoformat(until_str).replace(tzinfo=_tz.utc)
+            except ValueError:
+                raise ApiError(400, "bad_request") from None
+        from mcpwarden_gate.compliance import generate_report
+        try:
+            report = generate_report(str(hub.tail.path), fmt, since=since_dt, until=until_dt)
+        except (ValueError, OSError) as exc:
+            raise ApiError(400, "bad_request") from None
+        return dumps(report)
+    if path == "/api/v1/pii-events":
+        return _pii_events(hub.tail.path)
+    if path == "/api/v1/siem/stats":
+        _p = policy  # may be None when started without --policy
+        return dumps({
+            "splunk": {
+                "configured": bool(_p and getattr(_p, "splunk_hec_url", "")),
+                "forwarded": 0,
+            },
+            "elastic": {
+                "configured": bool(_p and getattr(_p, "elastic_url", "")),
+                "forwarded": 0,
+            },
+            "webhook": {
+                "configured": bool(_p and getattr(_p, "siem_webhook_url", "")),
+                "forwarded": 0,
+            },
+        })
+    if path == "/api/v1/replay/summary":
+        return replay_summary(hub, policy)
+=======
+>>>>>>> upstream/main
     if path.startswith("/api/v1/sessions/"):
         sid = path[len("/api/v1/sessions/"):]
         if not (_SID.match(sid) or sid == "n1"):
