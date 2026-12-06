@@ -652,6 +652,16 @@ export const de = {
     copyBtn: "Copy",
     copied: "Copied",
   },
+  settingsPage: {
+    otelSection: {
+      title: "OpenTelemetry",
+      active: "Active",
+      endpoint: "Endpoint",
+      serviceName: "Service name",
+      notConfigured: "Not configured — add otel_endpoint to [gateway] in gateway.toml",
+      installHint: "Install with: pip install mcpwarden-gate[otel]",
+    },
+  },
   servicePage: {
     title: "Run as service",
     lead: "Start mcpwarden automatically on login using launchd (macOS) or systemd (Linux).",

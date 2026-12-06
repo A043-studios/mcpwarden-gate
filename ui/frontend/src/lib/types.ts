@@ -199,6 +199,8 @@ export type PolicyView =
       profiles_truncated?: number;
       webhook_url?: string | null;
       webhook_events?: string[];
+      otel_endpoint?: string | null;
+      otel_service_name?: string | null;
       size_truncated?: boolean;
     };
 

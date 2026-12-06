@@ -152,6 +152,35 @@ export function SettingsPage({ d }: { d: Dashboard }) {
         </Card>
       </section>
 
+      <section className="flex flex-col gap-2">
+        <h2 className="text-[13px] font-semibold uppercase tracking-wider text-muted-foreground">
+          OpenTelemetry
+        </h2>
+        <Card>
+          <CardContent className="p-4">
+            {policy.otel_endpoint ? (
+              <div className="flex flex-col gap-2">
+                <div className="flex items-start gap-2">
+                  <span className="text-xs text-muted-foreground w-24 flex-shrink-0 pt-0.5">Endpoint</span>
+                  <span className="font-mono text-xs break-all">{policy.otel_endpoint}</span>
+                  <span className="rounded-full px-2 py-0.5 text-[11px] font-medium bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300 flex-shrink-0">Active</span>
+                </div>
+                {policy.otel_service_name && (
+                  <div className="flex items-start gap-2">
+                    <span className="text-xs text-muted-foreground w-24 flex-shrink-0 pt-0.5">Service name</span>
+                    <span className="font-mono text-xs">{policy.otel_service_name}</span>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                Not configured — add <code className="font-mono">otel_endpoint</code> to <code className="font-mono">[gateway]</code> in gateway.toml
+              </p>
+            )}
+          </CardContent>
+        </Card>
+      </section>
+
       {!d.manageEnabled && (
         <p className="text-xs text-muted-foreground">
           Start with <code className="font-mono">--manage --policy gateway.toml</code> to test server tools directly and manage OAuth tokens.

@@ -92,6 +92,8 @@ def _build(policy, tool_limit: int, item_limit: int) -> dict:
     egress = list(policy.egress_allow)
     webhook_url = getattr(policy, "webhook_url", None)
     webhook_events = getattr(policy, "webhook_events", [])
+    otel_endpoint = getattr(policy, "otel_endpoint", "")
+    otel_service_name = getattr(policy, "otel_service_name", "mcpwarden-gate")
     return {"known": True,
             "source_sha256": _t(policy.source_sha256, 64),
             "owner": _t(policy.owner),
@@ -105,6 +107,8 @@ def _build(policy, tool_limit: int, item_limit: int) -> dict:
             "profiles": profiles, "profiles_truncated": max(0, len(pnames) - len(profiles)),
             "webhook_url": _t(webhook_url) if webhook_url else None,
             "webhook_events": [_t(e) for e in webhook_events],
+            "otel_endpoint": _t(otel_endpoint) if otel_endpoint else None,
+            "otel_service_name": _t(otel_service_name) if otel_service_name else None,
             "size_truncated": False}
 
 
