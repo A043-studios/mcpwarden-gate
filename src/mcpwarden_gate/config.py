@@ -191,8 +191,10 @@ class Policy:
     anchor_dir: str = ""                   # where anchor files land (default: state_dir)
     manage_confirm: str = "click"          # settings page: "click" | "terminal" (the gateway itself does not read it)
     # alert webhooks: fire a best-effort HTTP POST on block/quarantine/circuit-breaker
+    # event kinds: "call_blocked" (all blocks incl. circuit-breaker trips, payload.control="circuit_breaker"),
+    #              "tool_quarantined" (pinning drift), "call_unknown" (unknown tool called)
     webhook_url: str | None = None
-    webhook_events: list[str] = field(default_factory=lambda: ["call_blocked", "tool_quarantined", "circuit_breaker"])
+    webhook_events: list[str] = field(default_factory=lambda: ["call_blocked", "tool_quarantined"])
     manage_escalate_after: int = 0         # settings page: 0 off; N widening entries by click, then the terminal
 
     def resolved_state_dir(self) -> Path:
