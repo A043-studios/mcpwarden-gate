@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
 import { AppSidebar } from "@/components/app-sidebar";
 import { ChainBanner } from "@/components/chain-banner";
 import { LabelPatternDefs } from "@/components/label-strip";
+import { LimitsNote } from "@/components/limits-note";
 import { PageHeader } from "@/components/page-header";
 import { SeriesPatternDefs } from "@/components/series-patterns";
 import { CardSkeleton, ErrorNotice, InfoNotice } from "@/components/states";
@@ -16,30 +16,19 @@ import { pageTitle } from "@/lib/title";
 import type { Route } from "@/lib/safe-href";
 import { ToastProvider } from "@/components/toast";
 import { AboutPage } from "@/pages/about";
-import { CompliancePage } from "@/pages/compliance";
 import { HealthPage } from "@/pages/health";
 import { InboxPage } from "@/pages/inbox";
 import { LivePage } from "@/pages/live";
 import { ApprovalsPage, BlocksPage, EgressPage, QuarantinePage } from "@/pages/lists";
 import { OverviewPage } from "@/pages/overview";
 import { PolicyPage } from "@/pages/policy";
-import { ClientsPage } from "@/pages/clients";
 import { ServerDetailPage } from "@/pages/server-detail";
-import { ServersPage } from "@/pages/servers";
 import { SessionPage } from "@/pages/session";
 import { SessionsPage } from "@/pages/sessions";
 import { SetupPage } from "@/pages/setup";
-import { ServicePage } from "@/pages/service";
 import { SettingsPage } from "@/pages/settings";
 import { PlaygroundPage } from "@/pages/playground";
 import { PolicyDryRunPage } from "@/pages/policy-dryrun";
-import { CostPage } from "@/pages/cost";
-import { TemplatesPage } from "@/pages/templates";
-import { PiiPage } from "@/pages/pii";
-import { ReplayPage } from "@/pages/replay";
-import { PolicyEditorPage } from "@/pages/policy-editor";
-import { MarketplacePage } from "@/pages/marketplace";
-import { SiemPage } from "@/pages/siem";
 
 function Page({ d, route }: { d: Dashboard; route: Route }) {
   switch (route.id) {
@@ -52,25 +41,14 @@ function Page({ d, route }: { d: Dashboard; route: Route }) {
     case "approvals": return <ApprovalsPage d={d} />;
     case "quarantine": return <QuarantinePage d={d} />;
     case "policy": return <PolicyPage d={d} />;
-    case "policy-editor": return <PolicyEditorPage d={d} />;
-    case "servers": return <ServersPage d={d} />;
-    case "clients": return <ClientsPage d={d} />;
-    case "compliance": return <CompliancePage d={d} />;
     case "inbox": return <InboxPage d={d} />;
     case "settings": return <SettingsPage d={d} />;
     case "setup": return <SetupPage d={d} />;
-    case "service": return <ServicePage d={d} />;
     case "playground": return <PlaygroundPage d={d} />;
     case "policy-dryrun": return <PolicyDryRunPage d={d} />;
-    case "templates": return <TemplatesPage d={d} />;
     case "health": return <HealthPage />;
     case "server": return <ServerDetailPage d={d} serverName={route.name} />;
     case "about": return <AboutPage d={d} />;
-    case "cost": return <CostPage />;
-    case "pii": return <PiiPage d={d} />;
-    case "replay": return <ReplayPage d={d} />;
-    case "marketplace": return <MarketplacePage />;
-    case "siem": return <SiemPage d={d} />;
   }
 }
 
@@ -89,19 +67,8 @@ function Frame({ d, route }: { d: Dashboard; route: Route }) {
       ) : null}
       {d.modelError ? <ErrorNotice failure={d.modelError} onRetry={d.reload} /> : null}
       {d.model && d.model.summary.sessions === 0 && route.id === "overview" ? <InfoNotice>{de.states.emptyLog}</InfoNotice> : null}
-      <AnimatePresence mode="wait">
-        {!unreadable && (
-          <motion.div
-            key={route.id}
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.15, ease: "easeOut" }}
-          >
-            <Page d={d} route={route} />
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {unreadable ? null : <Page d={d} route={route} />}
+      <LimitsNote inbox={d.inbox.enabled} />
     </div>
   );
 }

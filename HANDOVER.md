@@ -1,209 +1,63 @@
-# HANDOVER — 2026-12-05
+# Übergabe (Handover)
 
-Branch: `A043-studios/feat-walrus-tool-overview`
+Stand: 01.12.2026 (Europe/Berlin), vormittags. Wer hier weiterarbeitet (ein anderer Agent oder ein Mensch): zuerst dieses Blatt, dann `AGENTS.md`, `PLAN.md` und die Spec der Stufe, an der gearbeitet wird. Das Blatt sagt, wo wir stehen, was als Nächstes kommt und was man nicht still ändern darf.
 
-## Was gebaut wurde (diese Session)
+## 1. Was das ist
+`mcpwarden-gate`: ein Policy-Gateway für das Model Context Protocol (stdio), Fork von `A043-studios/mcp-policy-gateway` (Basis: Tag `paper-2026-05`, siehe `BASE.md`) mit Audit v2 (Hash-Kette), `report`, `scan`, `diff`, `explain`, lokaler Approvals-Inbox und einem lokalen, nur lesenden Dashboard (`mcpwarden-ui`, Paket in `ui/`). Python 3.11+, im Kern ohne Abhängigkeiten. Repo (privat): https://github.com/A043-studios/mcpwarden-gate. Der Auftraggeber (Tim, A+43 Studios) arbeitet auf Deutsch; Doku und Spec sind deutsch, Programmausgaben englisch.
 
-### TOML Config Editor — vollständiger Write-Path
+## 2. Stand der Stufen (Details in `PLAN.md`)
+Stand: 01.12.2026, vormittags. `main`: aktueller Stand mit `git log origin/main` (Pull Requests 1 bis 6, 8 bis 13 gemergt; 7 geschlossen). **GitHub Actions ist bewusst aus** (Entscheidung des Auftraggebers vom 01.12.2026: wird nicht bezahlt). Das Merge-Gate ist **`ops/check-local.sh`** (alle CI-Prüfungen lokal; `--quick` für Zwischenstände). Ein PR wird gemergt, wenn der volle Lauf ohne `--quick` grün ist; der PR-Text sagt das und nennt übersprungene Prüfungen.
 
-Das Dashboard kann jetzt Server direkt in `gateway.toml` schreiben. Kein Copy-Paste mehr.
+| Stufe | Inhalt | Stand |
+|---|---|---|
+| 1–3b | Audit v2, `report`, `scan`, Härtung der Upstream-Basis | fertig, mehrfach adversarial geprüft |
+| 4, 5a, 5b | Datenschicht, erstes Dashboard, `diff`, `explain`, Approvals-Inbox | fertig, E2E mit echtem Fremdserver (`docs/e2e/`) |
+| CI | Tests Linux 3.11–3.13 und macOS, Frontend, Paket-Check, Policy-Diff-Gate, Docker-Job, Pfadfilter, wöchentlicher SDK-Kompatibilitätslauf, Dependabot | Workflows liegen als Vorlage unter `.github/` (nie auf einem Runner gelaufen); **gilt: `ops/check-local.sh`** |
+| Dashboard 2 | neue Oberfläche (shadcn/ui, Recharts, A+43), Statistik-API, Reviews, Politur, Standardzeitraum „Alles“ bei alten Logs | fertig, auf `main` |
+| G: Docker und Gemeinschaft | `Dockerfile.ui` (Digest-Pin in `ops/base-images.env`, Auffrischen mit `ops/refresh-base-images.sh`), Compose-Demo, `ops/docker-smoke.sh`, `SECURITY.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `ops/backup-audit.sh` | fertig, auf `main`, lokal mit Colima geprüft |
+| B9: Onboarding | `init`, `add`, `update` | fertig, auf `main` |
+| B4: Resources/Prompts/Logging | durch das Gateway mit denselben Kontrollen | fertig, auf `main`; das adversarial Review liegt auf Branch `b4-review` und ist noch nicht eingearbeitet |
+| B1: HTTP/SSE-Upstream | Remote-Server per Streamable HTTP, statische Header, kein OAuth | fertig, auf `main`; Spec-Tests auf Branch `b1-spec-tests` (noch nicht gegen den gemergten Code gelaufen) |
+| CLI-Hilfe | Übersicht plus eine Seite je Befehl (`cli_help.py`) | fertig |
+| B5 Sandbox, B8 Sampling/Roots, B10 Client-Hook | von anderen Agenten gebaut | Branches `b5-builder`, `b8-builder`, `b10-builder`; **nicht gemergt, nicht geprüft** |
+| B2/B3 HTTP-Server mit OAuth, D2 | geplant | geplant; der Auftraggeber hat am 01.12.2026 entschieden, das externe Security-Review vor B2/B3 zu überspringen (Risiko bewusst getragen) |
 
-#### Backend
+## 3. Was als Nächstes zu tun ist (offene Schritte, in dieser Reihenfolge)
+1. **Mit `ops/check-local.sh` arbeiten** (siehe oben). Die GitHub-Workflows bleiben aus; sie zu aktivieren hieße zahlen und zuerst die Fehler beheben, die nie jemand gesehen hat (Docker-Job, Pfadfilter, SDK-Lauf).
+2. **Branches `b5-builder`, `b8-builder`, `b10-builder`** prüfen: je Spec-Tester (nur aus der Spec) und adversarial Review, dann mergen. Sie ändern `__main__.py` und `gateway.py`; vorher auf `main` rebasen (die CLI-Hilfe sortiert neue Optionen anhand ihres Hilfetexts: `docs`-Präfix wie `scan:` setzen oder `COMMON`/`EXTRA` in `cli_help.py` ergänzen, sonst erscheint die Option unter „Other options“ auf jeder Seite).
+3. **B1-Spec-Tests** (`b1-spec-tests`) gegen `main` laufen lassen, **B4-Review** (`b4-review`) einarbeiten (Fixer, erst rote Tests).
+4. **Fahrplan 2 Rest:** B2/B3 (HTTP-Server, OAuth), D2.
+5. **Aufräumen** (nur nach Rückfrage, es sind Löschungen): rund 30 Agenten-Worktrees unter `.claude/worktrees/` und ihre Branches, veraltete Remote-Branches, lokales `main` im Haupt-Checkout ist alt.
+6. **Kleine Restpunkte:** Statistik-Hinweise zeigen nur Zähler; Docker: `buildx` und das Compose-Plugin fehlen lokal (Legacy-Builder, `docker-compose` standalone).
 
-| Datei | Was geändert |
-|-------|-------------|
-| `ui/src/mcpwarden_ui/api.py` | `ConfigService` Klasse: CSRF-Token, `add_server(doc)` validiert + schreibt atomar `[servers.NAME]`-Block; `_server_block()` erzeugt TOML für stdio/http/sse; `_SECTION_HEAD_RE` findet existierende Names → 409 statt überschreiben |
-| `ui/src/mcpwarden_ui/api.py` | `route()` bekommt `config=`-Parameter → `config_editable` im Health-Response + `GET /api/v1/config/csrf` |
-| `ui/src/mcpwarden_ui/server.py` | `UIServer.__init__` nimmt `config: api.ConfigService | None`; `_dispatch` routet `POST /api/v1/config/servers` → `_config_add_server()` (same-origin + bearer + content-type + CSRF + body ≤ 4096 Byte) |
-| `ui/src/mcpwarden_ui/__main__.py` | Erstellt `ConfigService(Path(args.policy))` wenn `--policy` gegeben, gibt ihn an `UIServer` |
+**Achtung, gemeinsamer Haupt-Checkout:** Andere Agenten schalten den Haupt-Checkout um (zuletzt `b8-builder`). Wer woanders arbeitet, nimmt einen eigenen Git-Worktree (`git worktree add .claude/worktrees/<name> -b <branch> origin/main`).
 
-#### Frontend
+## 4. Regeln, die man nicht still ändert
+- **Ablauf je Stufe:** Spec zuerst (`docs/SPEC-*.md`), dann **Builder** (schreibt `src/`/`ui/`) und **Spec-Tester** (schreibt Tests NUR aus der Spec, liest die Umsetzung nicht) getrennt und parallel, **Merge nur bei grüner Suite**, dann **Reviewer** (adversarial, nur lesend, jeder Befund mit Reproduktion), dann **Fixer** (rote Tests zuerst), dann eigene Stichproben. Unklarheiten werden in der Spec geklärt („Entscheidungen“-Abschnitte), nicht still im Code. Rollen und Regeln: `AGENTS.md`.
+- **Sicherheitsinvarianten:** fail-closed; keine Argumentwerte im Audit-Log; Geheimnisse nirgends im Klartext (Ausgabe, Fehler, SARIF, Policy-Vorschläge); strikte Dateiöffnung (`O_NOFOLLOW`, nur reguläre Dateien, Größenlimit) überall, wo Eingaben gelesen werden; Dashboard: nur `127.0.0.1`, Token, Host-/Origin-/Sec-Fetch-Prüfung, CSP ohne `unsafe-inline` und `unsafe-eval`, alle Log-Strings als Text, nur lesend (mit `--inbox` einziger Schreibpfad, mit CSRF, Origin-Pflicht, Bestätigungsdialog, Fokus auf „Ablehnen“); Inbox: Entscheidung gebunden (Tool, Argument-Hash, Session, angezeigte Felder), einmalig, signiert; `state_dir` außerhalb von Policy-Verzeichnis und Arbeitsverzeichnissen der Server.
+- **Ehrliche Grenzen** stehen in `docs/*-limits.md` und `docs/threat-model.md`; eine neue Funktion bekommt ihre Grenzen-Seite. Keine erfundenen Kennzahlen im Dashboard.
+- **Formatkonstanten bleiben:** `mcpgate-evidence-v1` (Genesis der Hash-Kette) und `mcpgate_approval` (Name aus der Zeit vor der Umbenennung) werden nicht umbenannt.
+- **Marke:** Logo, Schrift und Farben stammen von www.a043.xyz (A+43); die MIT-Lizenz des Codes deckt die Marke nicht (`ui/frontend/public/brand/README.md`).
+- **Nie pushen** in `A043-studios/mcp-policy-gateway` (Remote `upstream-ref`, nur zum Lesen). Eigenes Repo: Remote `origin`.
 
-| Datei | Was geändert |
-|-------|-------------|
-| `ui/frontend/src/lib/types.ts` | `Health.config_editable?: boolean` |
-| `ui/frontend/src/lib/api.ts` | `Transport.addServer()` + `configCsrf`-Cache; `TransportType`, `AddServerArgs` exportiert |
-| `ui/frontend/src/hooks/use-dashboard.ts` | `Dashboard.configEditable: boolean` aus Health |
-| `ui/frontend/src/pages/servers.tsx` | `AddDialog` mit `SaveState`: "idle"→"saving"→"saved"/"conflict"/"error"; "In Datei speichern" wenn configEditable; ruft `onSaved` (d.reload) nach Erfolg |
-| `ui/frontend/src/i18n/de.ts` | `dlgNoteEditable`, `dlgSave`, `dlgSaving`, `dlgSaved`, `dlgSaveExists`, `dlgSaveError` |
-| `ui/frontend/src/mock/index.ts` | `addServer` stub (wirft 405) |
+## 5. So arbeitet man hier
+- **Python:** `python3.11` in `.venv` (Homebrew-Python; das System-`python3` ist 3.9 und zu alt). Tests: `PYTHONPATH=src:ui/src .venv/bin/pytest -q -p no:cacheprovider` (ca. 4.000 Tests, ca. 10 Minuten; für schnelle Läufe einzelne Dateien oder `-k`). Optionale Pakete für alle Tests: `pytest`, `mcp>=2`.
+- **Frontend:** `cd ui/frontend && npm ci --ignore-scripts && npm run ci` (Lint, Typen, Tests, Build, Lizenzen). Node 20.14 lokal (daher Vite 6; CI nutzt Node 22). `npm run build:install` schreibt den Build nach `ui/src/mcpwarden_ui/static/` (wird eingecheckt; reproduzierbar, `manifest.json` mit Summen). Nie ein Paket ohne `--ignore-scripts` installieren, nie ohne Lockfile.
+- **CI:** `.github/workflows/ci.yml` (Aktionen per Commit-SHA festgelegt, Dependabot aktiv). Ein roter Lauf: `gh run view <id> --log-failed`.
+- **Agenten in eigenen Git-Worktrees:** Worktrees können auf `main` statt auf dem Arbeitsbranch beginnen; im Auftrag steht dann `git merge --ff-only <Branch>`. Bei Abbruch durch das Nutzungslimit bleibt die Arbeit im Worktree liegen; der Agent lässt sich per `SendMessage` fortsetzen (oder ein neuer Agent liest den Worktree).
+- **Beispiel-Umgebung mit echtem Fremdserver:** `docs/e2e/README.md` (Server `@modelcontextprotocol/server-filesystem@1.0.0`, per `npm install --ignore-scripts` mit festem Pin; Version 2.x braucht Node 24).
 
-#### Docker starten (mit TOML-Schreiben)
+## 6. Stolpersteine (alle schon einmal passiert)
+- Shell ist **zsh**: eine Variable mit Leerzeichen wird nicht in Wörter zerlegt (`$p`); `sed -i` ist BSD-`sed` (`sed -i ''`); `timeout` gibt es nicht; `rm` mit Variablen im Pfad wird von der Schutzprüfung blockiert (literale Pfade nutzen).
+- Der Scratchpad unter `/private/tmp/claude-503/…` ist flüchtig (macOS räumt `/private/tmp` auf). Alles Behaltenswerte gehört ins Repo (`docs/e2e/` enthält Skripte, Vorlagen, Ausgaben, Bilder).
+- Das Nutzungslimit der Agenten ist begrenzt (5-Stunden-, Wochen- und Monatslimit): große Aufträge in kleine, früh committende Schritte schneiden.
+- Bilder in `docs/e2e/screenshots/` zeigen lokale Pfade; vor einer Veröffentlichung prüfen. Die Autor-E-Mail in den Commits wäre bei einem öffentlichen Repo sichtbar.
 
-```bash
-docker run --rm -d --name mcpwarden-live \
-  -v /pfad/zu/audit.jsonl:/data/audit.jsonl:ro \
-  -v /pfad/zu/gateway.toml:/data/gateway.toml \
-  -p 127.0.0.1:8421:8421 \
-  mcpwarden-ui:latest \
-  --log /data/audit.jsonl \
-  --policy /data/gateway.toml \
-  --bind-in-container
-```
+## 7. Offene Entscheidungen beim Auftraggeber
+Sichtbarkeit des Repos (derzeit privat); Prüfung des Namens `mcpwarden-gate` auf Marke und Konflikt (`mcp-warden` ist auf PyPI/npm vergeben, `github.com/mcpwarden` existiert); Sicherung außerhalb von GitHub; Reihenfolge in Fahrplan 2 (`PLAN.md`); Lizenzfrage für die zusätzlichen Arbeiten.
 
-> `gateway.toml` muss **ohne** `:ro` gemountet werden, damit geschrieben werden kann.
+## 8. Wo was liegt
+`src/mcpwarden_gate/` Kern · `ui/src/mcpwarden_ui/` Dashboard-Server und gebaute Oberfläche · `ui/frontend/` Quelltext der Oberfläche · `tests/`, `ui/tests/` Tests · `docs/SPEC-*.md` Specs mit „Entscheidungen“ · `docs/*-limits.md` Grenzen · `docs/e2e/` Beispiel-Lauf mit Bildern · `demo/` Demo-Server und Ablation · `papers/` historische Forschungsartefakte (nicht ändern) · `PLAN.md` Fahrplan · `AGENTS.md` Rollen.
 
-#### Wie es funktioniert
-
-1. Dashboard startet mit `--policy gateway.toml`
-2. Health-Endpoint liefert `"config_editable": true`
-3. Frontend zeigt im AddDialog "In Datei speichern" statt Copy-Button
-4. Klick → `GET /api/v1/config/csrf` (einmalig, gecacht) → `POST /api/v1/config/servers` mit CSRF-Header
-5. Backend validiert, prüft auf Duplikat, schreibt atomar (temp-Datei → rename)
-6. Bei Erfolg: Dashboard lädt Policy neu (`d.reload`) → neuer Server erscheint in "Konfiguriert"-Tab
-7. Toast zeigt: "✓ Gespeichert — mcpwarden neu starten"
-
-#### Sicherheitsdesign
-
-Gleiche Strategie wie `--inbox`:
-- Bearer-Token (Pflicht für alle `/api/`-Pfade)
-- Same-Origin (`Origin` Header muss exakt mit `Host` übereinstimmen)
-- CSRF-Token (Zufallswert pro Server-Prozess, in Memory, nie im Log)
-- Content-Type: `application/json`
-- Body-Limit: 4096 Byte
-- Nur Anhängen, kein Überschreiben (409 bei bestehendem Namen)
-
----
-
-## Phase 6 — Security hardening & optimizations (2026-12-05)
-
-### Security fixes
-
-| File | Fix |
-|------|-----|
-| `api.py:_check_client_path` | Restricted scanned paths to home directory (authenticated endpoint, but hardening: paths outside `~` now return 400) |
-| `servers.tsx:toml()` | Fixed unescaped URL/cmd in TOML preview — now uses `JSON.stringify()` matching backend `_server_block()` |
-
-### Vitest fixes (were failing from redesign)
-
-| Test | Fix |
-|------|-----|
-| `layout.test.ts` | Column count 7→8: labels column added in redesign commit |
-| `about.tsx` | Added missing limits section (`de.limits.items`, `de.limits.readOnly`, `de.limits.writesInbox`) |
-
-### Optimization plan — all items done
-
-| # | Item | Where |
-|---|------|-------|
-| 1 | Removed `testserver` demo artifact | `gateway.toml` |
-| 2 | Added context7 tools to `profiles.assistant` | `gateway.toml` |
-| 3 | `nav.clients` i18n key already present | confirmed |
-| 4 | Custom client path validation (must start with `/` or `~`) | `clients.tsx`, `de.ts` |
-| 5 | Scan-error badge for failed custom client scans | `clients.tsx`, `de.ts` |
-| 6 | Restart-needed banner in PolicyPage after any config save | `policy.tsx`, `de.ts` |
-| 7 | Quarantine-review note after server add in servers dialog | `servers.tsx`, `de.ts` |
-
-### Test state
-
-- **vitest**: 322 passed, 0 failed
-- **pytest (Python 3.11)**: 1,008 passed, 0 failed
-- Python 3.9 (system) has stale setuptools: `test_the_installed_package_holds_every_file_of_the_build` fails there (pre-existing, passes with Python 3.11)
-
----
-
-## Phase 7 — mcpwarden-mcp: LLM-controllable MCP server bridge (2026-12-05)
-
-### Was gebaut wurde
-
-`ui/src/mcpwarden_ui/mcp_server.py` — ein vollständiger MCP-Server, der das Dashboard über stdio für LLMs erreichbar macht.
-
-```
-Claude Desktop / Claude Code
-        │  stdio
-        ▼
-  mcpwarden-mcp
-        │  HTTP + Bearer
-        ▼
-  mcpwarden-ui :8421
-        │
-        ▼
-  audit log / gateway.toml
-```
-
-#### Einrichten (Claude Desktop)
-
-`claude_desktop_config.json`:
-```json
-{
-  "mcpServers": {
-    "mcpwarden": {
-      "command": "mcpwarden-mcp",
-      "args": ["--url", "http://127.0.0.1:8421", "--token", "<token-from-ui-startup>"]
-    }
-  }
-}
-```
-
-Das Token steht in der ersten Zeile, die `mcpwarden-ui` beim Start druckt (das `#t=…`-Fragment).
-
-#### Tools (17 gesamt)
-
-| Gruppe | Tools |
-|--------|-------|
-| Read | `get_health`, `get_model`, `get_stats`, `get_session`, `get_policy`, `get_clients`, `get_inbox` |
-| Config writes (braucht `--policy`) | `add_server`, `delete_server`, `update_gateway`, `update_controls`, `add_profile`, `update_profile`, `delete_profile`, `add_tool_policy`, `update_tool_policy` |
-| Inbox (braucht `--inbox`) | `decide` |
-
-#### Resources (3)
-
-| URI | Inhalt |
-|-----|--------|
-| `mcpwarden://health` | Live-Health und Capability-Flags |
-| `mcpwarden://policy` | Aktuelle Policy als JSON |
-| `mcpwarden://sessions` | Live-Modell (Sessions, Egress, Call-Counts) |
-
-#### Prompts (3)
-
-| Name | Zweck |
-|------|-------|
-| `audit_review` | Schritt-für-Schritt Audit-Review einer Session (sid + focus) |
-| `security_check` | Vollständige Security-Posture-Analyse (quick/full) |
-| `add_server_guided` | Geführter Dialog zum Hinzufügen eines neuen Servers |
-
-#### Implementierungsdetails
-
-- `MCPServer` aus `mcp.server.mcpserver` (mcp 2.3.0, nicht deprecated FastMCP)
-- Async `httpx.AsyncClient` für alle HTTP-Requests, ein Client pro Prozess
-- CSRF-Token wird gecacht (wie im Frontend), bei 403 automatisch neu geholt
-- Argument-Schemas werden aus Python-Typannotationen inferiert (mcp 2.x)
-- Entry point: `mcpwarden-mcp = "mcpwarden_ui.mcp_server:main"` in `ui/pyproject.toml`
-
-#### Teststand nach dieser Phase
-
-- **vitest**: 322 passed, 0 failed
-- **pytest (Python 3.11)**: 1008 passed (899 + 109 config), 10 xfailed, 28 xpassed
-
----
-
-## Frühere Phasen dieser Branch (Zusammenfassung)
-
-- **Dark-Mode Palette**: bg `#0d0c0a`, card `#1a1816`, primary `#d8cbb6` (beige), dark als Standard
-- **AnimatePresence** Seitenübergänge, Stagger-KPI-Cards, pulsierender Verbindungspunkt
-- **MCP-Server-Seite**: Konfiguriert-Tab (Cards) + Entdecken-Tab (16 Katalog-Einträge) + Detail-Dialog
-- **Profile-Picker**: Custom-Dropdown ohne Radix (CSP blockiert Radix's injizierte Styles)
-- **QUELLE-Widget**: offene Sessions + Aufrufe + letzte Aktivität in der Sidebar
-- **Collapsible Timeline** in session.tsx, klickbare Zeilen in sessions.tsx
-- "Was dieses Dashboard nicht belegt" aus allen Seiten entfernt
-
----
-
-## Offene Punkte / mögliche nächste Schritte
-
-| Was | Prio | Notiz |
-|-----|------|-------|
-| Server **updaten** (nicht nur hinzufügen) | Mittel | Derzeit 409 bei bestehendem Namen — PATCH-Endpoint wäre nötig |
-| `env_passthrough` und Tool-Policies im Dialog | Mittel | Aktuell schreibt der Dialog nur `command`/`url` + `trust` |
-| English Strings | Niedrig | Alles ist Deutsch, `de.ts` ist der einzige i18n-Namespace |
-| Tests für ConfigService | Mittel | `api.py` ist getestet, `ConfigService` noch nicht |
-| PR auf main | — | Branch ist `A043-studios/feat-walrus-tool-overview`, main-Branch ist `main` |
-| Custom client persistence in gateway.toml | Niedrig | Aktuell in localStorage; API-Endpoint `POST /api/v1/config/custom-clients` wäre nötig |
-
----
-
-## Infrastruktur-Hinweise
-
-- **Docker-Runtime**: Colima (`~/.colima/default/docker.sock`)
-- Colima neu starten: `colima stop && colima start`
-- Port 8421 belegt von Colima SSH-Mux: `lsof -ti:8421 | xargs kill -9`
-- Build-Pipeline: `npm run build:install` (im `ui/frontend/`-Verzeichnis) → `docker build -f Dockerfile.ui .`
-- Python-Tests: `pytest` aus Repo-Root (nutzt `pyproject.toml` testsuite)
+## 9. Politur (erledigt, Branch `polish`)
+Tool-Namen brechen nur noch an `.`/`_` um (`ToolName`, `min-w-[14ch]`); Seite `#/about` („Über das Projekt“) mit Version, A+43-Link, Marken-, Lizenz- und Grenzen-Text; `npm run ci` prüft `THIRD_PARTY.md`; die Inbox-Fehlerzustände 401/403/404/409/410/429/503 haben je einen Komponententest; der Browsertest unter der CSP ist automatisiert (`ui/tests/test_browser_csp.py`, Chrome über CDP; in der CI Pflicht in der Bahn Ubuntu/Python 3.12 über `REQUIRE_BROWSER=1`, sonst übersprungen). Einzelheiten: `docs/ui2-frontend.md` (Abschnitt „Politur“), `docs/ui-limits.md`.

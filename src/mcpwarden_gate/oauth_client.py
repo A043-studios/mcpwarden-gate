@@ -14,7 +14,6 @@ Public API (used by http_upstream.py and the UI backend):
   refresh_token_data(token_url, client_id, td) -> TokenData
   revoke_token_data(revocation_url, client_id, td)
 """
-
 from __future__ import annotations
 
 import base64

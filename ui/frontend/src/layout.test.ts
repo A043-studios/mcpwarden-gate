@@ -20,7 +20,7 @@ describe("V4 layout", () => {
     expect(t).toMatch(/<TableCell className="[^"]*hidden[^"]*xl:table-cell[^"]*">\s*<EndLabels/);
     expect(t).toMatch(/<TableCell className="[^"]*hidden[^"]*xl:table-cell[^"]*">\{formatInt\(s\.granted\)\}/);
   });
-  it("the timeline has eight columns: the mode moved into the event column, labels added", () => {
+  it("the timeline has eight columns: the mode moved into the event column", () => {
     expect(Object.keys(de.session.timeline.cols)).toHaveLength(8);
     expect(Object.keys(de.session.timeline.cols)).not.toContain("mode");
     const s = src("pages/session.tsx");
@@ -57,7 +57,7 @@ describe("V7 titles and names", () => {
     ];
     expect(new Set(titles).size).toBe(titles.length);
     for (const t of titles) expect(t).toMatch(/ · mcpwarden$/);
-    expect(pageTitle({ id: "overview" })).toBe("Overview · mcpwarden");
+    expect(pageTitle({ id: "overview" })).toBe("Übersicht · mcpwarden");
   });
   it("a session title carries the shortened id", () => {
     expect(pageTitle({ id: "session", sid: "0123456789abcdef" })).toBe("Session 01234567… · mcpwarden");

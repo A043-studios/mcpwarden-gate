@@ -43,7 +43,7 @@ from pathlib import Path
 
 from mcpwarden_gate.inbox import DecisionError, load_json
 
-from . import api, rbac
+from . import api
 from .inbox import InboxService
 
 MAX_REQUEST_LINE = 2048 + 32     # a path of 2 KB plus method and version
@@ -91,7 +91,6 @@ _METHOD = re.compile(rb"[A-Z]{1,16}\Z")
 _DECISION_PATH = re.compile(r"/api/v1/inbox/([^/?#]{0,80})/decision\Z")
 _REQUEST_ID = re.compile(r"[0-9a-f]{32}\Z")
 MAX_POST_BODY = 1024
-MAX_CONFIG_POST = 65536      # max body for any POST /api/v1/config/* endpoint (add_server worst-case: 32×500-byte args ≈ 16 KB)
 _DECISION_STATUS = {"expired": 410, "not_found": 404, "already_decided": 409, "bad_request": 400, "unavailable": 503}
 _MANAGE_PROPOSAL_APPLY = re.compile(r"/api/v1/manage/proposals/([0-9a-f]{32})/apply\Z")
 _MANAGE_PROPOSAL_ID = re.compile(r"/api/v1/manage/proposals/([0-9a-f]{32})\Z")
@@ -104,29 +103,6 @@ MAX_PROBE_POST_BODY = 4096
 MAX_MANAGE_POST_BODY = 16384
 _MANAGE_RATE_LIMIT = 30
 _MANAGE_RATE_WINDOW = 60.0
-_CONFIG_POST_PATHS = frozenset({
-    "/api/v1/config/servers",
-    "/api/v1/config/servers/update",
-    "/api/v1/config/gateway",
-    "/api/v1/config/controls",
-    "/api/v1/config/profiles",
-    "/api/v1/config/profiles/update",
-    "/api/v1/config/servers/delete",
-    "/api/v1/config/profiles/delete",
-    "/api/v1/config/tools",
-    "/api/v1/config/tools/update",
-    "/api/v1/config/custom-clients",
-})
-# Path prefixes that can legitimately receive POST requests; used to gate the RBAC
-# pre-check so that POST to a completely unknown /api/v1/ path returns 404, not 403.
-_KNOWN_POST_PREFIXES: tuple[str, ...] = (
-    "/api/v1/inbox/",
-    "/api/v1/config/",
-    "/api/v1/manage/",
-    "/api/v1/servers/",
-    "/api/v1/policy/",
-    "/api/v1/replay",
-)
 
 
 def _build_toml_snippet(name: str, transport: str, trust: str, command: list, url: str) -> str:
@@ -325,16 +301,13 @@ class UIServer(ThreadingHTTPServer):
 
     def __init__(self, port: int, hub: api.Hub, token: str, policy_json: bytes, handoff: Handoff | None = None,
                  inbox: InboxService | None = None, static: dict[str, tuple[bytes, str]] | None = None,
-                 config: api.ConfigService | None = None, registry: rbac.TokenRegistry | None = None,
                  *, bind_host: str = "127.0.0.1", manage=None, policy=None):
         if port and port_taken(port):
             raise OSError(errno.EADDRINUSE, "Address already in use")
         self.hub = hub
         self.inbox = inbox                                       # None: no POST anywhere, no key, no state directory
-        self.config = config                                     # None: no TOML writes; set with --policy
         self.handoff = handoff
         self.token = token.encode("ascii")
-        self.registry = registry                                 # None: single-token mode (backward compat)
         self.policy_json = policy_json
         self.policy = policy                                     # config.Policy | None; updated after apply/undo
         self.manage = manage                                     # manage.Manager | None; None means read-only
@@ -352,16 +325,8 @@ class UIServer(ThreadingHTTPServer):
         self.port = self.server_address[1]
         # Host/Origin checks always use the loopback names the browser connects to,
         # regardless of the bind address (which may be 0.0.0.0 in a container).
-        self.allowed_hosts = {
-            f"127.0.0.1:{self.port}",
-            f"localhost:{self.port}",
-            f"[::1]:{self.port}",   # IPv6 loopback
-        }
-        self.allowed_origins = {
-            f"http://127.0.0.1:{self.port}",
-            f"http://localhost:{self.port}",
-            f"http://[::1]:{self.port}",   # IPv6 loopback
-        }
+        self.allowed_hosts = {f"127.0.0.1:{self.port}", f"localhost:{self.port}"}
+        self.allowed_origins = {f"http://127.0.0.1:{self.port}", f"http://localhost:{self.port}"}
 
     def server_bind(self):
         """Like ``HTTPServer.server_bind`` without ``getfqdn`` (a reverse DNS lookup that can take seconds)."""
@@ -532,22 +497,6 @@ class Handler(BaseHTTPRequestHandler):
         # 2. the method: GET/HEAD always; POST and DELETE only on specific write endpoints
         path, _, query = target.partition("?")
         if method not in ("GET", "HEAD"):
-            if method == "POST":
-                # RBAC pre-check for POST to API paths (before routing to specific handlers).
-                # Only run on paths that could match a real handler; unknown paths get 404 below.
-                if srv.registry is not None and path.startswith("/api/v1/") and path != "/api/v1/handoff":
-                    if not any(path.startswith(p) for p in _KNOWN_POST_PREFIXES):
-                        return send(error_response(404, "not_found"))
-                    _sent_post = headers.get("authorization", "")
-                    _given_post = _sent_post[7:] if _sent_post[:7].lower() == "bearer " else ""
-                    _role_post = srv.registry.lookup(_given_post)
-                    if _role_post is None:
-                        return send(error_response(401, "unauthorized",
-                                                   extra=(("WWW-Authenticate", "Bearer"),)))
-                    if not rbac.check_permission(_role_post, "POST", path):
-                        _req_post = rbac.min_role_for("POST", path)
-                        _body_post = json.dumps({"error": "forbidden", "required_role": _req_post}).encode("ascii")
-                        return send(build_response(403, _body_post))
             # inbox decision (only with --inbox)
             if srv.inbox is not None and method == "POST":
                 m = _DECISION_PATH.match(path)
@@ -555,13 +504,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._decision(srv, sock, m.group(1), query, headers, send)
                 if path == "/api/v1/inbox" or path.startswith("/api/v1/inbox/"):
                     return send(error_response(404, "not_found"))
-            # config write endpoints (only with --policy)
-            if srv.config is not None and method == "POST" and path in _CONFIG_POST_PATHS:
-                return self._config_post(srv, sock, path, query, headers, send)
             # manage write endpoints (only with --manage)
             if srv.manage is not None:
-                if method == "POST" and path == "/api/v1/replay":
-                    return self._replay_post(srv, sock, query, headers, send)
                 if method == "POST" and path == "/api/v1/manage/proposals":
                     return self._manage_propose(srv, sock, query, headers, send)
                 _m = _MANAGE_PROPOSAL_APPLY.match(path)
@@ -599,16 +543,7 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/api/") or path == "/api":
             sent = headers.get("authorization", "")
             given = sent[7:] if sent[:7].lower() == "bearer " else ""
-            if srv.registry is not None:
-                _role = srv.registry.lookup(given)
-                if _role is None:
-                    return send(error_response(401, "unauthorized", extra=(("WWW-Authenticate", "Bearer"),),
-                                               head_only=head_only))
-                if not rbac.check_permission(_role, method, path):
-                    _req = rbac.min_role_for(method, path)
-                    _body = json.dumps({"error": "forbidden", "required_role": _req}).encode("ascii")
-                    return send(build_response(403, _body, head_only=head_only))
-            elif not hmac.compare_digest(given.encode("latin-1", "replace"), srv.token):
+            if not hmac.compare_digest(given.encode("latin-1", "replace"), srv.token):
                 return send(error_response(401, "unauthorized", extra=(("WWW-Authenticate", "Bearer"),),
                                            head_only=head_only))
             if path == "/api/v1/stream":
@@ -622,8 +557,7 @@ class Handler(BaseHTTPRequestHandler):
             if _m:
                 return self._server_oauth_status(srv, _m.group(1), head_only, send)
             try:
-                body = api.route(srv.hub, srv.policy_json, path, query, srv.inbox, srv.config,
-                                 registry=srv.registry, token=given, policy=srv.policy)
+                body = api.route(srv.hub, srv.policy_json, path, query, srv.inbox)
             except api.ApiError as exc:
                 return send(error_response(exc.status, exc.code, head_only=head_only))
             except (ValueError, UnicodeError):                   # nothing ends without an answer
@@ -668,10 +602,7 @@ class Handler(BaseHTTPRequestHandler):
             return send(error_response(403, "forbidden"))
         sent = headers.get("authorization", "")
         given = sent[7:] if sent[:7].lower() == "bearer " else ""
-        if srv.registry is not None:
-            if srv.registry.lookup(given) is None:
-                return send(error_response(401, "unauthorized", extra=(("WWW-Authenticate", "Bearer"),)))
-        elif not hmac.compare_digest(given.encode("latin-1", "replace"), srv.token):
+        if not hmac.compare_digest(given.encode("latin-1", "replace"), srv.token):
             return send(error_response(401, "unauthorized", extra=(("WWW-Authenticate", "Bearer"),)))
         if headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
             return send(error_response(415, "unsupported_media_type"))
@@ -694,81 +625,6 @@ class Handler(BaseHTTPRequestHandler):
             inbox.decide(rid, doc["decision"])
         except DecisionError as exc:
             return send(error_response(_DECISION_STATUS.get(exc.code, 400), exc.code))
-        return send(build_response(200, b'{"ok":true}'))
-
-    def _config_post(self, srv: UIServer, sock: socket.socket, path: str, query: str, headers: dict, send) -> None:
-        """Any ``POST /api/v1/config/*`` endpoint (only with ``--policy``).
-
-        Shared security checks for all config write endpoints: own Origin, bearer token, JSON
-        content type, CSRF value, body size, body parse; then dispatches to the specific operation."""
-        config = srv.config
-        assert config is not None
-        host = headers.get("host", "").lower()
-        if headers.get("origin", "").lower() != f"http://{host}":
-            return send(error_response(403, "forbidden"))
-        sent = headers.get("authorization", "")
-        given = sent[7:] if sent[:7].lower() == "bearer " else ""
-        if srv.registry is not None:
-            if srv.registry.lookup(given) is None:
-                return send(error_response(401, "unauthorized", extra=(("WWW-Authenticate", "Bearer"),)))
-        elif not hmac.compare_digest(given.encode("latin-1", "replace"), srv.token):
-            return send(error_response(401, "unauthorized", extra=(("WWW-Authenticate", "Bearer"),)))
-        if headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
-            return send(error_response(415, "unsupported_media_type"))
-        if not hmac.compare_digest(headers.get("x-mwg-csrf", "").encode("latin-1", "replace"), config.csrf.encode("ascii")):
-            return send(error_response(403, "forbidden"))
-        length = headers.get("content-length", "")
-        if query or "transfer-encoding" in headers or not (length.isascii() and length.isdigit()) or \
-                len(length) > 6 or int(length) > MAX_CONFIG_POST:
-            return send(error_response(400, "bad_request"))
-        body = self._read_body(sock, int(length))
-        if body is None:
-            return
-        try:
-            doc = load_json(body)
-        except Exception:
-            return send(error_response(400, "bad_request"))
-        if not isinstance(doc, dict):
-            return send(error_response(400, "bad_request"))
-        try:
-            if path == "/api/v1/config/servers":
-                config.add_server(doc)
-            elif path == "/api/v1/config/servers/update":
-                config.update_server(doc)
-            elif path == "/api/v1/config/gateway":
-                config.update_gateway(doc)
-            elif path == "/api/v1/config/controls":
-                config.update_controls(doc)
-            elif path == "/api/v1/config/profiles":
-                config.add_profile(doc)
-            elif path == "/api/v1/config/profiles/update":
-                config.update_profile(doc)
-            elif path == "/api/v1/config/servers/delete":
-                config.delete_server(doc)
-            elif path == "/api/v1/config/profiles/delete":
-                config.delete_profile(doc)
-            elif path == "/api/v1/config/tools":
-                config.add_tool_policy(doc)
-            elif path == "/api/v1/config/tools/update":
-                config.update_tool_policy(doc)
-            elif path == "/api/v1/config/custom-clients":
-                clients = doc.get("clients")
-                if not isinstance(clients, list):
-                    return send(error_response(400, "bad_request"))
-                config.save_custom_clients(clients)
-            else:
-                return send(error_response(400, "bad_request"))
-        except ValueError as exc:
-            code = str(exc)
-            if code == "already_exists":
-                status = 409
-            elif code == "not_found":
-                status = 404
-            else:
-                status = 400
-            return send(error_response(status, code))
-        except OSError:
-            return send(error_response(500, "write_failed"))
         return send(build_response(200, b'{"ok":true}'))
 
     def _handoff(self, srv: UIServer, headers: dict, head_only: bool, send) -> None:
@@ -1033,35 +889,6 @@ class Handler(BaseHTTPRequestHandler):
             return send(build_response(200, json.dumps({"ok": False, "error": str(exc)}).encode()))
         except Exception as exc:
             return send(build_response(200, json.dumps({"ok": False, "error": str(exc)[:500]}).encode()))
-
-    def _replay_post(self, srv: UIServer, sock: socket.socket, query: str, headers: dict, send) -> None:
-        """POST /api/v1/replay: re-evaluate recent audit log events against the current policy.
-
-        Read-only: never connects to any MCP server.  Requires bearer token + CSRF + own Origin.
-        Body: ``{"limit": int, "event_ids": [str]}``.  Returns ``{"results": [...], "total": int}``."""
-        if not self._write_guards(srv, query, headers, send):
-            return
-        raw = self._get_body(sock, headers, MAX_PROBE_POST_BODY, send)
-        if raw is None:
-            return
-        try:
-            doc = json.loads(raw.decode("utf-8"))
-        except (ValueError, UnicodeError):
-            return send(error_response(400, "bad_request"))
-        if not isinstance(doc, dict):
-            return send(error_response(400, "bad_request"))
-        limit_raw = doc.get("limit", 200)
-        try:
-            limit = int(limit_raw)
-        except (TypeError, ValueError):
-            return send(error_response(400, "bad_request"))
-        if not (1 <= limit <= api._REPLAY_LIMIT):
-            limit = min(max(1, limit), api._REPLAY_LIMIT)
-        try:
-            body = api.replay_run(srv.hub, srv.policy, limit=limit)
-            return send(build_response(200, body))
-        except Exception:
-            return send(error_response(500, "internal"))
 
     def _server_delete(self, srv: UIServer, sock: socket.socket, name: str, query: str, headers: dict, send) -> None:
         """DELETE /api/v1/servers/<name>: propose a remove_server op (requires --manage and --policy)."""

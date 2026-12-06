@@ -127,21 +127,21 @@ function OAuthSection({ serverName, manageEnabled }: { serverName: string; manag
           {loading ? (
             <p className="text-sm text-muted-foreground">Lade …</p>
           ) : status === null || !status.has_token ? (
-            <p className="text-sm text-muted-foreground">No token stored.</p>
+            <p className="text-sm text-muted-foreground">Kein Token gespeichert.</p>
           ) : (
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
               <dt className="text-muted-foreground">Status</dt>
               <dd>
                 {status.expired ? (
-                  <span className="rounded-full px-2 py-0.5 text-[11px] font-medium bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300">expired</span>
+                  <span className="rounded-full px-2 py-0.5 text-[11px] font-medium bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300">abgelaufen</span>
                 ) : (
-                  <span className="rounded-full px-2 py-0.5 text-[11px] font-medium bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300">active</span>
+                  <span className="rounded-full px-2 py-0.5 text-[11px] font-medium bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300">aktiv</span>
                 )}
               </dd>
               {status.expires_at != null && (
                 <>
-                  <dt className="text-muted-foreground">Expires</dt>
-                  <dd className="text-xs">{new Date(status.expires_at * 1000).toLocaleString()}</dd>
+                  <dt className="text-muted-foreground">Läuft ab</dt>
+                  <dd className="text-xs">{new Date(status.expires_at * 1000).toLocaleString("de-DE")}</dd>
                 </>
               )}
               {status.scope != null && (
@@ -160,7 +160,7 @@ function OAuthSection({ serverName, manageEnabled }: { serverName: string; manag
               onClick={() => { void revoke(); }}
               className="self-start rounded-md border border-destructive/50 px-3 py-1.5 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
             >
-              {revoking ? "Revoking …" : "Revoke token"}
+              {revoking ? "Wird gelöscht …" : "Token löschen"}
             </button>
           )}
           {!status?.has_token && manageEnabled && (
@@ -171,7 +171,7 @@ function OAuthSection({ serverName, manageEnabled }: { serverName: string; manag
                   onClick={() => setLoginOpen(true)}
                   className="self-start rounded-md bg-foreground px-3 py-1.5 text-xs font-medium text-background"
                 >
-                  🔑 Log in
+                  🔑 Einloggen
                 </button>
               ) : (
                 <form onSubmit={(e) => { void handleLogin(e); }} className="flex flex-col gap-2">
@@ -247,11 +247,11 @@ function ToolTester({ serverName, tools }: { serverName: string; tools: PolicyTo
     try {
       parsed = JSON.parse(args);
     } catch {
-      setArgsError("Invalid JSON");
+      setArgsError("Ungültiges JSON");
       return;
     }
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-      setArgsError("Arguments must be a JSON object {}");
+      setArgsError("Argumente müssen ein JSON-Objekt sein {}");
       return;
     }
     setArgsError(null);
@@ -272,7 +272,7 @@ function ToolTester({ serverName, tools }: { serverName: string; tools: PolicyTo
 
   return (
     <section className="flex flex-col gap-2">
-      <h2 className="label-caps text-[15px] font-bold">Test tool</h2>
+      <h2 className="label-caps text-[15px] font-bold">Tool testen</h2>
       <Card>
         <CardContent className="flex flex-col gap-3">
           <div className="flex flex-col gap-1">
@@ -288,7 +288,7 @@ function ToolTester({ serverName, tools }: { serverName: string; tools: PolicyTo
             </select>
           </div>
           <div className="flex flex-col gap-1">
-            <label className="text-xs text-muted-foreground">Arguments (JSON)</label>
+            <label className="text-xs text-muted-foreground">Argumente (JSON)</label>
             <textarea
               value={args}
               onChange={(e) => setArgs(e.target.value)}
@@ -304,7 +304,7 @@ function ToolTester({ serverName, tools }: { serverName: string; tools: PolicyTo
             onClick={() => { void run(); }}
             className="self-start rounded-md bg-foreground px-3 py-1.5 text-xs font-medium text-background disabled:opacity-50"
           >
-            {running ? "Running …" : "Run"}
+            {running ? "Läuft …" : "Ausführen"}
           </button>
           {result !== null && (
             <div className={`rounded-md border p-3 ${result.ok ? "border-green-200 bg-green-50 dark:border-green-800 dark:bg-green-950/20" : "border-red-200 bg-red-50 dark:border-red-800 dark:bg-red-950/20"}`}>
@@ -330,20 +330,20 @@ export function ServerDetailPage({ d, serverName }: { d: Dashboard; serverName: 
     setLoading(true);
     void d.transport.policy()
       .then((pv) => { setPolicy(pv); setLoading(false); })
-      .catch(() => { setError("Could not load policy."); setLoading(false); });
+      .catch(() => { setError("Konnte Policy nicht laden."); setLoading(false); });
   }, [d.transport]);
 
   if (loading) return <CardSkeleton lines={6} />;
   if (error) return <p className="text-sm text-bad">{error}</p>;
-  if (!policy || !policy.known) return <p className="text-sm text-muted-foreground">No policy available.</p>;
+  if (!policy || !policy.known) return <p className="text-sm text-muted-foreground">Keine Policy verfügbar.</p>;
 
   const srv: PolicyServer | undefined = policy.servers.find((s) => s.name === serverName);
   if (!srv) return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center gap-2">
-        <a href="#/settings" className="text-sm text-muted-foreground hover:underline">Settings</a>
+        <a href="#/settings" className="text-sm text-muted-foreground hover:underline">Einstellungen</a>
       </div>
-      <p className="text-sm text-muted-foreground">Server "{serverName}" not found.</p>
+      <p className="text-sm text-muted-foreground">Server &bdquo;{serverName}&ldquo; nicht gefunden.</p>
     </div>
   );
 
@@ -354,7 +354,7 @@ export function ServerDetailPage({ d, serverName }: { d: Dashboard; serverName: 
     <div className="flex flex-col gap-4">
       {/* Breadcrumb */}
       <div className="flex items-center gap-2">
-        <a href="#/settings" className="text-sm text-muted-foreground hover:underline">Settings</a>
+        <a href="#/settings" className="text-sm text-muted-foreground hover:underline">Einstellungen</a>
       </div>
 
       {/* Header */}

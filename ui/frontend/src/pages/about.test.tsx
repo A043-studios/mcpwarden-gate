@@ -62,35 +62,6 @@ describe("about page", () => {
   });
 });
 
-describe("access section", () => {
-  it("renders an Access section with role badge when role is returned from health", async () => {
-    const r = await mount(() => Promise.resolve({ ok: true, version: "1", role: "admin" }));
-    const t = textOf(r.root);
-    expect(t).toContain(A.accessTitle);
-    expect(t).toContain(A.currentRole);
-    expect(t).toContain(A.roleAdmin);
-  });
-  it("shows approver role badge", async () => {
-    const r = await mount(() => Promise.resolve({ ok: true, version: "1", role: "approver" }));
-    expect(textOf(r.root)).toContain(A.roleApprover);
-  });
-  it("shows viewer role badge", async () => {
-    const r = await mount(() => Promise.resolve({ ok: true, version: "1", role: "viewer" }));
-    expect(textOf(r.root)).toContain(A.roleViewer);
-  });
-  it("shows unknown when role is absent from health response", async () => {
-    const r = await mount(() => Promise.resolve({ ok: true, version: "1" }));
-    expect(textOf(r.root)).toContain(A.roleUnknown);
-  });
-  it("shows all three role descriptions", async () => {
-    const r = await mount(() => Promise.resolve({ ok: true, version: "1", role: "admin" }));
-    const t = textOf(r.root);
-    expect(t).toContain(A.roleAdminDesc);
-    expect(t).toContain(A.roleApproverDesc);
-    expect(t).toContain(A.roleViewerDesc);
-  });
-});
-
 describe("license numbers", () => {
   const md = readFileSync(join(fileURLToPath(new URL("../../..", import.meta.url)), "THIRD_PARTY.md"), "utf8");
   it("agree with ui/THIRD_PARTY.md", () => {
