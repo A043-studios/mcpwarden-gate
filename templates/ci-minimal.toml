@@ -1,0 +1,41 @@
+# Template: ci-minimal
+# Use-case: CI pipeline — minimal tool set, pinning enforced, circuit breaker after 10 blocks
+# Risk level: low
+# Suitable for: Automated CI/CD pipelines, test runners, build agents
+#
+# Use this template for unattended CI runs where the tool set is small and known
+# in advance. Pinning prevents supply-chain drift between runs. The circuit breaker
+# terminates the session if the policy is violated repeatedly, preventing runaway jobs.
+
+[gateway]
+owner = "ci@yourcompany.example"
+egress_allow = ["registry.npmjs.org", "pypi.org", "files.pythonhosted.org", "github.com"]
+lockfile = "mcp.lock.json"
+audit_log = "audit.jsonl"
+max_calls = 50
+max_calls_per_tool = 10
+
+[controls]
+pinning = true
+least_privilege = true
+egress = true
+sanitise = true
+flow = false
+approval = "stamp"
+outbound_filter = true
+circuit_breaker = true
+
+# ---------- servers ----------
+# [servers.filesystem]
+# command = ["npx", "-y", "@modelcontextprotocol/server-filesystem", "/workspace"]
+# trust = "internal"
+
+# [servers.filesystem.tools.read_file]
+# effect = "none"
+
+# [servers.filesystem.tools.write_file]
+# effect = "state"
+
+# ---------- profiles ----------
+# [profiles.ci]
+# allow = ["filesystem.read_file", "filesystem.write_file"]

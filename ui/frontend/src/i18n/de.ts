@@ -14,6 +14,7 @@ export const de = {
     playground: "Tool Playground",
     "policy-dryrun": "Policy Dry-Run",
     cost: "Cost Tracking",
+    templates: "Policy Templates",
     inboxOpen: "open requests:",
     open: "Open menu", close: "Close menu", collapse: "Collapse sidebar",
   },
@@ -47,6 +48,7 @@ export const de = {
     about: "About", session: "Session", setup: "Setup", service: "Run as service",
     playground: "Tool Playground", "policy-dryrun": "Policy Dry-Run",
     cost: "Cost Tracking",
+    templates: "Policy Templates",
   },
   costPage: {
     intro: "Estimated token usage and API cost per tool and session, computed from audit log data.",
@@ -692,6 +694,19 @@ export const de = {
     noteReplacePaths: "Replace placeholder paths with absolute paths before using.",
     copyBtn: "Copy",
     copied: "Copied",
+  },
+  templatesPage: {
+    title: "Policy Templates",
+    lead: "Ready-to-use gateway.toml templates for common scenarios. Copy a template, adjust the placeholders, and save as gateway.toml.",
+    applyHint: "To apply a template: cp templates/<name>.toml gateway.toml — then edit the placeholders and restart mcpwarden-gate.",
+    copyButton: "Copy TOML",
+    copiedButton: "Copied",
+    previewButton: "Preview",
+    hideButton: "Hide",
+    riskPrefix: "Risk:",
+    riskLow: "low",
+    riskMedium: "medium",
+    riskHigh: "high",
   },
 } as const;
 

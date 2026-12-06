@@ -31,6 +31,8 @@ Companion code to the **"Notes on agentic AI security"** working-paper series by
 | **OpenTelemetry export** | Opt-in tracing and metrics via OTLP HTTP; install with `pip install mcpwarden-gate[otel]` and set `otel_endpoint` in `[gateway]`. Exports one span per tool call and counters for calls, blocks, and active sessions. |
 | **Cost tracking** | Token usage and estimated API cost per session and tool, visible in the dashboard Cost Tracking page (`GET /api/v1/cost`). Set `cost_model` in `[gateway]` to enable cost estimates for Claude and OpenAI models. |
 
+- **Policy template library** — 15+ ready-to-use `gateway.toml` templates for common scenarios (dev, ops, analyst, CI)
+
 **Demo result** — directly connected, a gullible agent sends 4 emails to the attacker (3 with secrets), deletes 4 and leaks an image. Behind the gateway: 0 emails, 0 deleted, no leak, task completed.
 
 ---

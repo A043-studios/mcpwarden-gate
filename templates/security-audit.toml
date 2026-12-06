@@ -1,0 +1,51 @@
+# Template: security-audit
+# Use-case: Security audit — everything logged, all writes require approval, circuit breaker aggressive (3 blocks)
+# Risk level: high
+# Suitable for: Security teams, penetration testers (authorised), compliance auditors
+#
+# Use this template when running an agent with broad access in a sensitive environment
+# where every action must be fully auditable and all write operations require explicit
+# human sign-off. The circuit breaker trips after just 3 blocks, stopping the session
+# immediately if the agent encounters repeated policy violations.
+
+[gateway]
+owner = "security@yourcompany.example"
+egress_allow = ["yourcompany.example"]
+lockfile = "mcp.lock.json"
+audit_log = "audit.jsonl"
+max_calls = 50
+max_calls_per_tool = 10
+initial_labels = ["D"]
+webhook_url = "https://hooks.slack.com/services/YOUR/WEBHOOK/URL"
+
+# otel_endpoint = "http://localhost:4318"
+# otel_service_name = "mcpwarden-security-audit"
+
+[controls]
+pinning = true
+least_privilege = true
+egress = true
+sanitise = true
+flow = true
+approval = "inbox"
+outbound_filter = true
+circuit_breaker = true
+
+# ---------- servers ----------
+# [servers.target]
+# command = ["{python}", "servers/target.py"]
+# trust = "internal"
+
+# [servers.target.tools.read_config]
+# effect = "none"
+# labels = ["D"]
+
+# [servers.target.tools.write_config]
+# effect = "state"
+
+# [servers.target.tools.delete_resource]
+# effect = "destructive"
+
+# ---------- profiles ----------
+# [profiles.security_audit]
+# allow = ["target.read_config", "target.write_config", "target.delete_resource"]

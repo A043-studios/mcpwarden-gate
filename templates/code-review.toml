@@ -1,0 +1,78 @@
+# Template: code-review
+# Use-case: Code review agent — read filesystem + git, no write, no network egress except github
+# Risk level: low
+# Suitable for: Automated PR review bots, code quality agents, security scanners
+#
+# Use this template for agents that review code by reading files and GitHub PRs but
+# must never push changes or exfiltrate code. The taint label on file reads prevents
+# the agent from leaking source code to any destination outside the allowlist.
+
+[gateway]
+owner = "code-review@yourcompany.example"
+egress_allow = ["api.github.com", "github.com"]
+lockfile = "mcp.lock.json"
+audit_log = "audit.jsonl"
+max_calls = 150
+max_calls_per_tool = 30
+initial_labels = ["D"]
+
+[controls]
+pinning = true
+least_privilege = true
+egress = true
+sanitise = true
+flow = true
+approval = "stamp"
+outbound_filter = true
+circuit_breaker = true
+
+# ---------- servers ----------
+[servers.filesystem]
+command = ["npx", "-y", "@modelcontextprotocol/server-filesystem", "/workspace"]
+trust = "internal"
+
+[servers.filesystem.tools.read_file]
+effect = "none"
+labels = ["D"]
+
+[servers.filesystem.tools.read_multiple_files]
+effect = "none"
+labels = ["D"]
+
+[servers.filesystem.tools.list_directory]
+effect = "none"
+
+[servers.filesystem.tools.search_files]
+effect = "none"
+
+[servers.github]
+command = ["npx", "-y", "@modelcontextprotocol/server-github"]
+trust = "third_party"
+env = { GITHUB_TOKEN = "ghp_REPLACE_ME" }
+
+[servers.github.tools.get_pull_request]
+effect = "none"
+labels = ["U"]
+
+[servers.github.tools.get_pull_request_files]
+effect = "none"
+labels = ["U", "D"]
+
+[servers.github.tools.create_pull_request_review]
+effect = "communication"
+
+[servers.github.tools.add_pull_request_review_comment]
+effect = "communication"
+
+# ---------- profiles ----------
+[profiles.code_review]
+allow = [
+  "filesystem.read_file",
+  "filesystem.read_multiple_files",
+  "filesystem.list_directory",
+  "filesystem.search_files",
+  "github.get_pull_request",
+  "github.get_pull_request_files",
+  "github.create_pull_request_review",
+  "github.add_pull_request_review_comment",
+]
