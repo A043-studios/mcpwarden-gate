@@ -37,6 +37,7 @@ import { CostPage } from "@/pages/cost";
 import { TemplatesPage } from "@/pages/templates";
 import { PiiPage } from "@/pages/pii";
 import { ReplayPage } from "@/pages/replay";
+import { PolicyEditorPage } from "@/pages/policy-editor";
 
 function Page({ d, route }: { d: Dashboard; route: Route }) {
   switch (route.id) {
@@ -49,6 +50,7 @@ function Page({ d, route }: { d: Dashboard; route: Route }) {
     case "approvals": return <ApprovalsPage d={d} />;
     case "quarantine": return <QuarantinePage d={d} />;
     case "policy": return <PolicyPage d={d} />;
+    case "policy-editor": return <PolicyEditorPage d={d} />;
     case "servers": return <ServersPage d={d} />;
     case "clients": return <ClientsPage d={d} />;
     case "compliance": return <CompliancePage d={d} />;

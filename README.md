@@ -33,7 +33,11 @@ Companion code to the **"Notes on agentic AI security"** working-paper series by
 
 - **PII detector** — scans tool arguments for SSNs, credit cards, API keys, and other sensitive patterns before forwarding; configurable log-or-block action
 - **Policy template library** — 15+ ready-to-use `gateway.toml` templates for common scenarios (dev, ops, analyst, CI)
+<<<<<<< HEAD
 - **Replay & simulation** — re-evaluate historical tool calls against the current policy to surface decisions that would change
+=======
+- **Policy visual editor** — form-based GUI for toggling controls, setting thresholds, and managing profiles without editing TOML
+>>>>>>> origin/main
 
 **Demo result** — directly connected, a gullible agent sends 4 emails to the attacker (3 with secrets), deletes 4 and leaks an image. Behind the gateway: 0 emails, 0 deleted, no leak, task completed.
 
@@ -417,6 +421,13 @@ The token is printed by `mcpwarden-ui` at startup in the `#t=…` fragment of th
 | Tools, resources, prompts, logging through the gateway | Yes — same controls apply |
 | Servers that require OAuth | No — static tokens only |
 | AI clients that connect to a URL (some web-chat connectors) | No — client side is stdio only |
+
+---
+
+## Client SDKs
+
+- **Python**: `pip install mcpwarden-client` (see [`sdk/python/`](sdk/python/))
+- **TypeScript**: `npm install @mcpwarden/client` (see [`sdk/typescript/`](sdk/typescript/))
 
 ---
 
