@@ -310,7 +310,10 @@ def init(a, policy_given: bool) -> int:
     except OSError as exc:
         print(f"mcpwarden-gate init: cannot write {_safe(policy_out)}: {_safe(exc)}", file=sys.stderr)
         return 2
-    stdio_names = [s["name"] for s in res.servers if s.get("kind") == "stdio"]
+    # Exclude the gateway itself — it won't appear in the generated policy
+    stdio_names = [s["name"] for s in res.servers
+                   if s.get("kind") == "stdio" and not sc.is_gateway(
+                       sc.prog_name(s["command"][0]) if s.get("command") else "", s.get("command", [])[1:])]
     status_file = sys.stderr if getattr(a, "format", "text") == "json" else sys.stdout
     print(f"\nmcpwarden-gate init: policy written to {_safe(policy_out)}", file=status_file)
     if stdio_names:
@@ -361,6 +364,22 @@ def add(a, policy: Policy, confirm_fn: "Callable[[str], bool] | None" = None) ->
               + ", ".join(_safe(h) for h in hints)
               + "\n  (not set now — the gateway will start but those tools may fail)",
               file=sys.stderr)
+    # Warn about P001 (unpinned package) and P002 (auto-install) even with --yes
+    srv_obj = policy.servers[name]
+    if srv_obj.command:
+        from . import scan as _sc
+        from .scan import prog_name, resolve, expand
+        try:
+            toks, _ = resolve(expand(srv_obj.command))
+            prog = prog_name(toks[0]) if toks else ""
+            pkg_issues = _sc._package_check(prog, toks[1:] if toks else [])
+            for pid, sev, evidence, _ in pkg_issues:
+                label = "SECURITY WARNING" if sev == "high" else "warning"
+                print(f"\n{label} [{pid}]: {_sc.RULES[pid][1]}\n  evidence: {_safe(evidence)}", file=sys.stderr)
+            if pkg_issues and getattr(a, "yes", False):
+                print("  (--yes is set — pinning anyway; consider pinning an exact version)", file=sys.stderr)
+        except Exception:
+            pass
     if getattr(a, "yes", False):
         confirmed = True
     else:

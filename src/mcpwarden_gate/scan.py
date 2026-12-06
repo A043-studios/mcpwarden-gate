@@ -1925,8 +1925,18 @@ def suggest_policy(res: Result) -> tuple[str, int]:
          "# egress_allow: domains data may leave to (emails, URLs in tool arguments) — add your own",
          'egress_allow = ["yourcompany.example"]',
          'lockfile = "mcp.lock.json"',
-         'audit_log = "audit/"', 'initial_labels = ["D"]', ""]
-    stdio = sorted((e for e in res.entries if e.kind == "stdio" and e.policy_cmd),
+         'audit_log = "audit.jsonl"', 'initial_labels = ["D"]', ""]
+    def _is_own_program(e) -> bool:
+        """True when the entry's start command is mcpwarden-gate/mcp itself."""
+        if not e.policy_cmd:
+            return False
+        try:
+            toks, _ = resolve(expand(e.policy_cmd))
+        except Exception:
+            return False
+        return bool(toks) and is_gateway(prog_name(toks[0]), toks[1:])
+
+    stdio = sorted((e for e in res.entries if e.kind == "stdio" and e.policy_cmd and not _is_own_program(e)),
                    key=lambda e: (e.cfg, e.name, e.scope, e.policy_cmd))
     remote = sorted((e for e in res.entries if e.kind == "remote"), key=lambda e: (e.cfg, e.name, e.scope, e.masked_url or ""))
     done: set[tuple[str, ...]] = set()

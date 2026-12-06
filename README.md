@@ -98,6 +98,8 @@ Add this to your MCP client config. `--profile` controls which tools the AI is a
 
 After any server update: `mcpwarden-gate update myserver` — it shows what changed and asks before locking the new state.
 
+> **claude.ai limitation:** claude.ai Projects and Artifacts use server-side connector integrations that bypass the local gateway. The gateway works with any client that launches it as a local stdio MCP server (Claude Desktop, Claude Code, Cursor, VS Code, custom agents). It cannot intercept cloud-to-cloud MCP connections.
+
 ---
 
 ## Dashboard
@@ -123,6 +125,49 @@ mcpwarden-ui --policy gateway.toml --viewer-token "$MCPWARDEN_VIEWER_TOKEN"
 echo "$MCPWARDEN_VIEWER_TOKEN" > ~/.mcpwarden_viewer_token
 chmod 600 ~/.mcpwarden_viewer_token
 mcpwarden-ui --policy gateway.toml --viewer-token "$(cat ~/.mcpwarden_viewer_token)"
+```
+
+**Run as a background service:**
+
+macOS (launchd) — save as `~/Library/LaunchAgents/xyz.a043.mcpwarden-ui.plist`:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>xyz.a043.mcpwarden-ui</string>
+  <key>ProgramArguments</key><array>
+    <string>/path/to/mcpwarden-ui</string>
+    <string>--policy</string><string>/path/to/gateway.toml</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardOutPath</key><string>/tmp/mcpwarden-ui.log</string>
+  <key>StandardErrorPath</key><string>/tmp/mcpwarden-ui.err</string>
+</dict></plist>
+```
+
+```bash
+launchctl load ~/Library/LaunchAgents/xyz.a043.mcpwarden-ui.plist
+```
+
+Linux (systemd user unit) — save as `~/.config/systemd/user/mcpwarden-ui.service`:
+
+```ini
+[Unit]
+Description=mcpwarden-ui dashboard
+After=network.target
+
+[Service]
+ExecStart=/path/to/mcpwarden-ui --policy /path/to/gateway.toml
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
+```
+
+```bash
+systemctl --user enable --now mcpwarden-ui
 ```
 
 ---
