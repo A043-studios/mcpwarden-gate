@@ -125,6 +125,7 @@ _KNOWN_POST_PREFIXES: tuple[str, ...] = (
     "/api/v1/manage/",
     "/api/v1/servers/",
     "/api/v1/policy/",
+    "/api/v1/replay",
 )
 
 
@@ -559,6 +560,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._config_post(srv, sock, path, query, headers, send)
             # manage write endpoints (only with --manage)
             if srv.manage is not None:
+                if method == "POST" and path == "/api/v1/replay":
+                    return self._replay_post(srv, sock, query, headers, send)
                 if method == "POST" and path == "/api/v1/manage/proposals":
                     return self._manage_propose(srv, sock, query, headers, send)
                 _m = _MANAGE_PROPOSAL_APPLY.match(path)
@@ -620,7 +623,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._server_oauth_status(srv, _m.group(1), head_only, send)
             try:
                 body = api.route(srv.hub, srv.policy_json, path, query, srv.inbox, srv.config,
-                                 registry=srv.registry, token=given)
+                                 registry=srv.registry, token=given, policy=srv.policy)
             except api.ApiError as exc:
                 return send(error_response(exc.status, exc.code, head_only=head_only))
             except (ValueError, UnicodeError):                   # nothing ends without an answer
@@ -1030,6 +1033,35 @@ class Handler(BaseHTTPRequestHandler):
             return send(build_response(200, json.dumps({"ok": False, "error": str(exc)}).encode()))
         except Exception as exc:
             return send(build_response(200, json.dumps({"ok": False, "error": str(exc)[:500]}).encode()))
+
+    def _replay_post(self, srv: UIServer, sock: socket.socket, query: str, headers: dict, send) -> None:
+        """POST /api/v1/replay: re-evaluate recent audit log events against the current policy.
+
+        Read-only: never connects to any MCP server.  Requires bearer token + CSRF + own Origin.
+        Body: ``{"limit": int, "event_ids": [str]}``.  Returns ``{"results": [...], "total": int}``."""
+        if not self._write_guards(srv, query, headers, send):
+            return
+        raw = self._get_body(sock, headers, MAX_PROBE_POST_BODY, send)
+        if raw is None:
+            return
+        try:
+            doc = json.loads(raw.decode("utf-8"))
+        except (ValueError, UnicodeError):
+            return send(error_response(400, "bad_request"))
+        if not isinstance(doc, dict):
+            return send(error_response(400, "bad_request"))
+        limit_raw = doc.get("limit", 200)
+        try:
+            limit = int(limit_raw)
+        except (TypeError, ValueError):
+            return send(error_response(400, "bad_request"))
+        if not (1 <= limit <= api._REPLAY_LIMIT):
+            limit = min(max(1, limit), api._REPLAY_LIMIT)
+        try:
+            body = api.replay_run(srv.hub, srv.policy, limit=limit)
+            return send(build_response(200, body))
+        except Exception:
+            return send(error_response(500, "internal"))
 
     def _server_delete(self, srv: UIServer, sock: socket.socket, name: str, query: str, headers: dict, send) -> None:
         """DELETE /api/v1/servers/<name>: propose a remove_server op (requires --manage and --policy)."""

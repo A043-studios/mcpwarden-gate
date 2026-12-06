@@ -64,6 +64,7 @@ Dates are intentionally omitted — the working-paper series sets the actual rel
 
 | Item | What it does |
 |---|---|
+| **Replay & simulation** | Re-evaluate historical tool calls against the current policy to surface decisions that would change — **Shipped** |
 | **Kubernetes sidecar** | Helm chart, K8s-native sidecar pattern for agent pods |
 | **MCP server marketplace** | Verified lock files for well-known MCP servers (filesystem, github, postgres, …) |
 | **Policy AI assistant** | "Suggest a policy for my use-case" — natural-language policy generation |

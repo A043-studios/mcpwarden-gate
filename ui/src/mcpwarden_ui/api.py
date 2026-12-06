@@ -562,6 +562,97 @@ class ConfigService:
         return []
 
 
+_REPLAY_LIMIT = 500        # hard cap on events replayed per request
+
+
+def _load_replay_rows(log_path, limit: int) -> list[dict]:
+    """Return the last *limit* call events from the flat audit log at *log_path*."""
+    rows: list[dict] = []
+    try:
+        with open(log_path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(row, dict):
+                    continue
+                if row.get("event") not in ("call_allowed", "call_blocked", "call_unknown", "call_failed"):
+                    continue
+                if not row.get("tool"):
+                    continue
+                rows.append(row)
+                # Keep a rolling window to avoid unbounded memory use.
+                if len(rows) > limit * 2:
+                    rows = rows[-limit:]
+    except OSError:
+        pass
+    return rows[-limit:]
+
+
+def _normalise_for_replay(row: dict) -> dict:
+    """Turn a raw audit log row into the dict expected by ``replay_event``."""
+    event_type = str(row.get("event", ""))
+    if event_type == "call_allowed":
+        original = "allow"
+    elif event_type in ("call_blocked", "call_denied"):
+        original = "deny"
+    elif event_type == "approval_requested":
+        original = "approve"
+    else:
+        original = str(row.get("decision") or "unknown")
+    # Use labels_before (the state when the call was decided) if available.
+    labels = row.get("labels_before") or row.get("labels") or []
+    return {
+        "tool": str(row.get("tool", "")),
+        "arguments": {},        # audit log stores only arg names and a hash, not values
+        "session": str(row.get("session_id", "")),
+        "labels": labels,
+        "profile": str(row.get("profile") or "default"),
+        "original_decision": original,
+        "ts": row.get("ts", 0),
+    }
+
+
+def replay_run(hub: "Hub", policy, limit: int = 200) -> bytes:
+    """Body of ``POST /api/v1/replay``: replay the last *limit* call events.
+
+    *policy* is the loaded ``mcpwarden_gate.config.Policy`` object; without it this
+    returns an empty result list rather than raising.
+    """
+    from mcpwarden_gate import replay as _replay_mod
+    limit = min(max(1, int(limit)), _REPLAY_LIMIT)
+    if policy is None:
+        return dumps({"results": [], "total": 0})
+    rows = _load_replay_rows(hub.tail.path, limit)
+    normalised = [_normalise_for_replay(r) for r in rows]
+    results = _replay_mod.replay_events(normalised, policy)
+    for i, r in enumerate(results):
+        if i < len(normalised):
+            r["ts"] = normalised[i]["ts"]
+            r["session"] = normalised[i]["session"]
+    return dumps({"results": results, "total": len(results)})
+
+
+def replay_summary(hub: "Hub", policy, limit: int = 500) -> bytes:
+    """Body of ``GET /api/v1/replay/summary``: aggregate stats over the last *limit* events."""
+    from mcpwarden_gate import replay as _replay_mod
+    limit = min(max(1, int(limit)), _REPLAY_LIMIT)
+    if policy is None:
+        return dumps({"total": 0, "changed": 0, "would_block": 0, "would_allow": 0})
+    rows = _load_replay_rows(hub.tail.path, limit)
+    normalised = [_normalise_for_replay(r) for r in rows]
+    results = _replay_mod.replay_events(normalised, policy)
+    total = len(results)
+    changed = sum(1 for r in results if r["changed"])
+    would_block = sum(1 for r in results if r["replay_decision"] == "deny")
+    would_allow = sum(1 for r in results if r["replay_decision"] == "allow")
+    return dumps({"total": total, "changed": changed, "would_block": would_block, "would_allow": would_allow})
+
+
 def _pii_events(log_path) -> bytes:
     """Read the audit log and return the last 200 pii_detected events, newest first."""
     events: list[dict] = []
@@ -968,7 +1059,7 @@ def _query(raw: str) -> dict[str, str]:
 
 
 def route(hub: Hub, policy_json: bytes, path: str, query: str, inbox=None, config: ConfigService | None = None,
-          registry=None, token: str = "") -> bytes:
+          registry=None, token: str = "", policy=None) -> bytes:
     """The JSON body for ``path`` (below ``/api/v1``); raises ``ApiError``. ``inbox`` is the ``InboxService`` of
     ``--inbox``; without it the inbox paths do not exist. ``config`` is the ``ConfigService`` of ``--policy``.
     ``registry`` and ``token`` are used to include the caller's RBAC role in the ``/health`` response."""
@@ -1059,6 +1150,8 @@ def route(hub: Hub, policy_json: bytes, path: str, query: str, inbox=None, confi
         return dumps(report)
     if path == "/api/v1/pii-events":
         return _pii_events(hub.tail.path)
+    if path == "/api/v1/replay/summary":
+        return replay_summary(hub, policy)
     if path.startswith("/api/v1/sessions/"):
         sid = path[len("/api/v1/sessions/"):]
         if not (_SID.match(sid) or sid == "n1"):
