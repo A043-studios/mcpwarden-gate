@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "servers": {
+    "postgres": {
+      "command": ["npx", "-y", "@modelcontextprotocol/server-postgres@2.0.1"],
+      "tools": ["query"],
+      "hash": "sha256:505ff151e09e4abb25a421353c03fa0ef8e108fe7a78caf71f38dc6f337814a0"
+    }
+  }
+}

@@ -1,0 +1,12 @@
+[
+  {"name": "filesystem", "package": "@modelcontextprotocol/server-filesystem", "version": "2.0.2", "toolCount": 7, "risk": "medium", "category": "storage"},
+  {"name": "github", "package": "@modelcontextprotocol/server-github", "version": "2.0.0", "toolCount": 9, "risk": "high", "category": "storage"},
+  {"name": "postgres", "package": "@modelcontextprotocol/server-postgres", "version": "2.0.1", "toolCount": 1, "risk": "high", "category": "database"},
+  {"name": "sqlite", "package": "@modelcontextprotocol/server-sqlite", "version": "0.6.2", "toolCount": 6, "risk": "medium", "category": "database"},
+  {"name": "brave-search", "package": "@modelcontextprotocol/server-brave-search", "version": "0.6.2", "toolCount": 2, "risk": "low", "category": "search"},
+  {"name": "fetch", "package": "@modelcontextprotocol/server-fetch", "version": "2.0.0", "toolCount": 1, "risk": "medium", "category": "search"},
+  {"name": "memory", "package": "@modelcontextprotocol/server-memory", "version": "2.0.1", "toolCount": 9, "risk": "low", "category": "storage"},
+  {"name": "puppeteer", "package": "@modelcontextprotocol/server-puppeteer", "version": "0.6.4", "toolCount": 7, "risk": "high", "category": "browser"},
+  {"name": "slack", "package": "@modelcontextprotocol/server-slack", "version": "2.0.1", "toolCount": 8, "risk": "high", "category": "communication"},
+  {"name": "google-maps", "package": "@modelcontextprotocol/server-google-maps", "version": "2.0.1", "toolCount": 7, "risk": "low", "category": "mapping"}
+]

@@ -1,0 +1,12 @@
+[servers.brave-search]
+command = ["npx", "-y", "@modelcontextprotocol/server-brave-search@0.6.2"]
+trust = "third_party"
+env = { BRAVE_API_KEY = "BSA_REPLACE_ME" }
+
+[servers.brave-search.tools.brave_web_search]
+effect = "none"
+labels = ["U"]
+
+[servers.brave-search.tools.brave_local_search]
+effect = "none"
+labels = ["U"]

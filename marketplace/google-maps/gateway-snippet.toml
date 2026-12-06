@@ -1,0 +1,26 @@
+[servers.google-maps]
+command = ["npx", "-y", "@modelcontextprotocol/server-google-maps@2.0.1"]
+trust = "third_party"
+env = { GOOGLE_MAPS_API_KEY = "REPLACE_ME" }
+
+[servers.google-maps.tools.maps_geocode]
+effect = "none"
+
+[servers.google-maps.tools.maps_reverse_geocode]
+effect = "none"
+
+[servers.google-maps.tools.maps_search_places]
+effect = "none"
+labels = ["U"]
+
+[servers.google-maps.tools.maps_place_details]
+effect = "none"
+
+[servers.google-maps.tools.maps_distance_matrix]
+effect = "none"
+
+[servers.google-maps.tools.maps_elevation]
+effect = "none"
+
+[servers.google-maps.tools.maps_directions]
+effect = "none"

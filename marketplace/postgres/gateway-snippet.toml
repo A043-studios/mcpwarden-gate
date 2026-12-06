@@ -1,0 +1,7 @@
+[servers.postgres]
+command = ["npx", "-y", "@modelcontextprotocol/server-postgres@2.0.1", "postgresql://user:pass@localhost/dbname"]
+trust = "internal"
+
+[servers.postgres.tools.query]
+effect = "none"
+labels = ["D"]

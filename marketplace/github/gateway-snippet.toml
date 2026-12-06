@@ -1,0 +1,31 @@
+[servers.github]
+command = ["npx", "-y", "@modelcontextprotocol/server-github@2.0.0"]
+trust = "third_party"
+env = { GITHUB_TOKEN = "ghp_REPLACE_ME" }
+
+[servers.github.tools.create_or_update_file]
+effect = "state"
+
+[servers.github.tools.search_repositories]
+effect = "none"
+
+[servers.github.tools.get_file_contents]
+effect = "none"
+
+[servers.github.tools.push_files]
+effect = "state"
+
+[servers.github.tools.create_issue]
+effect = "communication"
+
+[servers.github.tools.create_pull_request]
+effect = "state"
+
+[servers.github.tools.list_commits]
+effect = "none"
+
+[servers.github.tools.list_issues]
+effect = "none"
+
+[servers.github.tools.fork_repository]
+effect = "state"

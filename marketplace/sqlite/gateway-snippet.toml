@@ -1,0 +1,22 @@
+[servers.sqlite]
+command = ["npx", "-y", "@modelcontextprotocol/server-sqlite@0.6.2", "/path/to/database.db"]
+trust = "internal"
+
+[servers.sqlite.tools.read_query]
+effect = "none"
+labels = ["D"]
+
+[servers.sqlite.tools.write_query]
+effect = "state"
+
+[servers.sqlite.tools.create_table]
+effect = "state"
+
+[servers.sqlite.tools.list_tables]
+effect = "none"
+
+[servers.sqlite.tools.describe_table]
+effect = "none"
+
+[servers.sqlite.tools.append_insight]
+effect = "state"

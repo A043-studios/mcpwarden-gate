@@ -38,6 +38,8 @@ import { TemplatesPage } from "@/pages/templates";
 import { PiiPage } from "@/pages/pii";
 import { ReplayPage } from "@/pages/replay";
 import { PolicyEditorPage } from "@/pages/policy-editor";
+import { MarketplacePage } from "@/pages/marketplace";
+import { SiemPage } from "@/pages/siem";
 
 function Page({ d, route }: { d: Dashboard; route: Route }) {
   switch (route.id) {
@@ -67,6 +69,8 @@ function Page({ d, route }: { d: Dashboard; route: Route }) {
     case "cost": return <CostPage />;
     case "pii": return <PiiPage d={d} />;
     case "replay": return <ReplayPage d={d} />;
+    case "marketplace": return <MarketplacePage />;
+    case "siem": return <SiemPage d={d} />;
   }
 }
 
