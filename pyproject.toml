@@ -33,6 +33,10 @@ Documentation = "https://www.a043.xyz/mcpwarden"
 [project.optional-dependencies]
 dev = ["pytest>=8", "mcp>=2"]
 ui  = ["mcpwarden-ui"]
+otel = [
+    "opentelemetry-sdk>=1.20",
+    "opentelemetry-exporter-otlp-proto-http>=1.20",
+]
 
 [project.scripts]
 mcpwarden-gate = "mcpwarden_gate.__main__:main"

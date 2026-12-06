@@ -12,6 +12,10 @@ initial_labels = ["D"]                     # the request and the system prompt a
 # Optional: fire a webhook on blocks, quarantine, circuit-breaker
 # webhook_url = "https://hooks.slack.com/services/YOUR/WEBHOOK/URL"
 
+# Optional: OpenTelemetry export (install with: pip install mcpwarden-gate[otel])
+# otel_endpoint = "http://localhost:4318"
+# otel_service_name = "mcpwarden-gate"
+
 [controls]                                 # all on; ablation.py switches them off one by one
 pinning = true
 least_privilege = true

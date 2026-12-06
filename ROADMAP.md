@@ -35,7 +35,7 @@ Dates are intentionally omitted — the working-paper series sets the actual rel
 | Item | What it does |
 |---|---|
 | **Windows full support** | Sandbox fallback for Windows, complete test-suite on Windows CI |
-| **OpenTelemetry export** | OTEL traces and metrics for Datadog, Grafana, Jaeger |
+| **OpenTelemetry export** | OTEL traces and metrics for Datadog, Grafana, Jaeger — shipped, install mcpwarden-gate[otel] |
 | **Alert webhooks** | Slack / generic webhook on policy violation, quarantine event, circuit-breaker trip |
 | **Homebrew + Winget packaging** | `brew install mcpwarden-gate` / `winget install mcpwarden-gate` |
 | **Actionable block messages** | When a call is blocked, the reason includes the exact gateway.toml change that would allow it |

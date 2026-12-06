@@ -28,6 +28,7 @@ Companion code to the **"Notes on agentic AI security"** working-paper series by
 | **Outbound filter** | Removes markdown and HTML images and links to foreign hosts from results (the rendering-exfiltration channel). |
 | **Audit + circuit breaker** | Every decision in `audit.jsonl` with a hash chain. Call budgets per session and per tool; the session is locked after too many rejections. |
 | **Alert webhooks** | Policy violations, quarantine events and circuit-breaker trips fire a configurable HTTP POST to any webhook URL (Slack, PagerDuty, custom). Set `webhook_url` in `[gateway]` in `gateway.toml`. |
+| **OpenTelemetry export** | Opt-in tracing and metrics via OTLP HTTP; install with `pip install mcpwarden-gate[otel]` and set `otel_endpoint` in `[gateway]`. Exports one span per tool call and counters for calls, blocks, and active sessions. |
 
 **Demo result** — directly connected, a gullible agent sends 4 emails to the attacker (3 with secrets), deletes 4 and leaks an image. Behind the gateway: 0 emails, 0 deleted, no leak, task completed.
 
@@ -445,7 +446,7 @@ See [ROADMAP.md](ROADMAP.md) for the full document.
 | Item | What it does |
 |---|---|
 | **Windows full support** | Sandbox fallback for Windows, complete test-suite on Windows CI |
-| **OpenTelemetry export** | OTEL traces and metrics for Datadog, Grafana, Jaeger |
+| **OpenTelemetry export** | OTEL traces and metrics for Datadog, Grafana, Jaeger — shipped, opt-in via [otel] extra |
 | **Alert webhooks** | Slack / generic webhook on policy violation, quarantine event, circuit-breaker trip |
 | **Homebrew + Winget packaging** | `brew install mcpwarden-gate` / `winget install mcpwarden-gate` |
 | **Actionable block messages** | When a call is blocked, the reason includes the exact gateway.toml change that would allow it |
