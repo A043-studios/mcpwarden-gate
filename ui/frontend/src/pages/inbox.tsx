@@ -46,7 +46,7 @@ function Destinations({ req }: { req: InboxRequest }) {
       {total > 20 ? <p role="alert" className="rounded-md border border-bad/40 bg-bad-bg px-3 py-2 text-sm text-bad">{I.destWarn(total)}</p> : null}
       <ul className="flex flex-col gap-1 text-sm">
         {rows.map((x, i) => (
-          <li key={`${i}:${x.host}:${x.raw}`} className="[overflow-wrap:anywhere]">
+          <li key={`${i}:${x.host}:${x.raw}`} className="break-all [overflow-wrap:anywhere]">
             <code>{x.host || x.effective || x.raw}</code>
             {foreign.has(x.host) ? <strong className="ml-2 text-bad">{I.notAllowed}</strong> : null}
             {x.flags.length ? <strong className="ml-2 text-bad">{I.disguised(x.flags.join(", "))}</strong> : null}
@@ -113,9 +113,9 @@ function DecisionDialog({ req, present, busy, now, onSend, onClose }: {
           <p className="text-sm">{I.timeLeft}<strong role="timer">{leftText(left)}</strong>{I.afterExpiry}</p>
           <Details req={req} />
           <p className="flex flex-wrap gap-2">
-            <button ref={deny} type="button" className={cn(buttonVariants({ variant: "outline" }), "border-bad text-bad")} disabled={busy} onClick={() => onSend(req, "deny")}>{I.deny}</button>
-            <button type="button" className={buttonVariants({ variant: "default" })} disabled={busy || left <= 0} onClick={() => onSend(req, "grant")}>{I.dlgGrant}</button>
-            <button ref={back} type="button" className={buttonVariants({ variant: "ghost" })} onClick={onClose}>{I.back}</button>
+            <button ref={deny} type="button" className={cn(buttonVariants({ variant: "outline" }), "w-full border-bad text-bad sm:w-auto")} disabled={busy} onClick={() => onSend(req, "deny")}>{I.deny}</button>
+            <button type="button" className={cn(buttonVariants({ variant: "default" }), "w-full sm:w-auto")} disabled={busy || left <= 0} onClick={() => onSend(req, "grant")}>{I.dlgGrant}</button>
+            <button ref={back} type="button" className={cn(buttonVariants({ variant: "ghost" }), "w-full sm:w-auto")} onClick={onClose}>{I.back}</button>
           </p>
         </div>
       ) : (
@@ -176,8 +176,8 @@ export function InboxPage({ d }: { d: Dashboard }) {
           <CardContent className="flex flex-col gap-3">
             <Details req={req} />
             <p className="flex flex-wrap gap-2">
-              <Button variant="outline" className="border-bad text-bad" disabled={busy} onClick={() => send(req, "deny")}>{I.deny}</Button>
-              <Button variant="outline" disabled={busy} onClick={() => setOpen(req)}>{I.grant}</Button>
+              <Button variant="outline" className="w-full border-bad text-bad sm:w-auto" disabled={busy} onClick={() => send(req, "deny")}>{I.deny}</Button>
+              <Button variant="outline" className="w-full sm:w-auto" disabled={busy} onClick={() => setOpen(req)}>{I.grant}</Button>
             </p>
           </CardContent>
         </Card>
