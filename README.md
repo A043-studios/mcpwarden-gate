@@ -301,6 +301,10 @@ When the gateway is started with `approval = "inbox"` in its policy, approval re
 
 Each decision is **signed, call-bound, and single-use**: a replay, a swap, a tamper, or an expiry check all fail. The decision is written to the state directory as a `.json` file — not on the MCP channel, so a prompt-injected model cannot forge it.
 
+### 11 · Run as service
+
+The **Service** page generates ready-to-paste launchd plist files (macOS) and systemd user-service unit files (Linux) for both `mcpwarden-ui` and `mcpwarden-gate`. Copy the file content shown on the page, save it to the noted path (e.g. `~/Library/LaunchAgents/` on macOS or `~/.config/systemd/user/` on Linux), then run the displayed `launchctl load` or `systemctl --user enable --now` command. All paths in the generated files are placeholders — replace them with absolute paths to your actual binaries and policy file before loading the service.
+
 ---
 
 ## MCP server bridge — `mcpwarden-mcp`
