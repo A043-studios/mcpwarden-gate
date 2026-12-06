@@ -1577,16 +1577,28 @@ def main(argv: list[str] | None = None) -> int:
         )
         audit.log("config_warning", warning="approval_stamp_active",
                   detail="tool calls that require approval are auto-approved")
-    if policy.controls.approval == "inbox":
-        import signal
+    import signal
 
-        def _terminate(*_a):                 # SIGTERM and SIGHUP end the session the normal way: open requests are removed
+    # 9.2: SIGHUP hot-reloads the policy; the session keeps running and uses the new policy from the next call.
+    gateway.reload_policy_path = a.policy or "gateway.toml"
+
+    def _on_sighup(*_a):
+        try:
+            gateway._inbox.put_nowait({"_sighup": True})
+        except Exception:
+            pass
+    try:
+        signal.signal(signal.SIGHUP, _on_sighup)
+    except (AttributeError, ValueError, OSError):
+        pass
+
+    if policy.controls.approval == "inbox":
+        def _terminate(*_a):                 # SIGTERM ends the session the normal way: open requests are removed
             raise SystemExit(143)
-        for name in ("SIGTERM", "SIGHUP"):
-            try:
-                signal.signal(getattr(signal, name), _terminate)
-            except (AttributeError, ValueError, OSError):
-                pass
+        try:
+            signal.signal(signal.SIGTERM, _terminate)
+        except (AttributeError, ValueError, OSError):
+            pass
     gateway.serve()
     return 0
 

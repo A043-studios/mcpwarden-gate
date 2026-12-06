@@ -194,6 +194,7 @@ class Gateway:
         self._current_rid = None                       # the JSON-RPC id of the request being handled
         self._cancelled: set = set()                   # ids the client cancelled (notifications/cancelled)
         self._by_person = False                        # the denial of the current call is a person's decision
+        self.reload_policy_path: str | None = None     # set by the caller to enable SIGHUP hot-reload
         # B8: thread-safe stdout + routing for server-to-client requests (sampling/roots)
         self._stdout_lock = threading.Lock()
         self._server_pending: dict[str, queue.Queue] = {}   # id -> queue for sampling responses from client
@@ -624,7 +625,27 @@ class Gateway:
             msg = self._backlog.popleft() if self._backlog else self._take(None)
             if msg is None:
                 break
+            if isinstance(msg, dict) and msg.get("_sighup"):
+                self._do_policy_reload()
+                continue
             self._dispatch(msg)
+
+    def _do_policy_reload(self) -> None:
+        """Hot-reload the policy file on SIGHUP. Updates self.policy in place; keeps all session state."""
+        path = self.reload_policy_path
+        if not path:
+            return
+        from .config import Policy
+        try:
+            new_policy = Policy.load(path)
+        except Exception as exc:
+            print(f"[mcpwarden-gate] SIGHUP: policy reload failed ({type(exc).__name__}: {exc}); "
+                  "keeping current policy", file=sys.stderr, flush=True)
+            self._log("config_reload_failed", path=str(path), error=str(exc))
+            return
+        self.policy = new_policy
+        print(f"[mcpwarden-gate] policy reloaded from {path}", file=sys.stderr, flush=True)
+        self._log("config_reloaded", path=str(path), policy_sha256=new_policy.source_sha256)
 
     def _dispatch(self, msg) -> None:
         """One message from the client. Whatever it is, the loop goes on."""

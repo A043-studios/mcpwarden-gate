@@ -45,6 +45,8 @@ export interface Dashboard {
   reload(): void;
   /** True when the server runs with --manage (the write layer is active). */
   manageEnabled: boolean;
+  /** Unix ms of the last stream hint (0 = never received). */
+  lastHintAt: number;
 }
 
 const failure = (e: unknown): Failure => ({ status: e instanceof NetError ? e.status : -1 });
@@ -79,6 +81,7 @@ export function useDashboard(transport: Transport = realTransport, mock = false,
   const [epoch, setEpoch] = useState(0); // a new credential
   const [nonce, setNonce] = useState(0); // bumped by every stream hint and by reload()
   const [manageEnabled, setManageEnabled] = useState(false);
+  const [lastHintAt, setLastHintAt] = useState(0);
 
   const firstTs = typeof model?.summary.first_ts === "number" ? model.summary.first_ts : null;
   // the first model decides the default range once: a log whose newest record is old would open on an empty overview
@@ -137,6 +140,7 @@ export function useDashboard(transport: Transport = realTransport, mock = false,
         if (typeof hint.read_errors === "number") setReadErrors((n) => Math.max(n, hint.read_errors ?? 0));
         if (hint.inbox) inboxOn.current = true;
         if (hint.rewritten) setDataEpoch((e) => e + 1);
+        setLastHintAt(Date.now());
         setNonce((n) => n + 1);
       },
     });
@@ -268,7 +272,7 @@ export function useDashboard(transport: Transport = realTransport, mock = false,
 
   return {
     conn, retryAt, fatal, model, modelError, stats, statsError, statsLoading, readErrors, configEditable, inbox, transport, version: nonce, dataEpoch, fail,
-    range, setRange, resolved, bucket, bucketPref, setBucket: setBucketPref, profile, setProfile, profiles, reload, manageEnabled,
+    range, setRange, resolved, bucket, bucketPref, setBucket: setBucketPref, profile, setProfile, profiles, reload, manageEnabled, lastHintAt,
   };
 }
 

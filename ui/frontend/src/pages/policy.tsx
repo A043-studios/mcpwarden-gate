@@ -1,7 +1,7 @@
 // Policy view: what /api/v1/policy says (read once by the server at its start). Start commands are masked by the server
 // (a heuristic, the page says so); of env only the names exist. Every cut is a visible number.
 // With --policy (configEditable), gateway fields, controls and profiles can be edited directly.
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, Pencil, Plus, X } from "lucide-react";
 import { de } from "@/i18n/de";
 import type { Dashboard } from "@/hooks/use-dashboard";
@@ -728,8 +728,55 @@ function View({ p, configEditable, transport, onSaved }: {
   );
 }
 
+function ReloadHowDialog({ onClose }: { onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => { ref.current?.showModal(); }, []);
+  const close = () => { ref.current?.close(); onClose(); };
+  const copy = useCallback(async () => {
+    try {
+      await navigator.clipboard.writeText(P.restartHowSighupCmd);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch { /* clipboard blocked */ }
+  }, []);
+  return (
+    <dialog ref={ref} onClose={onClose}
+      className="m-auto w-full max-w-lg rounded-xl border bg-card p-0 text-card-foreground shadow-2xl backdrop:bg-black/55">
+      <div className="flex items-center justify-between border-b px-5 py-4">
+        <h2 className="text-[15px] font-semibold">{P.restartHowTitle}</h2>
+        <button type="button" onClick={close} aria-label={P.restartHowClose}
+          className="rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-accent-foreground transition-colors">
+          <X aria-hidden className="size-4" />
+        </button>
+      </div>
+      <div className="flex flex-col gap-5 px-5 py-5">
+        <div className="flex flex-col gap-1.5">
+          <p className="text-sm font-medium">{P.restartHowSighupLabel}</p>
+          <p className="text-xs text-muted-foreground">{P.restartHowSighupDesc}</p>
+          <div className="flex items-center gap-2 mt-1">
+            <code className="flex-1 rounded-md bg-muted px-3 py-2 text-xs text-foreground break-all">{P.restartHowSighupCmd}</code>
+            <button type="button" onClick={() => void copy()}
+              className="shrink-0 rounded border px-2 py-1 text-xs hover:bg-muted transition-colors">
+              {copied ? <Check className="size-3" /> : "Copy"}
+            </button>
+          </div>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <p className="text-sm font-medium">{P.restartHowRestartLabel}</p>
+          <p className="text-xs text-muted-foreground">{P.restartHowRestartDesc}</p>
+        </div>
+      </div>
+      <div className="flex justify-end border-t px-5 py-3">
+        <Button variant="outline" onClick={close}>{P.restartHowClose}</Button>
+      </div>
+    </dialog>
+  );
+}
+
 export function PolicyPage({ d }: { d: Dashboard }) {
   const [restartNeeded, setRestartNeeded] = useState(false);
+  const [showHowDialog, setShowHowDialog] = useState(false);
   const p = usePolicy(d, true);
   const onSaved = useCallback(() => { setRestartNeeded(true); d.reload(); }, [d]);
   if (p === null) return <p className="text-sm text-muted-foreground">{P.loading}</p>;
@@ -737,7 +784,16 @@ export function PolicyPage({ d }: { d: Dashboard }) {
   if (!p.known) return <Note>{P.unknown}</Note>;
   return (
     <div className="flex flex-col gap-4">
-      {restartNeeded && d.configEditable && <Note>{P.restartBanner}</Note>}
+      {restartNeeded && d.configEditable && (
+        <div className="flex items-center justify-between rounded-md border border-warn/40 bg-warn-bg px-3 py-2 text-warn text-sm">
+          <span>{P.restartBanner}</span>
+          <button type="button" onClick={() => setShowHowDialog(true)}
+            className="ml-4 shrink-0 rounded border border-warn/50 px-2 py-0.5 text-xs hover:bg-warn/10 transition-colors">
+            {P.restartHowBtn}
+          </button>
+        </div>
+      )}
+      {showHowDialog && <ReloadHowDialog onClose={() => setShowHowDialog(false)} />}
       <View p={p} configEditable={d.configEditable} transport={d.transport} onSaved={onSaved} />
     </div>
   );

@@ -31,7 +31,9 @@ MAX_MESSAGE_CHARS = 1_000_000        # one JSON-RPC line from the client
 MAX_ARG_CHARS = 262_144              # one string inside the arguments of a call
 MAX_ARG_DEPTH = 32                   # nesting of the arguments
 MAX_RESULT_CHARS = 2_000_000         # the serialised result of one tool call
-MAX_UPSTREAM_LINE_CHARS = MAX_RESULT_CHARS + 100_000    # one line from a server: beyond it the server is cut off
+# tools/list responses for large servers (1000+ tools) can exceed 2 MB; give upstream lines more room
+# than a tool-call result so that probing servers with many tools does not fail with "message too large"
+MAX_UPSTREAM_LINE_CHARS = max(MAX_RESULT_CHARS, 10_000_000) + 100_000
 MAX_TOOL_PAGES = 100                 # pages of tools/list from one server
 MAX_NOTIFICATIONS = 100              # notifications kept per server (the rest are dropped)
 
