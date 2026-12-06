@@ -117,6 +117,15 @@ _CONFIG_POST_PATHS = frozenset({
     "/api/v1/config/tools/update",
     "/api/v1/config/custom-clients",
 })
+# Path prefixes that can legitimately receive POST requests; used to gate the RBAC
+# pre-check so that POST to a completely unknown /api/v1/ path returns 404, not 403.
+_KNOWN_POST_PREFIXES: tuple[str, ...] = (
+    "/api/v1/inbox/",
+    "/api/v1/config/",
+    "/api/v1/manage/",
+    "/api/v1/servers/",
+    "/api/v1/policy/",
+)
 
 
 def _build_toml_snippet(name: str, transport: str, trust: str, command: list, url: str) -> str:
@@ -524,7 +533,10 @@ class Handler(BaseHTTPRequestHandler):
         if method not in ("GET", "HEAD"):
             if method == "POST":
                 # RBAC pre-check for POST to API paths (before routing to specific handlers).
+                # Only run on paths that could match a real handler; unknown paths get 404 below.
                 if srv.registry is not None and path.startswith("/api/v1/") and path != "/api/v1/handoff":
+                    if not any(path.startswith(p) for p in _KNOWN_POST_PREFIXES):
+                        return send(error_response(404, "not_found"))
                     _sent_post = headers.get("authorization", "")
                     _given_post = _sent_post[7:] if _sent_post[:7].lower() == "bearer " else ""
                     _role_post = srv.registry.lookup(_given_post)

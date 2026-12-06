@@ -175,8 +175,8 @@ def main(argv: list[str] | None = None) -> int:
         print("mcpwarden-ui: no audit log: give --log, or --policy with an audit_log", file=sys.stderr)
         return 2
     if not log.exists():
-        print(f"mcpwarden-ui: the audit log does not exist: {_safe(log)}", file=sys.stderr)
-        return 2
+        print(f"mcpwarden-ui: audit log not found yet ({_safe(log)}); will show events as they appear",
+              file=sys.stderr)
     policy_json = api.dumps(policyview.summarize(policy) if policy else policyview.unknown())
     service = None
     if args.inbox:

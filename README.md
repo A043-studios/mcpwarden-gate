@@ -34,11 +34,20 @@ Companion code to the **"Notes on agentic AI security"** working-paper series by
 
 ## Install
 
-**From PyPI (recommended):**
+**Recommended — with [uv](https://docs.astral.sh/uv/):**
 
 ```bash
-pip install mcpwarden-gate           # gateway only
-pip install "mcpwarden-gate[ui]"     # gateway + dashboard (mcpwarden-ui + mcpwarden-mcp)
+uv tool install "mcpwarden-gate[ui]"   # gateway + dashboard in one command
+```
+
+> **macOS note:** the Python bundled with Xcode (3.9) is too old.
+> Use `uv tool install --python 3.12 "mcpwarden-gate[ui]"` to pin a modern interpreter.
+> If `mcpwarden-gate` is not on your PATH after installing, run `uv tool update-shell` once.
+
+**With pip:**
+
+```bash
+pip install "mcpwarden-gate[ui]"     # gateway + dashboard (requires Python 3.11+)
 ```
 
 **From source:**
@@ -46,8 +55,7 @@ pip install "mcpwarden-gate[ui]"     # gateway + dashboard (mcpwarden-ui + mcpwa
 ```bash
 git clone https://github.com/A043-studios/mcpwarden-gate.git
 cd mcpwarden-gate
-pip install -e .                     # Python 3.11+, no runtime dependencies
-pip install -e ui/                   # dashboard (mcpwarden-ui + mcpwarden-mcp)
+pip install -e ".[ui]"               # Python 3.11+, no runtime dependencies
 ```
 
 ---
@@ -101,9 +109,25 @@ mcpwarden-ui --policy gateway.toml --inbox  # + live approvals inbox
 
 Opens at `http://127.0.0.1:8421` with a bearer-token link. No data leaves your machine.
 
+**Fixed viewer token** (share with teammates — read-only, no approve/config rights):
+
+```bash
+# Generate once and store in .env or a secrets manager — never commit it
+export MCPWARDEN_VIEWER_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+mcpwarden-ui --policy gateway.toml --viewer-token "$MCPWARDEN_VIEWER_TOKEN"
+```
+
+**Token from a file** (avoids P003 "token in process table" finding — pass the token via a file path rather than the command line):
+
+```bash
+echo "$MCPWARDEN_VIEWER_TOKEN" > ~/.mcpwarden_viewer_token
+chmod 600 ~/.mcpwarden_viewer_token
+mcpwarden-ui --policy gateway.toml --viewer-token "$(cat ~/.mcpwarden_viewer_token)"
+```
+
 ---
 
-### 1 · Übersicht (Overview)
+### 1 · Overview
 
 The landing page: session counts, call timeline, top tools by call volume, egress targets, the most recent sessions with their label strip, and the last label events.
 
@@ -112,13 +136,13 @@ The landing page: session counts, call timeline, top tools by call volume, egres
 
 **What you see:**
 - **Sessions** — how many ran and how many are still active
-- **Aufrufe / Blockiert / Gefragt / Aktiv** — total calls, blocks, approval requests, active sessions at a glance
-- **Aufrufe über die Zeit** — stacked area chart: allowed / blocked / approval-requested / unknown / stamp
-- **Blockierungen nach Kontrolle** — donut chart: which controls blocked how many calls
-- **Top-Tools** — horizontal bar: the busiest tools this run
-- **Ziele** — egress hosts seen, with allowlist status
-- **Letzte Sessions** — sortable table linking to individual session timelines
-- **Label-Verlauf** — when taint labels (U, D, E) entered or left each session
+- **Calls / Blocked / Asked / Active** — total calls, blocks, approval requests, active sessions at a glance
+- **Calls over time** — stacked area chart: allowed / blocked / approval-requested / unknown / stamp
+- **Blocks by control** — donut chart: which controls blocked how many calls
+- **Top tools** — horizontal bar: the busiest tools this run
+- **Egress targets** — hosts seen, with allowlist status
+- **Recent sessions** — sortable table linking to individual session timelines
+- **Label history** — when taint labels (U, D, E) entered or left each session
 
 ---
 
@@ -131,7 +155,7 @@ Real-time stream of every gateway decision as it happens. Pause/resume, search b
 **Each row shows:**
 - Timestamp and session ID (clickable → session detail)
 - Tool called, arguments summary
-- Decision: `erlaubt` / `blockiert` / `gefragt` / `gestempelt` / `unbekannt`
+- Decision: `allowed` / `blocked` / `asked` / `stamped` / `unknown`
 - The control that triggered the decision (e.g. `egress_allowlist`, `pinning`, `integrity`)
 - Current label state: U (untrusted input), D (private data), E (egress seen)
 
