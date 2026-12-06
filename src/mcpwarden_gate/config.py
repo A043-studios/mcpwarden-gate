@@ -196,6 +196,8 @@ class Policy:
     webhook_url: str | None = None
     webhook_events: list[str] = field(default_factory=lambda: ["call_blocked", "tool_quarantined"])
     manage_escalate_after: int = 0         # settings page: 0 off; N widening entries by click, then the terminal
+    otel_endpoint: str = ""                # e.g. "http://localhost:4318"; empty = disabled
+    otel_service_name: str = "mcpwarden-gate"
 
     def resolved_state_dir(self) -> Path:
         """The state directory of the inbox: ``state_dir`` of the policy, or by default
@@ -414,6 +416,9 @@ class Policy:
                 raise ValueError("webhook_url must be a string")
         webhook_events_raw = _str_list(gw.get("webhook_events",
             ["call_blocked", "tool_quarantined", "circuit_breaker"]), "webhook_events")
+        # OpenTelemetry (opt-in)
+        otel_endpoint_raw = _str(gw.get("otel_endpoint", ""), "otel_endpoint")
+        otel_service_name_raw = _str(gw.get("otel_service_name", "mcpwarden-gate"), "otel_service_name")
         # G4: export and retention
         audit_export_syslog = _bool(gw.get("audit_export_syslog", False), "audit_export_syslog")
         audit_export_file_raw = _str(gw.get("audit_export_file", ""), "audit_export_file")
@@ -462,6 +467,8 @@ class Policy:
             audit_max_bytes=audit_max_bytes_raw,
             webhook_url=webhook_url_raw,
             webhook_events=webhook_events_raw,
+            otel_endpoint=otel_endpoint_raw,
+            otel_service_name=otel_service_name_raw,
         )
 
 
@@ -527,6 +534,8 @@ _GATEWAY_KEYS = {"root", "egress_allow", "owner", "lockfile", "audit_log", "max_
                  "audit_export_syslog", "audit_export_file", "audit_retention_days", "audit_max_bytes",
                  # alert webhooks
                  "webhook_url", "webhook_events",
+                 # OpenTelemetry (opt-in, install with: pip install mcpwarden-gate[otel])
+                 "otel_endpoint", "otel_service_name",
                  # B4: cloud provider auth (AWS/GCP/Azure)
                  "cloud_auth_provider",
                  "cloud_auth_aws_region", "cloud_auth_aws_allowed_arns",

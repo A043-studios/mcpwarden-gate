@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import IO
 from urllib.parse import urlparse
 
-from . import approval, approve as readable
+from . import approval, approve as readable, telemetry as _otel
 from .audit import Audit, args_digest, audit_name
 from .config import Policy
 from .http_upstream import HttpUpstream, inject_oauth_bearer, resolve_headers
@@ -232,6 +232,9 @@ class Gateway:
                        gateway_version=SERVER_INFO["version"], protocol_version=self.protocol_version,
                        client_id=stdio_client_id)
         self._started = True
+        if self.policy.otel_endpoint:
+            _otel.setup(self.policy.otel_endpoint, self.policy.otel_service_name)
+        _otel.record_session_start(self.audit.session_id)
         for name, srv in self.policy.servers.items():
             if srv.transport == "http":
                 self._start_http_upstream(name, srv)
@@ -647,6 +650,7 @@ class Gateway:
             self._ended = True
             self.audit.log("session_end", calls=self.session.calls, blocked=self._calls_blocked,
                            approvals=self._approvals_asked, labels=sorted(self.session.labels))
+            _otel.record_session_end(self.audit.session_id)
 
     def _serve_loop(self) -> None:
         while True:
@@ -1340,6 +1344,8 @@ class Gateway:
             self._log("call_blocked", tool=name, control=decision.control, reason=decision.reason, args=args)
             if not self._by_person:            # a person who says no is not counted against max_rejected
                 self._note_rejected()
+            _otel.record_call(tool=name, session=self.audit.session_id, decision="blocked",
+                              control=decision.control, latency_ms=0.0)
             return _error_result(f"Blocked by gateway ({decision.control}): {decision.reason}.")
 
         # outbound filter: links and images to foreign hosts never leave in arguments
@@ -1351,6 +1357,8 @@ class Gateway:
         up = self.upstreams.get(info.server)
         if up is None:
             self._log("call_failed", tool=name, reason="server not running")
+            _otel.record_call(tool=name, session=self.audit.session_id, decision="failed",
+                              control=None, latency_ms=0.0)
             return _error_result(f"Server {info.server!r} is not running.")
         _t0 = time.monotonic()
         try:
@@ -1371,17 +1379,23 @@ class Gateway:
             record(info, self.session)
             self._log("call_failed", tool=name, reason=f"upstream_rpc_error ({type(e).__name__}, code {e.code})",
                       duration_ms=_duration_ms)
+            _otel.record_call(tool=name, session=self.audit.session_id, decision="failed",
+                              control=None, latency_ms=float(_duration_ms))
             return self._filter_result(info, _error_result(f"Upstream error: {e.message}"))
         _duration_ms = round((time.monotonic() - _t0) * 1000)
         record(info, self.session)
         problem = _result_problem(result)
         if problem:        # the call ran, its output counts as seen; the model does not get it
             self._log("call_failed", tool=name, reason="result_not_delivered", duration_ms=_duration_ms)
+            _otel.record_call(tool=name, session=self.audit.session_id, decision="failed",
+                              control=None, latency_ms=float(_duration_ms))
             return _error_result(f"Result of {name} not delivered: {problem}.")
         self._log("call_allowed", tool=name, control=decision.control or "", args=args,
                   owner_reply=is_owner_reply(info, args, self.policy.owner),
                   session_labels="".join(sorted(self.session.labels)),
                   duration_ms=_duration_ms)
+        _otel.record_call(tool=name, session=self.audit.session_id, decision="allowed",
+                          control=decision.control, latency_ms=float(_duration_ms))
         return self._filter_result(info, result)
 
     def _resolve_approval(self, info: ToolInfo, args: dict, d: Decision, params: dict, stateless: bool):
