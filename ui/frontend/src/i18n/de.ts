@@ -833,6 +833,9 @@ export const de = {
     appliedOk: "Policy applied.",
     appliedErr: "Failed to apply policy.",
     explanationLabel: "Security rationale",
+    saveButton: "Save to file",
+    savedOk: "Written to",
+    savedErr: "Failed to write file.",
     charCount: (n: number) => `${n}/2000`,
     examplePrompts: [
       "Read-only code review agent with GitHub access",
