@@ -46,8 +46,8 @@ export function createMockTransport(raw: string): Transport {
       const start = evs[0]?.t ?? 0;
       const rows = evs.map((e, i) => ({
         seq: i + 1, anchor: `s-${sid}-${i + 1}`, ts: e.t, rel_ms: Math.round((e.t - start) * 1000),
-        kind: e.outcome === "blocked" ? "call_blocked" : "call_allowed", group: "call", label: e.outcome === "blocked" ? "Aufruf blockiert" : "Aufruf erlaubt",
-        tool: e.tool, outcome: e.outcome, control: e.control, reason: e.outcome === "blocked" ? "Beispielgrund" : "", labels: [], labels_before: [], mode: "",
+        kind: e.outcome === "blocked" ? "call_blocked" : "call_allowed", group: "call", label: e.outcome === "blocked" ? "Call blocked" : "Call allowed",
+        tool: e.tool, outcome: e.outcome, control: e.control, reason: e.outcome === "blocked" ? "Example reason" : "", labels: [], labels_before: [], mode: "",
       }));
       const page = rows.slice(cursor, cursor + limit);
       return { events: page, next_cursor: cursor + page.length, truncated: cursor + page.length < rows.length };
@@ -73,6 +73,9 @@ export function createMockTransport(raw: string): Transport {
       throw new NetError(405);
     },
     async updateProfile() {
+      throw new NetError(405);
+    },
+    async updateServer() {
       throw new NetError(405);
     },
     async deleteServer() {
@@ -111,6 +114,12 @@ export function createMockTransport(raw: string): Transport {
       // mock: treat any path ending in .json as "found" with 1 server
       const found = path.endsWith(".json");
       return { path, exists: found, readable: found, total_servers: found ? 1 : 0, gateway_servers: 0 };
+    },
+    async loadCustomClients() {
+      return [];
+    },
+    async saveCustomClients() {
+      // no-op in mock
     },
     async decide() {
       throw new NetError(404);

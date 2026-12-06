@@ -5,7 +5,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-## [Unreleased]
+## [1.1.0] — 2026-12-06
 
 ### Added
 - MCP server catalog page in the dashboard — browse all configured servers, trust levels, tool annotations and profile membership at a glance.

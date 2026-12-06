@@ -747,6 +747,88 @@ pinning = true
         with pytest.raises(ValueError, match="bad_name"):
             service.delete_server({"name": "bad@name"})
 
+    # ---- Tests for update_server -------------------------------------------
+
+    def test_update_server_stdio_changes_command(self, service, temp_toml):
+        """Update a stdio server's command."""
+        service.add_server({
+            "name": "myserver",
+            "transport": "stdio",
+            "trust": "third_party",
+            "command": ["node", "old.js"],
+        })
+        service.update_server({
+            "name": "myserver",
+            "transport": "stdio",
+            "trust": "internal",
+            "command": ["node", "new.js", "--port", "9000"],
+        })
+        content = temp_toml.read_text()
+        assert '"new.js"' in content
+        assert '"old.js"' not in content
+        assert 'trust = "internal"' in content
+
+    def test_update_server_preserves_tool_subsections(self, service, temp_toml):
+        """Updating server config keeps existing tool policies intact."""
+        service.add_server({
+            "name": "myserver",
+            "transport": "stdio",
+            "trust": "third_party",
+            "command": ["node", "old.js"],
+        })
+        service.add_tool_policy({
+            "server": "myserver",
+            "tool": "send_email",
+            "effect": "communication",
+        })
+        service.update_server({
+            "name": "myserver",
+            "transport": "stdio",
+            "trust": "internal",
+            "command": ["node", "new.js"],
+        })
+        content = temp_toml.read_text()
+        assert "[servers.myserver.tools.send_email]" in content
+        assert '"new.js"' in content
+
+    def test_update_server_not_found(self, service):
+        """Raise not_found when the server doesn't exist."""
+        with pytest.raises(ValueError, match="not_found"):
+            service.update_server({
+                "name": "nonexistent",
+                "transport": "stdio",
+                "trust": "third_party",
+                "command": ["node", "x.js"],
+            })
+
+    def test_update_server_bad_name_format(self, service):
+        """Reject invalid server name."""
+        with pytest.raises(ValueError, match="bad_name"):
+            service.update_server({
+                "name": "bad name!",
+                "transport": "stdio",
+                "trust": "third_party",
+                "command": ["node", "x.js"],
+            })
+
+    def test_update_server_http_to_stdio(self, service, temp_toml):
+        """Update a server from http to stdio transport."""
+        service.add_server({
+            "name": "api",
+            "transport": "http",
+            "trust": "third_party",
+            "url": "https://api.example.com/mcp",
+        })
+        service.update_server({
+            "name": "api",
+            "transport": "stdio",
+            "trust": "internal",
+            "command": ["uvx", "mcp-api"],
+        })
+        content = temp_toml.read_text()
+        assert '"uvx"' in content
+        assert "api.example.com" not in content
+
     # ---- Tests for delete_profile -------------------------------------------
 
     def test_delete_profile_simple(self, service, temp_toml):

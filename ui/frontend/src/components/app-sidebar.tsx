@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 
 const NAV_GROUPS: { label: string; items: { id: RouteId; icon: typeof Inbox }[] }[] = [
   {
-    label: "Überblick",
+    label: "Overview",
     items: [
       { id: "overview", icon: LayoutDashboard },
       { id: "live", icon: Radio },
@@ -148,10 +148,10 @@ export function AppSidebar({ route, model, conn, retryAt, inboxCount, manageEnab
                 <span className="font-medium text-foreground">{formatInt(model.summary.calls)}</span>
                 <span className="text-muted-foreground"> Aufrufe · </span>
                 <span className={cn("font-medium", model.summary.blocked > 0 ? "text-bad" : "text-foreground")}>{formatInt(model.summary.blocked)}</span>
-                <span className="text-muted-foreground"> geblockt</span>
+                <span className="text-muted-foreground"> blocked</span>
               </p>
               {lastTs !== null ? (
-                <p className="text-xs text-muted-foreground">Letzte Aktivität: {formatAgo(lastTs)}</p>
+                <p className="text-xs text-muted-foreground">Last activity: {formatAgo(lastTs)}</p>
               ) : null}
             </div>
           ) : null}

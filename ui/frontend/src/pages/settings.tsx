@@ -30,7 +30,7 @@ function OAuthBadge({ status }: { status: OAuthStatus | null }) {
     <span className="rounded-full px-2 py-0.5 text-[11px] font-medium bg-muted text-muted-foreground">kein Login</span>
   );
   if (status.expired) return (
-    <span className="rounded-full px-2 py-0.5 text-[11px] font-medium bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300">Token abgelaufen</span>
+    <span className="rounded-full px-2 py-0.5 text-[11px] font-medium bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300">Token expired</span>
   );
   return (
     <span className="rounded-full px-2 py-0.5 text-[11px] font-medium bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300">eingeloggt</span>
@@ -91,7 +91,7 @@ export function SettingsPage({ d }: { d: Dashboard }) {
   if (!policy || !policy.known) return (
     <div className="flex flex-col gap-4">
       <h1 className="text-xl font-bold">Einstellungen</h1>
-      <p className="text-sm text-muted-foreground">Keine Policy geladen (starte mit --policy).</p>
+      <p className="text-sm text-muted-foreground">No policy loaded (start with --policy).</p>
     </div>
   );
 
@@ -128,7 +128,7 @@ export function SettingsPage({ d }: { d: Dashboard }) {
 
       {!d.manageEnabled && (
         <p className="text-xs text-muted-foreground">
-          Starte mit <code className="font-mono">--manage --policy gateway.toml</code> um Server-Tools direkt testen und OAuth-Tokens verwalten zu können.
+          Start with <code className="font-mono">--manage --policy gateway.toml</code> to test server tools directly and manage OAuth tokens.
         </p>
       )}
     </div>

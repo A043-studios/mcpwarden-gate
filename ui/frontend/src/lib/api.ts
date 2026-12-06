@@ -176,6 +176,8 @@ export interface Transport {
   addProfile(name: string, allow: string[]): Promise<void>;
   /** Replace the allow list of an existing profile. NetError(404) = not found. */
   updateProfile(name: string, allow: string[]): Promise<void>;
+  /** Replace a [servers.NAME] block (transport/url/trust), preserving tool subsections. NetError(404) = not found. */
+  updateServer(name: string, transport: TransportType, args: AddServerArgs, trust: "third_party" | "internal"): Promise<void>;
   /** Remove a [servers.NAME] block (and all tool subsections). NetError(404) = not found. */
   deleteServer(name: string): Promise<void>;
   /** Remove a [profiles.NAME] block. NetError(404) = not found. */
@@ -188,6 +190,10 @@ export interface Transport {
   clients(): Promise<ClientsData>;
   /** Scan one arbitrary config file path and return its gateway-routing status. */
   checkClientPath(path: string): Promise<ClientConfig>;
+  /** Load persisted custom-client entries from the backend sidecar file. NetError(404) = no --policy. */
+  loadCustomClients(): Promise<{ id: string; name: string; description: string; configPath: string }[]>;
+  /** Save the full custom-client list to the backend sidecar file. Best-effort; ignore errors in UI. */
+  saveCustomClients(list: { id: string; name: string; description: string; configPath: string }[]): Promise<void>;
 }
 
 // ---- the approvals inbox (only with --inbox): the CSRF value of this server process, kept in memory
@@ -292,6 +298,9 @@ export const realTransport: Transport = {
   async updateProfile(name, allow) {
     await configPost("/api/v1/config/profiles/update", { name, allow });
   },
+  async updateServer(name, transport, args, trust) {
+    await configPost("/api/v1/config/servers/update", { name, transport, trust, ...args });
+  },
   async deleteServer(name) {
     await configPost("/api/v1/config/servers/delete", { name });
   },
@@ -315,5 +324,14 @@ export const realTransport: Transport = {
     const cfg = data && typeof data === "object" ? (data as { config?: unknown }).config : undefined;
     if (!cfg || typeof cfg !== "object") throw new NetError(BAD);
     return cfg as ClientConfig;
+  },
+  async loadCustomClients() {
+    const data = await getJson("/api/v1/config/custom-clients");
+    const list = data && typeof data === "object" ? (data as { clients?: unknown }).clients : undefined;
+    if (!Array.isArray(list)) throw new NetError(BAD);
+    return list as { id: string; name: string; description: string; configPath: string }[];
+  },
+  async saveCustomClients(list) {
+    await configPost("/api/v1/config/custom-clients", { clients: list });
   },
 };

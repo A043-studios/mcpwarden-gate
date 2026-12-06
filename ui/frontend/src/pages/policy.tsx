@@ -148,7 +148,7 @@ function EditableTagsValue({ items, addPlaceholder, updateKey, transport, onSave
         <button
           type="button"
           disabled={saving || !addVal.trim()}
-          aria-label="Hinzufügen"
+          aria-label="Add"
           className="rounded border px-1.5 py-0.5 hover:bg-muted disabled:opacity-40"
           onClick={() => {
             const v = addVal.trim();

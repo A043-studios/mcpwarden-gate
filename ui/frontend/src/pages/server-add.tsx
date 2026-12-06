@@ -228,7 +228,7 @@ export function ServerAddWizard({ onClose }: Props) {
                   onClick={() => setStep(1)}
                   className="rounded-md border px-3 py-2 text-sm text-muted-foreground hover:bg-muted"
                 >
-                  ← Zurück
+                  ← Back
                 </button>
                 <button
                   type="button"
@@ -274,7 +274,7 @@ export function ServerAddWizard({ onClose }: Props) {
                               ))}
                             </ol>
                           ) : (
-                            <p className="text-sm text-muted-foreground">Keine Tools gefunden.</p>
+                            <p className="text-sm text-muted-foreground">No tools found.</p>
                           )}
                         </CardContent>
                       </Card>
@@ -320,7 +320,7 @@ export function ServerAddWizard({ onClose }: Props) {
                         onClick={() => setStep(2)}
                         className="rounded-md border px-3 py-2 text-sm text-muted-foreground hover:bg-muted"
                       >
-                        ← Zurück
+                        ← Back
                       </button>
                       <button
                         type="button"
