@@ -106,6 +106,7 @@ _MANAGE_RATE_LIMIT = 30
 _MANAGE_RATE_WINDOW = 60.0
 _CONFIG_POST_PATHS = frozenset({
     "/api/v1/config/servers",
+    "/api/v1/config/servers/update",
     "/api/v1/config/gateway",
     "/api/v1/config/controls",
     "/api/v1/config/profiles",
@@ -114,6 +115,7 @@ _CONFIG_POST_PATHS = frozenset({
     "/api/v1/config/profiles/delete",
     "/api/v1/config/tools",
     "/api/v1/config/tools/update",
+    "/api/v1/config/custom-clients",
 })
 
 
@@ -716,6 +718,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if path == "/api/v1/config/servers":
                 config.add_server(doc)
+            elif path == "/api/v1/config/servers/update":
+                config.update_server(doc)
             elif path == "/api/v1/config/gateway":
                 config.update_gateway(doc)
             elif path == "/api/v1/config/controls":
@@ -732,6 +736,11 @@ class Handler(BaseHTTPRequestHandler):
                 config.add_tool_policy(doc)
             elif path == "/api/v1/config/tools/update":
                 config.update_tool_policy(doc)
+            elif path == "/api/v1/config/custom-clients":
+                clients = doc.get("clients")
+                if not isinstance(clients, list):
+                    return send(error_response(400, "bad_request"))
+                config.save_custom_clients(clients)
             else:
                 return send(error_response(400, "bad_request"))
         except ValueError as exc:

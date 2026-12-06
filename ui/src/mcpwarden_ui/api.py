@@ -240,6 +240,67 @@ class ConfigService:
             new_text = (text if text.endswith("\n") else text + "\n") + "\n" + block
             self._atomic_write(new_text)
 
+    # ---- update_server ----------------------------------------------------
+    def update_server(self, doc: dict) -> None:
+        """Replace a server block while preserving tool subsections.  Raises ``ValueError(code)`` or ``OSError``."""
+        name = doc.get("name")
+        transport = doc.get("transport")
+        trust = doc.get("trust")
+
+        if not isinstance(name, str) or not _SERVER_NAME_RE.match(name):
+            raise ValueError("bad_name")
+        if transport not in ("stdio", "http", "sse"):
+            raise ValueError("bad_transport")
+        if trust not in _TRUST_VALUES:
+            raise ValueError("bad_trust")
+
+        if transport == "stdio":
+            command = doc.get("command")
+            if not isinstance(command, list) or not (1 <= len(command) <= MAX_CMD_ARGS):
+                raise ValueError("bad_command")
+            for arg in command:
+                if not isinstance(arg, str) or not (0 < len(arg.encode("utf-8", "replace")) <= MAX_CMD_ARG_LEN):
+                    raise ValueError("bad_command")
+            kw: dict = {"command": command}
+        elif transport == "http":
+            url = doc.get("url")
+            if not isinstance(url, str) or not (0 < len(url) <= MAX_URL_LEN):
+                raise ValueError("bad_url")
+            kw = {"url": url}
+        else:
+            sse_url = doc.get("sse_url")
+            if not isinstance(sse_url, str) or not (0 < len(sse_url) <= MAX_URL_LEN):
+                raise ValueError("bad_url")
+            kw = {"sse_url": sse_url}
+
+        block = _server_block(name, transport, trust, **kw)
+        tool_prefix = f"servers.{name}.tools."
+
+        with self._lock:
+            text = self.path.read_text("utf-8")
+            prefix = f"servers.{name}"
+            if not any(
+                m.group(1).strip() == prefix or m.group(1).strip().startswith(f"{prefix}.")
+                for m in _SECTION_HEAD_RE.finditer(text)
+            ):
+                raise ValueError("not_found")
+            # Preserve tool subsections
+            lines = text.splitlines(keepends=True)
+            tool_lines: list[str] = []
+            in_tool = False
+            for line in lines:
+                m = re.match(r'^\[([^\]]+)\]', line)
+                if m:
+                    in_tool = m.group(1).strip().startswith(tool_prefix)
+                if in_tool:
+                    tool_lines.append(line)
+            # Rebuild: delete server prefix, then re-append new block + saved tools
+            base = _delete_section_prefix(text, prefix)
+            new_text = (base if base.endswith("\n") else base + "\n") + "\n" + block
+            if tool_lines:
+                new_text += "\n" + "".join(tool_lines)
+            self._atomic_write(new_text)
+
     # ---- update_gateway ---------------------------------------------------
     def update_gateway(self, doc: dict) -> None:
         """Update one or more ``[gateway]`` keys.  Raises ``ValueError(code)`` or ``OSError``."""
@@ -452,6 +513,52 @@ class ConfigService:
                 raise ValueError("bad_owner_reply_ok")
             policy["owner_reply_ok"] = v
         return policy
+
+    # ---- custom client UI state -------------------------------------------
+    _MAX_CUSTOM_CLIENTS = 50
+    _MAX_CLIENT_ID_LEN = 80
+    _MAX_CLIENT_NAME_LEN = 200
+    _MAX_CLIENT_STR_LEN = 500
+
+    @property
+    def _ui_state_path(self) -> Path:
+        return self.path.parent / ".mcpwarden_ui_state.json"
+
+    def save_custom_clients(self, clients: list) -> None:
+        """Save the custom-client list to a sidecar JSON file. Raises ValueError or OSError."""
+        if not isinstance(clients, list) or len(clients) > self._MAX_CUSTOM_CLIENTS:
+            raise ValueError("bad_clients")
+        out = []
+        for item in clients:
+            if not isinstance(item, dict):
+                raise ValueError("bad_clients")
+            id_ = item.get("id", "")
+            name = item.get("name", "")
+            desc = item.get("description", "")
+            cfg_path = item.get("configPath", "")
+            if not isinstance(id_, str) or not (0 < len(id_) <= self._MAX_CLIENT_ID_LEN):
+                raise ValueError("bad_clients")
+            if not isinstance(name, str) or not (0 < len(name) <= self._MAX_CLIENT_NAME_LEN):
+                raise ValueError("bad_clients")
+            if not isinstance(desc, str) or len(desc) > self._MAX_CLIENT_STR_LEN:
+                raise ValueError("bad_clients")
+            if not isinstance(cfg_path, str) or len(cfg_path) > self._MAX_CLIENT_STR_LEN:
+                raise ValueError("bad_clients")
+            out.append({"id": id_, "name": name, "description": desc, "configPath": cfg_path})
+        text = json.dumps({"custom_clients": out}, ensure_ascii=True, indent=2)
+        with self._lock:
+            self._ui_state_path.write_text(text, "utf-8")
+
+    def load_custom_clients(self) -> list:
+        """Return the saved custom-client list, or [] if the sidecar file is absent or corrupt."""
+        try:
+            raw = self._ui_state_path.read_text("utf-8")
+            data = json.loads(raw)
+            if isinstance(data, dict) and isinstance(data.get("custom_clients"), list):
+                return data["custom_clients"]
+        except (OSError, ValueError):
+            pass
+        return []
 
 
 def dumps(obj) -> bytes:
@@ -794,6 +901,8 @@ def route(hub: Hub, policy_json: bytes, path: str, query: str, inbox=None, confi
         return dumps({"csrf": inbox.csrf})
     if config is not None and path == "/api/v1/config/csrf":
         return dumps({"csrf": config.csrf})
+    if config is not None and path == "/api/v1/config/custom-clients":
+        return dumps({"clients": config.load_custom_clients()})
     if path == "/api/v1/health":
         health: dict = {"ok": True, "model_version": logmodel.MODEL_VERSION, "version": __version__,
                         "read_errors": hub.errors, "config_editable": config is not None}
