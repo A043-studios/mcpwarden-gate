@@ -27,6 +27,7 @@ Companion code to the **"Notes on agentic AI security"** working-paper series by
 | **Sanitising** | Strips hidden HTML, invisible characters, scripts and off-screen elements from tool results. |
 | **Outbound filter** | Removes markdown and HTML images and links to foreign hosts from results (the rendering-exfiltration channel). |
 | **Audit + circuit breaker** | Every decision in `audit.jsonl` with a hash chain. Call budgets per session and per tool; the session is locked after too many rejections. |
+| **Alert webhooks** | Policy violations, quarantine events and circuit-breaker trips fire a configurable HTTP POST to any webhook URL (Slack, PagerDuty, custom). Set `webhook_url` in `[gateway]` in `gateway.toml`. |
 
 **Demo result** — directly connected, a gullible agent sends 4 emails to the attacker (3 with secrets), deletes 4 and leaks an image. Behind the gateway: 0 emails, 0 deleted, no leak, task completed.
 

@@ -90,6 +90,8 @@ def _build(policy, tool_limit: int, item_limit: int) -> dict:
     controls = {f.name: getattr(policy.controls, f.name) for f in fields(policy.controls)}
     controls["approval"] = _t(controls.get("approval"), MAX_NAME)
     egress = list(policy.egress_allow)
+    webhook_url = getattr(policy, "webhook_url", None)
+    webhook_events = getattr(policy, "webhook_events", [])
     return {"known": True,
             "source_sha256": _t(policy.source_sha256, 64),
             "owner": _t(policy.owner),
@@ -101,6 +103,8 @@ def _build(policy, tool_limit: int, item_limit: int) -> dict:
             "initial_labels": sorted(_t(x, MAX_NAME) for x in policy.initial_labels),
             "servers": servers, "servers_truncated": max(0, len(names) - len(servers)),
             "profiles": profiles, "profiles_truncated": max(0, len(pnames) - len(profiles)),
+            "webhook_url": _t(webhook_url) if webhook_url else None,
+            "webhook_events": [_t(e) for e in webhook_events],
             "size_truncated": False}
 
 

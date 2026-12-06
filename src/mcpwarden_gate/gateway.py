@@ -20,6 +20,7 @@ import ssl
 import sys
 import threading
 import time
+import urllib.request
 from collections import deque
 from pathlib import Path
 from typing import IO
@@ -128,6 +129,25 @@ def _result_problem(result: dict) -> str:
     if len(json.dumps(result, ensure_ascii=False)) > MAX_RESULT_CHARS:
         return f"larger than {MAX_RESULT_CHARS} characters"
     return ""
+
+
+def _fire_webhook(url: str, payload: dict) -> None:
+    """Fire a best-effort HTTP POST to url with the given payload.
+
+    Runs in a daemon thread so it never blocks the gateway. All exceptions are
+    swallowed silently: a webhook failure must never surface into the gateway.
+    """
+    def _post() -> None:
+        try:
+            body = json.dumps(payload).encode()
+            req = urllib.request.Request(url, data=body,
+                                         headers={"Content-Type": "application/json"},
+                                         method="POST")
+            with urllib.request.urlopen(req, timeout=5):
+                pass
+        except Exception:
+            pass
+    threading.Thread(target=_post, daemon=True).start()
 
 
 def check_state_location(policy: Policy, state: Path) -> None:
@@ -593,6 +613,14 @@ class Gateway:
                 fields["labels_before"] = (list(self._labels_before) if self._labels_before is not None
                                            else fields["labels"])
             self.audit.log(event, **fields)
+            if self.policy.webhook_url and event in self.policy.webhook_events:
+                _fire_webhook(self.policy.webhook_url, {
+                    "event": event,
+                    "session": self.audit.session_id,
+                    "tool": str(fields.get("tool", "")),
+                    "reason": str(fields.get("reason", "")),
+                    "ts": time.time(),
+                })
 
     def serve(self) -> None:
         if self._ended:
