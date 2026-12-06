@@ -1,0 +1,17 @@
+apiVersion: v2
+name: mcpwarden-gate
+description: Policy gateway and audit layer for MCP tool calls
+type: application
+version: 0.1.0
+appVersion: "1.1.1"
+keywords:
+  - mcp
+  - security
+  - gateway
+  - ai-safety
+home: https://github.com/A043-studios/mcpwarden-gate
+sources:
+  - https://github.com/A043-studios/mcpwarden-gate
+maintainers:
+  - name: A+43 Studios
+    url: https://www.a043.xyz
