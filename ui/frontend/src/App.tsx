@@ -15,6 +15,7 @@ import { shortSid } from "@/lib/format";
 import { pageTitle } from "@/lib/title";
 import type { Route } from "@/lib/safe-href";
 import { ToastProvider } from "@/components/toast";
+import { PolicyAiFloat } from "@/components/policy-ai-float";
 import { AboutPage } from "@/pages/about";
 import { HealthPage } from "@/pages/health";
 import { InboxPage } from "@/pages/inbox";
@@ -146,6 +147,7 @@ export default function App({ transport, mock }: { transport?: Transport; mock?:
           </main>
         </div>
       </div>
+      <PolicyAiFloat d={d} />
     </ToastProvider>
   );
 }
