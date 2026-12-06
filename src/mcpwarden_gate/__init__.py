@@ -8,4 +8,4 @@ from .gateway import Gateway
 from .policy import Decision, Session, ToolInfo, decide, derive
 
 __all__ = ["Policy", "Gateway", "Decision", "Session", "ToolInfo", "decide", "derive"]
-__version__ = "1.1.0"
+__version__ = "1.1.1"
