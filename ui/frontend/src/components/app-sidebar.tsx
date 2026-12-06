@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { BadgeCheck, BookOpen, ExternalLink, FileText, FlaskConical, Globe, Inbox, LayoutDashboard, MonitorSmartphone, Radio, Rows3, ScanSearch, Server, Settings, Shield, ShieldAlert, ShieldBan, Terminal, X } from "lucide-react";
+import { BadgeCheck, BookOpen, CircleDollarSign, ExternalLink, FileText, FlaskConical, Globe, Inbox, LayoutDashboard, MonitorSmartphone, Radio, Rows3, ScanSearch, Server, Settings, Shield, ShieldAlert, ShieldBan, Terminal, X } from "lucide-react";
 import { de } from "@/i18n/de";
 import { A043_NAME, A043_URL } from "@/lib/brand";
 import { formatInt } from "@/lib/format";
@@ -47,6 +47,7 @@ const NAV_GROUPS: { label: string; items: { id: RouteId; icon: typeof Inbox }[] 
   {
     label: "Werkzeuge",
     items: [
+      { id: "cost", icon: CircleDollarSign },
       { id: "playground", icon: FlaskConical },
       { id: "policy-dryrun", icon: ScanSearch },
       { id: "setup", icon: BookOpen },
