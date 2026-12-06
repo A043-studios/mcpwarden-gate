@@ -33,6 +33,7 @@ Companion code to the **"Notes on agentic AI security"** working-paper series by
 
 - **PII detector** — scans tool arguments for SSNs, credit cards, API keys, and other sensitive patterns before forwarding; configurable log-or-block action
 - **Policy template library** — 15+ ready-to-use `gateway.toml` templates for common scenarios (dev, ops, analyst, CI)
+- **Policy visual editor** — form-based GUI for toggling controls, setting thresholds, and managing profiles without editing TOML
 
 **Demo result** — directly connected, a gullible agent sends 4 emails to the attacker (3 with secrets), deletes 4 and leaks an image. Behind the gateway: 0 emails, 0 deleted, no leak, task completed.
 
