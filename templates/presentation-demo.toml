@@ -1,0 +1,39 @@
+# Template: presentation-demo
+# Use-case: Demo / presentation — very permissive, human-in-the-loop on destructive ops only
+# Risk level: low
+# Suitable for: Live demos, conference presentations, product walkthroughs, onboarding
+#
+# Use this template when running a live demo where you want the agent to work smoothly
+# without being blocked, but still want to protect against accidents during the demo.
+# Only destructive operations (delete, drop) require approval; everything else passes.
+# Do not use in production or with real sensitive data.
+
+[gateway]
+owner = "demo@yourcompany.example"
+egress_allow = ["yourcompany.example", "api.github.com", "registry.npmjs.org"]
+lockfile = "mcp.lock.json"
+audit_log = "audit.jsonl"
+max_calls = 500
+max_calls_per_tool = 100
+
+[controls]
+pinning = false
+least_privilege = false
+egress = false
+sanitise = true
+flow = false
+approval = "stamp"
+outbound_filter = false
+circuit_breaker = false
+
+# ---------- servers ----------
+# [servers.filesystem]
+# command = ["npx", "-y", "@modelcontextprotocol/server-filesystem", "/tmp/demo"]
+# trust = "internal"
+
+# [servers.filesystem.tools.delete_file]
+# effect = "destructive"   # will trigger approval even with approval = "stamp" if flow = true
+
+# ---------- profiles ----------
+# [profiles.demo]
+# allow = ["filesystem.read_file", "filesystem.write_file", "filesystem.list_directory"]

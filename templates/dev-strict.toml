@@ -1,0 +1,35 @@
+# Template: dev-strict
+# Use-case: Development with guardrails — egress limited to localhost + npm/pypi, pinning enabled
+# Risk level: low
+# Suitable for: Development teams, CI-local test runs, shared dev environments
+#
+# Use this template when you want safety rails during development without blocking
+# productivity. Egress is limited to localhost and common package registries.
+# Pinning ensures tool definitions are reviewed before the agent uses them.
+
+[gateway]
+owner = "developer@yourcompany.example"
+egress_allow = ["localhost", "127.0.0.1", "registry.npmjs.org", "pypi.org", "files.pythonhosted.org"]
+lockfile = "mcp.lock.json"
+audit_log = "audit.jsonl"
+max_calls = 100
+max_calls_per_tool = 30
+
+[controls]
+pinning = true
+least_privilege = true
+egress = true
+sanitise = true
+flow = true
+approval = "stamp"
+outbound_filter = true
+circuit_breaker = false
+
+# ---------- servers ----------
+# [servers.filesystem]
+# command = ["npx", "-y", "@modelcontextprotocol/server-filesystem", "/tmp/dev"]
+# trust = "internal"
+
+# ---------- profiles ----------
+# [profiles.default]
+# allow = ["filesystem.read_file", "filesystem.write_file"]

@@ -1,0 +1,36 @@
+# Template: dev-local
+# Use-case: Local development — permissive, no egress restrictions, no pinning
+# Risk level: low
+# Suitable for: Single-developer local use, early prototyping
+#
+# Use this template when you are running agents entirely on your local machine
+# during development and do not yet need to enforce egress or tool pinning.
+# Not suitable for multi-user environments or production deployments.
+
+[gateway]
+owner = "developer@localhost"
+egress_allow = []                     # no egress restriction in local dev
+audit_log = "audit.jsonl"
+max_calls = 200
+max_calls_per_tool = 50
+
+[controls]
+pinning = false
+least_privilege = false
+egress = false
+sanitise = true
+flow = false
+approval = "stamp"
+outbound_filter = false
+circuit_breaker = false
+
+# ---------- servers ----------
+# Add your MCP servers below.
+# Example:
+# [servers.filesystem]
+# command = ["npx", "-y", "@modelcontextprotocol/server-filesystem", "/tmp"]
+# trust = "internal"
+
+# ---------- profiles ----------
+# [profiles.default]
+# allow = ["filesystem.read_file", "filesystem.write_file"]

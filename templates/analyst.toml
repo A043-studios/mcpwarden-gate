@@ -1,0 +1,48 @@
+# Template: analyst
+# Use-case: Data analyst — filesystem read-only, database read-only, no network egress except defined data sources
+# Risk level: low
+# Suitable for: Data analysts, BI agents, reporting pipelines, notebook automation
+#
+# Use this template for agents that query databases and read files for analysis
+# but must never exfiltrate data or write to storage. Egress is locked to known
+# data-source endpoints only. Protects against prompt-injection-driven data exfil.
+
+[gateway]
+owner = "analyst@yourcompany.example"
+egress_allow = ["data.yourcompany.example", "warehouse.yourcompany.example"]
+lockfile = "mcp.lock.json"
+audit_log = "audit.jsonl"
+max_calls = 150
+max_calls_per_tool = 30
+initial_labels = ["D"]
+
+[controls]
+pinning = true
+least_privilege = true
+egress = true
+sanitise = true
+flow = true
+approval = "stamp"
+outbound_filter = true
+circuit_breaker = true
+
+# ---------- servers ----------
+# [servers.filesystem]
+# command = ["npx", "-y", "@modelcontextprotocol/server-filesystem", "/data/reports"]
+# trust = "internal"
+
+# [servers.filesystem.tools.read_file]
+# effect = "none"
+# labels = ["D"]
+
+# [servers.database]
+# command = ["{python}", "servers/db_readonly.py"]
+# trust = "internal"
+
+# [servers.database.tools.query]
+# effect = "none"
+# labels = ["D"]
+
+# ---------- profiles ----------
+# [profiles.analyst]
+# allow = ["filesystem.read_file", "database.query"]

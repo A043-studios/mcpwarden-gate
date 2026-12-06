@@ -1,0 +1,46 @@
+# Template: ops-full
+# Use-case: Ops with approval — all tools allowed but write operations require human-in-the-loop
+# Risk level: medium
+# Suitable for: Senior SREs, incident response agents, change-management workflows
+#
+# Use this template when agents need full operational access but writes must be
+# reviewed before execution. Write and destructive operations trigger an inbox
+# approval; the agent waits for a human decision before proceeding.
+
+[gateway]
+owner = "ops-lead@yourcompany.example"
+egress_allow = ["yourcompany.example"]
+lockfile = "mcp.lock.json"
+audit_log = "audit.jsonl"
+max_calls = 200
+max_calls_per_tool = 40
+initial_labels = ["D"]
+# webhook_url = "https://hooks.slack.com/services/YOUR/WEBHOOK/URL"
+
+[controls]
+pinning = true
+least_privilege = true
+egress = true
+sanitise = true
+flow = true
+approval = "inbox"
+outbound_filter = true
+circuit_breaker = true
+
+# ---------- servers ----------
+# [servers.infra]
+# command = ["{python}", "servers/infra.py"]
+# trust = "internal"
+
+# [servers.infra.tools.list_instances]
+# effect = "none"
+
+# [servers.infra.tools.restart_service]
+# effect = "destructive"
+
+# [servers.infra.tools.update_config]
+# effect = "state"
+
+# ---------- profiles ----------
+# [profiles.ops_full]
+# allow = ["infra.list_instances", "infra.restart_service", "infra.update_config"]
