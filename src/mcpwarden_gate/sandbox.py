@@ -18,7 +18,6 @@ import sys
 import shutil
 import threading
 from pathlib import Path
-from typing import Callable
 
 
 SANDBOXES = ("none", "auto", "strict")
@@ -172,8 +171,7 @@ def _sandbox_linux(cmd: list[str], state_dir: Path) -> list[str]:
 
 # ─── Public API ──────────────────────────────────────────────────────────────
 
-def sandbox_command(cmd: list[str], config, state_dir: Path, *,
-                    on_fallback: Callable[[str], None] | None = None) -> list[str]:
+def sandbox_command(cmd: list[str], config, state_dir: Path) -> list[str]:
     """Return *cmd* prefixed with the appropriate sandbox wrapper.
 
     ``config`` is a ``ServerConfig``; only ``config.sandbox`` and ``config.name``
@@ -201,10 +199,11 @@ def sandbox_command(cmd: list[str], config, state_dir: Path, *,
     except _UnsupportedPlatform as exc:
         if mode == "strict":
             raise SandboxError(str(exc)) from exc
-        msg = f"sandbox unavailable for server {server_name!r}, running unsandboxed"
-        print(f"[mcpwarden-gate] warning: {msg} ({exc})", file=sys.stderr, flush=True)
-        if on_fallback:
-            on_fallback(msg)
+        print(
+            f"[mcpwarden-gate] warning: sandbox unavailable for server {server_name!r}, "
+            f"starting without sandbox ({exc})",
+            file=sys.stderr,
+        )
         return list(cmd)
     except SandboxError:
         raise
@@ -215,10 +214,11 @@ def sandbox_command(cmd: list[str], config, state_dir: Path, *,
         if mode == "strict":
             raise wrapped from exc
         # auto: warn and fall back to no sandbox
-        msg = f"sandbox unavailable for server {server_name!r}, running unsandboxed"
-        print(f"[mcpwarden-gate] warning: {msg} ({exc})", file=sys.stderr, flush=True)
-        if on_fallback:
-            on_fallback(msg)
+        print(
+            f"[mcpwarden-gate] warning: sandbox unavailable for server {server_name!r}, "
+            f"starting without sandbox ({exc})",
+            file=sys.stderr,
+        )
         return list(cmd)
 
 

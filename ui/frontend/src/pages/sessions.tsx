@@ -105,7 +105,7 @@ export function SessionsPage({ d }: { d: Dashboard }) {
       <Card>
         <CardContent>
           {model.sessions.length === 0 ? (
-            <p className="grid min-h-24 place-items-center text-sm text-muted-foreground">No sessions yet — Claude Code is not running or the gateway is not connected. Check the hook configuration in the Claude Code settings (<code>hooks</code>) to connect the gateway.</p>
+            <p className="grid min-h-24 place-items-center text-sm text-muted-foreground">Noch keine Sessions — Claude Code läuft noch nicht oder das Gateway ist noch nicht verbunden. Prüfe die Hook-Konfiguration in den Claude-Code-Einstellungen (<code>hooks</code>), um das Gateway einzubinden.</p>
           ) : list.length === 0 ? (
             <p className="grid min-h-24 place-items-center text-sm text-muted-foreground">{de.sessionsPage.noMatch}</p>
           ) : (
@@ -131,15 +131,7 @@ export function SessionsPage({ d }: { d: Dashboard }) {
               </TableHeader>
               <TableBody>
                 {list.map((s) => (
-                  <TableRow
-                    key={s.sid}
-                    onClick={(e) => {
-                      if (!validSid(s.sid)) return;
-                      if ((e.target as HTMLElement).closest("a,button")) return;
-                      (e.currentTarget.querySelector("a") as HTMLAnchorElement | null)?.click();
-                    }}
-                    className={validSid(s.sid) ? "cursor-pointer transition-colors hover:bg-accent/40" : ""}
-                  >
+                  <TableRow key={s.sid}>
                     <TableCell className="whitespace-nowrap">{validSid(s.sid) ? <a href={sessionHref(s.sid)} className="rounded-sm underline underline-offset-2 hover:bg-accent"><code>{s.sid}</code></a> : <code>{s.sid}</code>}</TableCell>
                     <TableCell className="whitespace-nowrap"><StateBadge state={s.state} /></TableCell>
                     <TableCell className="whitespace-nowrap">{formatDateTime(s.start_ts)}</TableCell>

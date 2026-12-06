@@ -25,7 +25,6 @@ export interface Dashboard {
   statsLoading: boolean;
   readErrors: number;
   inbox: InboxState; // enabled only when the server runs with --inbox
-  configEditable: boolean; // true when server was started with --policy (TOML writes enabled)
   transport: Transport;
   /** Rises with every stream hint and with reload(): data that is read on demand (events, policy) reads again. */
   version: number;
@@ -45,8 +44,6 @@ export interface Dashboard {
   reload(): void;
   /** True when the server runs with --manage (the write layer is active). */
   manageEnabled: boolean;
-  /** Unix ms of the last stream hint (0 = never received). */
-  lastHintAt: number;
 }
 
 const failure = (e: unknown): Failure => ({ status: e instanceof NetError ? e.status : -1 });
@@ -66,7 +63,6 @@ export function useDashboard(transport: Transport = realTransport, mock = false,
   const [statsError, setStatsError] = useState<Failure | null>(null);
   const [statsLoading, setStatsLoading] = useState(true);
   const [readErrors, setReadErrors] = useState(0);
-  const [configEditable, setConfigEditable] = useState(false);
   const [inbox, setInbox] = useState<InboxState>({ enabled: false, requests: [], invalid: 0, error: 0 });
   // the stream says it: with --inbox every hint carries {inbox: {pending}}. Without it the page never asks (a 404 would
   // show up as an error line in the browser console)
@@ -81,7 +77,6 @@ export function useDashboard(transport: Transport = realTransport, mock = false,
   const [epoch, setEpoch] = useState(0); // a new credential
   const [nonce, setNonce] = useState(0); // bumped by every stream hint and by reload()
   const [manageEnabled, setManageEnabled] = useState(false);
-  const [lastHintAt, setLastHintAt] = useState(0);
 
   const firstTs = typeof model?.summary.first_ts === "number" ? model.summary.first_ts : null;
   // the first model decides the default range once: a log whose newest record is old would open on an empty overview
@@ -140,7 +135,6 @@ export function useDashboard(transport: Transport = realTransport, mock = false,
         if (typeof hint.read_errors === "number") setReadErrors((n) => Math.max(n, hint.read_errors ?? 0));
         if (hint.inbox) inboxOn.current = true;
         if (hint.rewritten) setDataEpoch((e) => e + 1);
-        setLastHintAt(Date.now());
         setNonce((n) => n + 1);
       },
     });
@@ -158,7 +152,7 @@ export function useDashboard(transport: Transport = realTransport, mock = false,
       try {
         const [m, health] = await Promise.all([transport.model(), transport.health()]);
         if (my !== modelSeq.current) return;
-        applyHealth(health, setReadErrors, setConfigEditable);
+        applyHealth(health, setReadErrors);
         const sig = stableSig(m);
         if (sig !== modelSig.current) { modelSig.current = sig; setModel(m); }
         setModelError(null);
@@ -271,12 +265,11 @@ export function useDashboard(transport: Transport = realTransport, mock = false,
   const reload = useCallback(() => setNonce((n) => n + 1), []);
 
   return {
-    conn, retryAt, fatal, model, modelError, stats, statsError, statsLoading, readErrors, configEditable, inbox, transport, version: nonce, dataEpoch, fail,
-    range, setRange, resolved, bucket, bucketPref, setBucket: setBucketPref, profile, setProfile, profiles, reload, manageEnabled, lastHintAt,
+    conn, retryAt, fatal, model, modelError, stats, statsError, statsLoading, readErrors, inbox, transport, version: nonce, dataEpoch, fail,
+    range, setRange, resolved, bucket, bucketPref, setBucket: setBucketPref, profile, setProfile, profiles, reload, manageEnabled,
   };
 }
 
-function applyHealth(h: Health | null, setReadErrors: (f: (n: number) => number) => void, setConfigEditable: (v: boolean) => void): void {
+function applyHealth(h: Health | null, setReadErrors: (f: (n: number) => number) => void): void {
   if (h && Number.isInteger(h.read_errors)) setReadErrors((n) => Math.max(n, h.read_errors ?? 0));
-  if (h?.config_editable) setConfigEditable(true);
 }

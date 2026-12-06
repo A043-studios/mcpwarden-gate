@@ -1,0 +1,30 @@
+[servers.puppeteer]
+command = ["npx", "-y", "@modelcontextprotocol/server-puppeteer@0.6.4"]
+trust = "third_party"
+
+[servers.puppeteer.tools.puppeteer_navigate]
+effect = "none"
+labels = ["U"]
+
+[servers.puppeteer.tools.puppeteer_screenshot]
+effect = "none"
+
+[servers.puppeteer.tools.puppeteer_click]
+effect = "state"
+labels = ["U"]
+
+[servers.puppeteer.tools.puppeteer_fill]
+effect = "state"
+labels = ["U"]
+
+[servers.puppeteer.tools.puppeteer_select]
+effect = "state"
+labels = ["U"]
+
+[servers.puppeteer.tools.puppeteer_hover]
+effect = "none"
+labels = ["U"]
+
+[servers.puppeteer.tools.puppeteer_evaluate]
+effect = "state"
+labels = ["U"]

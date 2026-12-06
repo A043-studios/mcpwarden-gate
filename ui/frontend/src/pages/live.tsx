@@ -1,6 +1,6 @@
 // Live feed: the newest events over the newest sessions, with filters (kind, outcome, tool, control), a pause button and
 // the state of each session ("laufend" means only: no session_end in the log; what happened to it is not in the log).
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Pause, Play } from "lucide-react";
 import { de } from "@/i18n/de";
 import type { Dashboard } from "@/hooks/use-dashboard";
@@ -13,51 +13,9 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CardSkeleton } from "@/components/states";
-import { cn } from "@/lib/utils";
 import { Dash, ToolName, KindCell, LabelsCell, Note, OutcomeCell, PageIntro, SeqLink, SessionLink, StateBadge, WhyCell, groupLabel, outcomeText } from "@/components/bits";
-import type { ConnState } from "@/lib/types";
 
 const MAX_SHOWN = 300;
-
-function LiveStatusChip({ conn, retryAt, lastHintAt }: { conn: ConnState; retryAt: number; lastHintAt: number }) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, []);
-
-  const retrySecs = Math.max(0, Math.ceil((retryAt - now) / 1000));
-  const ageSecs = lastHintAt > 0 ? Math.floor((now - lastHintAt) / 1000) : -1;
-
-  if (conn === "disconnected") {
-    return (
-      <span role="status" aria-live="polite"
-        className="inline-flex items-center gap-1.5 rounded-full border border-warn/40 bg-warn-bg px-2.5 py-0.5 text-xs text-warn">
-        <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-warn" />
-        {de.live.statusDisconnected(retrySecs)}
-      </span>
-    );
-  }
-  if (conn === "connecting") {
-    return (
-      <span role="status" aria-live="polite"
-        className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs text-muted-foreground">
-        <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-muted-foreground dot-blink" />
-        {de.live.statusConnecting}
-      </span>
-    );
-  }
-  return (
-    <span role="status" aria-live="polite"
-      className={cn(
-        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs",
-        ageSecs > 30 ? "border-muted text-muted-foreground" : "border-ok/30 bg-ok/5 text-ok"
-      )}>
-      <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", ageSecs > 30 ? "bg-muted-foreground" : "bg-ok dot-pulse")} />
-      {ageSecs >= 0 ? de.live.statusLive(ageSecs) : de.live.statusConnecting}
-    </span>
-  );
-}
 
 export function LivePage({ d }: { d: Dashboard }) {
   const feed = useFeed(d);
@@ -95,10 +53,7 @@ export function LivePage({ d }: { d: Dashboard }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-start justify-between gap-4">
-        <PageIntro>{de.live.intro}</PageIntro>
-        <LiveStatusChip conn={d.conn} retryAt={d.retryAt} lastHintAt={d.lastHintAt} />
-      </div>
+      <PageIntro>{de.live.intro}</PageIntro>
       <div role="group" aria-label={de.live.filters} className="flex flex-wrap items-end gap-3">
         <label className="flex flex-col gap-1 text-xs text-muted-foreground">
           <span className="label-caps text-[13px]">{de.live.art}</span>

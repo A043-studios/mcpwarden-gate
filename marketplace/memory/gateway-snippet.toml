@@ -1,0 +1,30 @@
+[servers.memory]
+command = ["npx", "-y", "@modelcontextprotocol/server-memory@2.0.1"]
+trust = "internal"
+
+[servers.memory.tools.create_entities]
+effect = "state"
+
+[servers.memory.tools.create_relations]
+effect = "state"
+
+[servers.memory.tools.add_observations]
+effect = "state"
+
+[servers.memory.tools.delete_entities]
+effect = "destructive"
+
+[servers.memory.tools.delete_observations]
+effect = "destructive"
+
+[servers.memory.tools.delete_relations]
+effect = "destructive"
+
+[servers.memory.tools.read_graph]
+effect = "none"
+
+[servers.memory.tools.search_nodes]
+effect = "none"
+
+[servers.memory.tools.open_nodes]
+effect = "none"

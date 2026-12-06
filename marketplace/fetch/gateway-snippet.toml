@@ -1,0 +1,7 @@
+[servers.fetch]
+command = ["npx", "-y", "@modelcontextprotocol/server-fetch@2.0.0"]
+trust = "third_party"
+
+[servers.fetch.tools.fetch]
+effect = "none"
+labels = ["U"]

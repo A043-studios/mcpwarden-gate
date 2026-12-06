@@ -6,7 +6,6 @@ refresh_token_data, revoke_token_data.
 
 No network calls; http.client is patched throughout.
 """
-
 from __future__ import annotations
 
 import base64

@@ -62,36 +62,6 @@ def resolve_headers(headers: dict[str, str], env_passthrough: list[str], server_
     return result
 
 
-def inject_oauth_bearer(headers: "dict[str, str]", server_name: str, server_config: "object") -> "dict[str, str]":
-    """Return a copy of ``headers`` with an ``Authorization: Bearer <token>`` header added
-    when the server config has OAuth client fields.
-
-    Raises ``RuntimeError`` when the server requires OAuth but no valid token is stored.
-    Call ``mcpwarden-gate oauth-login <server>`` to obtain a token first.
-    """
-    from .config import server_has_oauth
-    if not server_has_oauth(server_config):  # type: ignore[arg-type]
-        return headers
-    from .oauth_client import OAuthClient, OAuthClientConfig, TokenStore, _default_state_dir
-    cfg = OAuthClientConfig(
-        client_id=server_config.oauth_client_id,  # type: ignore[union-attr]
-        authorization_endpoint=server_config.oauth_authorization_endpoint,  # type: ignore[union-attr]
-        token_endpoint=server_config.oauth_token_endpoint,  # type: ignore[union-attr]
-        scopes=list(server_config.oauth_scopes),  # type: ignore[union-attr]
-    )
-    store = TokenStore(_default_state_dir())
-    client = OAuthClient(cfg, store)
-    token = client.get_access_token(server_name)
-    if token is None:
-        raise RuntimeError(
-            f"Not logged in to server '{server_name}'. "
-            f"Run: mcpwarden-gate oauth-login {server_name}"
-        )
-    h = dict(headers)
-    h["Authorization"] = f"Bearer {token}"
-    return h
-
-
 def _make_ssl_context(tls_verify: bool) -> ssl.SSLContext:
     if tls_verify:
         ctx = ssl.create_default_context()

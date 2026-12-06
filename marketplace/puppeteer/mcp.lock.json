@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "servers": {
+    "puppeteer": {
+      "command": ["npx", "-y", "@modelcontextprotocol/server-puppeteer@0.6.4"],
+      "tools": ["puppeteer_navigate", "puppeteer_screenshot", "puppeteer_click", "puppeteer_fill", "puppeteer_select", "puppeteer_hover", "puppeteer_evaluate"],
+      "hash": "sha256:9ac70287fa3ab8181228b71c8d8703021a396ad6f1acedfd079f359a8dc60d64"
+    }
+  }
+}

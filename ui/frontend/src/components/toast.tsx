@@ -65,7 +65,7 @@ function ToastItem({ entry, onDismiss }: { entry: ToastEntry; onDismiss: (id: nu
       <span style={{ flex: 1 }}>{entry.msg}</span>
       <button
         type="button"
-        aria-label="Close"
+        aria-label="Schließen"
         onClick={() => onDismiss(entry.id)}
         style={{
           background: "none",

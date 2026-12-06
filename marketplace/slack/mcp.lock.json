@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "servers": {
+    "slack": {
+      "command": ["npx", "-y", "@modelcontextprotocol/server-slack@2.0.1"],
+      "tools": ["slack_list_channels", "slack_post_message", "slack_reply_to_thread", "slack_add_reaction", "slack_get_channel_history", "slack_get_thread_replies", "slack_get_users", "slack_get_user_profile"],
+      "hash": "sha256:25ca173466d8f5e0533105c6ad2513a1843f09aa3ba0b071e8f56bcba7c5d809"
+    }
+  }
+}

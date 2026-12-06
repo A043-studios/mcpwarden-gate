@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "servers": {
+    "fetch": {
+      "command": ["npx", "-y", "@modelcontextprotocol/server-fetch@2.0.0"],
+      "tools": ["fetch"],
+      "hash": "sha256:d03563781d550af19a99d93038a3e55862f22b5f82c248b50b7e74ba5d0301f8"
+    }
+  }
+}

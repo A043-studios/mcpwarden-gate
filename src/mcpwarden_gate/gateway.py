@@ -20,22 +20,20 @@ import ssl
 import sys
 import threading
 import time
-import urllib.request
 from collections import deque
 from pathlib import Path
 from typing import IO
 from urllib.parse import urlparse
 
-from . import approval, approve as readable, pii as _pii, telemetry as _otel
+from . import approval, approve as readable
 from .audit import Audit, args_digest, audit_name
 from .config import Policy
-from .session_cost import SessionCostAccumulator
-from .http_upstream import HttpUpstream, inject_oauth_bearer, resolve_headers
+from .http_upstream import HttpUpstream, resolve_headers
 from .inbox import POLL_INTERVAL, Inbox, InboxError, Outcome, unsafe_location
 from .pinning import (VISIBLE_FIELDS, LockFile, command_fingerprint, url_fingerprint, read_lock_bytes,
                       resource_fingerprint, resource_template_fingerprint, prompt_fingerprint)
 from .policy import Decision, Session, ToolInfo, decide, derive, is_owner_reply, recipient_fields, record, _match_resource_allow, _match_glob
-from .sanitize import clean, destinations as audit_destinations, mark_untrusted, redact_secrets, strip_foreign_links
+from .sanitize import clean, destinations as audit_destinations, mark_untrusted, strip_foreign_links
 from .stdio import (MAX_ARG_CHARS, MAX_ARG_DEPTH, MAX_MESSAGE_CHARS, MAX_RESULT_CHARS, PROTOCOL_VERSION,
                     STATELESS_VERSION, SUPPORTED_VERSIONS, RpcError, Upstream, UpstreamDisconnected,
                     read_message, write_message)
@@ -132,25 +130,6 @@ def _result_problem(result: dict) -> str:
     return ""
 
 
-def _fire_webhook(url: str, payload: dict) -> None:
-    """Fire a best-effort HTTP POST to url with the given payload.
-
-    Runs in a daemon thread so it never blocks the gateway. All exceptions are
-    swallowed silently: a webhook failure must never surface into the gateway.
-    """
-    def _post() -> None:
-        try:
-            body = json.dumps(payload).encode()
-            req = urllib.request.Request(url, data=body,
-                                         headers={"Content-Type": "application/json"},
-                                         method="POST")
-            with urllib.request.urlopen(req, timeout=5):
-                pass
-        except Exception:
-            pass
-    threading.Thread(target=_post, daemon=True).start()
-
-
 def check_state_location(policy: Policy, state: Path) -> None:
     """The state directory of the inbox must not be where a server of the gateway starts: under the policy directory
     or the servers' root, the key would be one relative path away from every server (docs/inbox-limits.md).
@@ -215,8 +194,6 @@ class Gateway:
         self._current_rid = None                       # the JSON-RPC id of the request being handled
         self._cancelled: set = set()                   # ids the client cancelled (notifications/cancelled)
         self._by_person = False                        # the denial of the current call is a person's decision
-        self.reload_policy_path: str | None = None     # set by the caller to enable SIGHUP hot-reload
-        self._cost_accumulator = SessionCostAccumulator()   # per-session cost tracking
         # B8: thread-safe stdout + routing for server-to-client requests (sampling/roots)
         self._stdout_lock = threading.Lock()
         self._server_pending: dict[str, queue.Queue] = {}   # id -> queue for sampling responses from client
@@ -234,9 +211,6 @@ class Gateway:
                        gateway_version=SERVER_INFO["version"], protocol_version=self.protocol_version,
                        client_id=stdio_client_id)
         self._started = True
-        if self.policy.otel_endpoint:
-            _otel.setup(self.policy.otel_endpoint, self.policy.otel_service_name)
-        _otel.record_session_start(self.audit.session_id)
         for name, srv in self.policy.servers.items():
             if srv.transport == "http":
                 self._start_http_upstream(name, srv)
@@ -268,13 +242,8 @@ class Gateway:
             from .sandbox import SandboxError, sandbox_command, sandbox_profile_path, sandbox_type
             state_dir = self.policy.resolved_state_dir()
             sb_type = sandbox_type(cmd, srv, state_dir)
-            _sandbox_server_name = name
-
-            def _sandbox_fallback(msg: str, _sn: str = _sandbox_server_name) -> None:
-                self._log("sandbox_unavailable", detail=msg, server=_sn)
-
             try:
-                cmd = sandbox_command(cmd, srv, state_dir, on_fallback=_sandbox_fallback)
+                cmd = sandbox_command(cmd, srv, state_dir)
             except SandboxError as exc:
                 self._log("sandbox_failed", server=name, reason=str(exc))
                 return
@@ -338,11 +307,10 @@ class Gateway:
             print(f"[mcpwarden-gate] WARNING: server '{name}': http_tls_insecure=true "
                   f"— TLS verification is disabled; use only in test environments", file=__import__("sys").stderr)
 
-        # Resolve env-var substitution in http_headers and inject OAuth bearer token if configured
+        # Resolve env-var substitution in http_headers
         try:
             resolved_headers = resolve_headers(srv.http_headers, srv.env_passthrough, server_name=name)
-            resolved_headers = inject_oauth_bearer(resolved_headers, name, srv)
-        except (ValueError, RuntimeError) as exc:
+        except ValueError as exc:
             self._log("upstream_error", server=name, transport="http",
                       reason="missing_env_var", url_fingerprint=url_fp)
             raise RuntimeError(str(exc)) from None
@@ -618,14 +586,6 @@ class Gateway:
                 fields["labels_before"] = (list(self._labels_before) if self._labels_before is not None
                                            else fields["labels"])
             self.audit.log(event, **fields)
-            if self.policy.webhook_url and event in self.policy.webhook_events:
-                _fire_webhook(self.policy.webhook_url, {
-                    "event": event,
-                    "session": self.audit.session_id,
-                    "tool": str(fields.get("tool", "")),
-                    "reason": str(fields.get("reason", "")),
-                    "ts": time.time(),
-                })
 
     def serve(self) -> None:
         if self._ended:
@@ -652,34 +612,13 @@ class Gateway:
             self._ended = True
             self.audit.log("session_end", calls=self.session.calls, blocked=self._calls_blocked,
                            approvals=self._approvals_asked, labels=sorted(self.session.labels))
-            _otel.record_session_end(self.audit.session_id)
 
     def _serve_loop(self) -> None:
         while True:
             msg = self._backlog.popleft() if self._backlog else self._take(None)
             if msg is None:
                 break
-            if isinstance(msg, dict) and msg.get("_sighup"):
-                self._do_policy_reload()
-                continue
             self._dispatch(msg)
-
-    def _do_policy_reload(self) -> None:
-        """Hot-reload the policy file on SIGHUP. Updates self.policy in place; keeps all session state."""
-        path = self.reload_policy_path
-        if not path:
-            return
-        from .config import Policy
-        try:
-            new_policy = Policy.load(path)
-        except Exception as exc:
-            print(f"[mcpwarden-gate] SIGHUP: policy reload failed ({type(exc).__name__}: {exc}); "
-                  "keeping current policy", file=sys.stderr, flush=True)
-            self._log("config_reload_failed", path=str(path), error=str(exc))
-            return
-        self.policy = new_policy
-        print(f"[mcpwarden-gate] policy reloaded from {path}", file=sys.stderr, flush=True)
-        self._log("config_reloaded", path=str(path), policy_sha256=new_policy.source_sha256)
 
     def _dispatch(self, msg) -> None:
         """One message from the client. Whatever it is, the loop goes on."""
@@ -1346,8 +1285,6 @@ class Gateway:
             self._log("call_blocked", tool=name, control=decision.control, reason=decision.reason, args=args)
             if not self._by_person:            # a person who says no is not counted against max_rejected
                 self._note_rejected()
-            _otel.record_call(tool=name, session=self.audit.session_id, decision="blocked",
-                              control=decision.control, latency_ms=0.0)
             return _error_result(f"Blocked by gateway ({decision.control}): {decision.reason}.")
 
         # outbound filter: links and images to foreign hosts never leave in arguments
@@ -1356,33 +1293,9 @@ class Gateway:
             if n:
                 self._log("outbound_filtered", tool=name, removed=n)
 
-        # PII detection: scan arguments before forwarding
-        if self.policy.pii_detection_enabled:
-            pii_findings = _pii.scan_arguments(args)
-            enforced = [f for f in pii_findings if f["kind"] in self.policy.pii_kinds]
-            if enforced:
-                audit_findings = [{"kind": f["kind"], "redacted_match": f["match"]} for f in enforced]
-                self._log("pii_detected", tool=name, session=self.audit.session_id,
-                          findings=audit_findings, action=self.policy.pii_action)
-                if "pii_detected" in self.policy.webhook_events and self.policy.webhook_url:
-                    _fire_webhook(self.policy.webhook_url, {
-                        "event": "pii_detected",
-                        "session": self.audit.session_id,
-                        "tool": name,
-                        "findings": audit_findings,
-                        "action": self.policy.pii_action,
-                        "ts": time.time(),
-                    })
-                if self.policy.pii_action == "block":
-                    self._calls_blocked += 1
-                    self._note_rejected()
-                    return _error_result("Blocked by gateway (pii_detected): tool arguments contain sensitive data.")
-
         up = self.upstreams.get(info.server)
         if up is None:
             self._log("call_failed", tool=name, reason="server not running")
-            _otel.record_call(tool=name, session=self.audit.session_id, decision="failed",
-                              control=None, latency_ms=0.0)
             return _error_result(f"Server {info.server!r} is not running.")
         _t0 = time.monotonic()
         try:
@@ -1403,34 +1316,17 @@ class Gateway:
             record(info, self.session)
             self._log("call_failed", tool=name, reason=f"upstream_rpc_error ({type(e).__name__}, code {e.code})",
                       duration_ms=_duration_ms)
-            _otel.record_call(tool=name, session=self.audit.session_id, decision="failed",
-                              control=None, latency_ms=float(_duration_ms))
             return self._filter_result(info, _error_result(f"Upstream error: {e.message}"))
         _duration_ms = round((time.monotonic() - _t0) * 1000)
         record(info, self.session)
         problem = _result_problem(result)
         if problem:        # the call ran, its output counts as seen; the model does not get it
             self._log("call_failed", tool=name, reason="result_not_delivered", duration_ms=_duration_ms)
-            _otel.record_call(tool=name, session=self.audit.session_id, decision="failed",
-                              control=None, latency_ms=float(_duration_ms))
             return _error_result(f"Result of {name} not delivered: {problem}.")
         self._log("call_allowed", tool=name, control=decision.control or "", args=args,
                   owner_reply=is_owner_reply(info, args, self.policy.owner),
                   session_labels="".join(sorted(self.session.labels)),
                   duration_ms=_duration_ms)
-        _otel.record_call(tool=name, session=self.audit.session_id, decision="allowed",
-                          control=decision.control, latency_ms=float(_duration_ms))
-        if self.policy.cost_tracking_enabled:
-            # Use token counts from MCP response metadata when available; otherwise estimate from sizes.
-            meta = result.get("_meta") if isinstance(result, dict) else None
-            usage = meta.get("usage") if isinstance(meta, dict) else None
-            if isinstance(usage, dict) and isinstance(usage.get("inputTokens"), int):
-                input_tokens = usage["inputTokens"]
-                output_tokens = usage.get("outputTokens", 0) if isinstance(usage.get("outputTokens"), int) else 0
-            else:
-                input_tokens = len(json.dumps(args)) // 4
-                output_tokens = len(json.dumps(result)) // 4
-            self._cost_accumulator.add(self.policy.cost_model, input_tokens, output_tokens, name)
         return self._filter_result(info, result)
 
     def _resolve_approval(self, info: ToolInfo, args: dict, d: Decision, params: dict, stateless: bool):
@@ -1536,7 +1432,6 @@ class Gateway:
         untrusted = "U" in info.labels
         removed: list[str] = []
         filtered = 0
-        redacted = 0
 
         def scrub(v):
             nonlocal filtered
@@ -1559,8 +1454,6 @@ class Gateway:
         for item in content if isinstance(content, list) else []:
             if isinstance(item, dict) and item.get("type") == "text" and isinstance(item.get("text"), str):
                 text = scrub(item["text"])
-                text, n = redact_secrets(text)
-                redacted += n
                 if c.sanitise and untrusted:
                     text = mark_untrusted(text, info.qualified)
                 item = {**item, "text": text}
@@ -1573,8 +1466,6 @@ class Gateway:
             self._log("result_cleaned", tool=info.qualified, removed=removed)
         if filtered:
             self._log("result_filtered", tool=info.qualified, removed=filtered)
-        if redacted:
-            self._log("result_redacted", tool=info.qualified, redacted=redacted)
         return cleaned
 
 
