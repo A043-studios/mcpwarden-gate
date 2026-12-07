@@ -476,11 +476,8 @@ See [ROADMAP.md](ROADMAP.md) for the full document.
 | Item | What it does |
 |---|---|
 | **Windows full support** | Sandbox fallback for Windows, complete test-suite on Windows CI |
-| **OpenTelemetry export** | OTEL traces and metrics for Datadog, Grafana, Jaeger — shipped, opt-in via [otel] extra |
-| **Alert webhooks** | Slack / generic webhook on policy violation, quarantine event, circuit-breaker trip |
 | **Homebrew + Winget packaging** | `brew install mcpwarden-gate` / `winget install mcpwarden-gate` |
 | **Actionable block messages** | When a call is blocked, the reason includes the exact gateway.toml change that would allow it |
-| **Autostart service wizard** | Dashboard page: set up as launchd (macOS), systemd (Linux), or Windows Service with one click |
 
 ### Phase 2 — Team & Visibility
 
@@ -489,7 +486,6 @@ See [ROADMAP.md](ROADMAP.md) for the full document.
 | Item | What it does |
 |---|---|
 | **Team dashboard** | Multi-user, RBAC, shared session view, team approvals |
-| **Cost tracking** | Token usage and estimated API cost per session and tool |
 | **Policy diff view** | Before saving, show a before/after diff of what changes in `gateway.toml` |
 
 ### Phase 3 — Scale & Ecosystem
@@ -498,7 +494,6 @@ See [ROADMAP.md](ROADMAP.md) for the full document.
 
 | Item | What it does |
 |---|---|
-| **Replay & simulation** | Re-evaluate historical tool calls against the current policy to surface decisions that would change — **Shipped** |
 | **Kubernetes sidecar** | Helm chart, K8s-native sidecar pattern for agent pods |
 | **Mobile approvals** | iOS / Android UI for inbox approval requests |
 
@@ -520,7 +515,6 @@ Items that require minimal effort and are high-impact. These can land ahead of t
 
 | Priority | Item | What it does |
 |---|---|---|
-| High | **Autostart service wizard** | "Set up as service" button in the dashboard (launchd / systemd / Windows Service) — currently ships as documentation only |
 | High | **Update notifications** | `mcpwarden-gate scan` as a cron job; dashboard badge when upstream MCP servers have updates |
 | High | **Actionable block messages** | Per-control fix hints: tell the user exactly which policy line to change |
 | Medium | **Policy diff view** | Show before/after diff before committing a policy change |
