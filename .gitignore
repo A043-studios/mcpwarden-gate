@@ -9,6 +9,8 @@ dist/
 
 # runtime state (never commit these)
 state/
+audit.jsonl
+ops/demo/audit*
 /tmp/pentest-*/
 pentest-audit.jsonl
 pentest-policy.toml

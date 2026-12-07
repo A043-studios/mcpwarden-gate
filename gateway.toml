@@ -41,7 +41,7 @@ circuit_breaker = true
 approval = "stamp"
 
 [servers.github]
-command = ["npx", "-y", "@modelcontextprotocol/server-github@latest"]
+command = ["npx", "-y", "@modelcontextprotocol/server-github@2.0.0"]
 trust = "third_party"
 
 # Read-only operations for code review

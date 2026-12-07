@@ -23,11 +23,11 @@ classifiers = [
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
 ]
-dependencies = ["anthropic>=0.40"]
+dependencies = []
 
 [project.urls]
 Homepage = "https://www.a043.xyz"
-Source = "https://github.com/A043-studios/mcp-policy-gateway"
+Source = "https://github.com/A043-studios/mcpwarden-gate"
 Documentation = "https://www.a043.xyz/mcpwarden"
 
 [project.optional-dependencies]
@@ -37,7 +37,7 @@ otel = [
     "opentelemetry-sdk>=1.20",
     "opentelemetry-exporter-otlp-proto-http>=1.20",
 ]
-ai = []  # anthropic is now a default dependency
+ai = ["anthropic>=0.40"]
 
 [project.scripts]
 mcpwarden-gate = "mcpwarden_gate.__main__:main"
