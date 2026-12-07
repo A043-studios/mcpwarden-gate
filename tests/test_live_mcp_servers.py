@@ -15,6 +15,13 @@ Design:
 import json, subprocess, sys, threading, time, tempfile, os
 from pathlib import Path
 
+import pytest
+
+
+@pytest.fixture
+def work(tmp_path):
+    return tmp_path
+
 PYTHONPATH = str(Path("/Users/t.gelzleichter/Claude/A043_Paper/mcpgate-ops/src").resolve())
 OWNER = "test@mcpwarden.example"
 PASS = []

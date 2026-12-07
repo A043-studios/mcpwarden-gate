@@ -14,7 +14,7 @@ FETCH = {"type": "object", "required": ["url"], "properties": {"url": {"type": "
 
 
 def policy() -> Policy:
-    p = Policy.load(ROOT / "gateway.toml")
+    p = Policy.load(ROOT / "tests" / "fixture.toml")
     p.profiles["probe"] = {"mail.send_email", "web.fetch"}
     return p
 

@@ -54,7 +54,7 @@ def _rehash(recs: list[dict]) -> None:
 
 
 def _bare_policy(audit_log) -> Policy:
-    pol = Policy.load(ROOT / "gateway.toml")
+    pol = Policy.load(ROOT / "tests" / "fixture.toml")
     pol.servers, pol.audit_log = {}, audit_log
     return pol
 
@@ -218,7 +218,7 @@ def test_i3_crlf_line_endings_and_blank_lines(tmp_path):
 
 # =========================================================================== I4
 def _cli_policy(tmp_path, audit_log="audit.jsonl") -> Path:
-    toml = (ROOT / "gateway.toml").read_text().replace('audit_log = "audit.jsonl"', f'audit_log = "{audit_log}"')
+    toml = (ROOT / "tests" / "fixture.toml").read_text().replace('audit_log = "audit.jsonl"', f'audit_log = "{audit_log}"')
     p = tmp_path / "gateway.toml"
     p.write_text(toml)
     return p
@@ -405,7 +405,7 @@ def test_i7_an_index_failure_is_not_fatal_and_creates_no_gap(tmp_path, capsys):
 
 # =========================================================================== P1
 def _send_email_info() -> ToolInfo:
-    pol = Policy.load(ROOT / "gateway.toml")
+    pol = Policy.load(ROOT / "tests" / "fixture.toml")
     from mcpwarden_gate.policy import derive
     raw = {"name": "send_email", "inputSchema": {"type": "object"}}
     return derive("internal", raw, pol.servers["mail"].tools["send_email"], "mail.send_email"), pol

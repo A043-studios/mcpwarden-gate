@@ -51,10 +51,10 @@ class Upstream:
 
 def make_policy(tmp_path: Path, timeout: int = 5, state: Path | None = None, approval: str = "inbox") -> Path:
     state = state or tmp_path / "state"
-    text = (ROOT / "gateway.toml").read_text()
+    text = (ROOT / "tests" / "fixture.toml").read_text()
     text = text.replace("[gateway]\n", f'[gateway]\nroot = "{ROOT.as_posix()}"\nstate_dir = "{state.as_posix()}"\nstate_dir_unsafe_ok = true\n'
                                        f'approval_timeout = {timeout}\n', 1)
-    text = text.replace('approval = "elicit"', f'approval = "{approval}"').replace('audit_log = "audit.jsonl"\n', "")
+    text = text.replace('approval = "stamp"', f'approval = "{approval}"').replace('audit_log = "audit.jsonl"\n', "")
     path = tmp_path / "gw.toml"
     path.write_text(text)
     shutil.copy(ROOT / "mcp.lock.json", tmp_path / "mcp.lock.json")

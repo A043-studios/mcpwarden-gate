@@ -871,7 +871,7 @@ def test_9_the_chain_carries_the_new_fields_for_every_model():
 
 
 def test_docs_name_the_review_decisions():
-    spec = (ROOT / "docs/SPEC-ui.md").read_text()
+    spec = (ROOT / "docs/dev/SPEC-ui.md").read_text()
     limits = (ROOT / "docs/ui-data-limits.md").read_text()
     assert "Entscheidungen (Review 4a)" in spec
     assert "4 MB" in limits and "kein echtzeitschutz" in limits.lower()

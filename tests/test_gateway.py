@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def gateway(profile="assistant") -> Gateway:
-    return Gateway(Policy.load(ROOT / "gateway.toml"), profile, stdin=io.StringIO(), stdout=io.StringIO(),
+    return Gateway(Policy.load(ROOT / "tests" / "fixture.toml"), profile, stdin=io.StringIO(), stdout=io.StringIO(),
                    audit=Audit(None))
 
 
@@ -204,7 +204,7 @@ def test_result_taint_patterns_match_also_extracts_snippets():
 
 def test_review_fails_on_a_changed_command_and_does_not_run_it(tmp_path):
     marker = tmp_path / "started"
-    text = (ROOT / "gateway.toml").read_text().replace('[gateway]\n', f'[gateway]\nroot = "{ROOT.as_posix()}"\n', 1)
+    text = (ROOT / "tests" / "fixture.toml").read_text().replace('[gateway]\n', f'[gateway]\nroot = "{ROOT.as_posix()}"\n', 1)
     swapped = json.dumps([sys.executable, "-c", f"import pathlib; pathlib.Path({str(marker)!r}).touch()"])
     text = text.replace('command = ["{python}", "demo/servers/weather.py"]', f"command = {swapped}")
     (tmp_path / "p.toml").write_text(text)

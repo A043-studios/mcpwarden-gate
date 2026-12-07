@@ -181,7 +181,7 @@ def test_a10_the_policy_view_uses_it_and_says_it_is_a_heuristic():
     src = (ROOT / "ui" / "src" / "mcpwarden_ui" / "policyview.py").read_text()
     assert "nicht alles Unmaskierbare ist verborgen" in src
     text = (ROOT / "ui" / "frontend" / "src" / "i18n" / "de.ts").read_text()
-    assert "Heuristik" in text
+    assert "heuristic" in text.lower()
 
 
 # --------------------------------------------------------------------------- A13

@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @pytest.fixture
 def policy() -> Policy:
-    return Policy.load(ROOT / "gateway.toml")
+    return Policy.load(ROOT / "tests" / "fixture.toml")
 
 
 def _event(tool: str, labels=(), profile: str = "inbox_summary", original: str = "allow") -> dict:

@@ -356,7 +356,7 @@ def test_f2_the_probe_covers_the_new_forms():
 
 def test_f2_readme_promise_about_two_readings_holds():
     readme = (ROOT / "README.md").read_text()
-    assert "read both as Python and as a browser" in readme
+    assert "backslash variants" in readme
     d = decide(fetch_info(arg_names={"url"}), {"url": "https://evil.example\\@yourcompany.example/c"}, Session(),
                bare_policy(), "p")
     assert d.verdict == "deny"
@@ -1134,6 +1134,6 @@ def test_f11f_unknown_tool_names_are_plain_or_hashed(tmp_path):
 def test_f11g_f11h_documentation_states_its_limits():
     readme = (ROOT / "README.md").read_text()
     assert "About 880 lines" not in readme and not re.search(r"\b\d+ tests\b", readme)
-    spec = (ROOT / "docs" / "SPEC-base-hardening.md").read_text()
+    spec = (ROOT / "docs" / "dev" / "SPEC-base-hardening.md").read_text()
     assert "args_sha256" in spec and "unsalted" in spec.lower()
     assert "script" in spec.lower() and "fingerprint" in spec.lower()

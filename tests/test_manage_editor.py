@@ -90,7 +90,7 @@ def test_T06_rejections_X(tmp_path, monkeypatch, xid, old, op, eol):
 
 
 # ------------------------------------------------------------------------------------------ T-6 (b) fixtures
-REPO = (mk.ROOT / "gateway.toml").read_bytes().decode()
+REPO = (mk.ROOT / "tests" / "fixture.toml").read_bytes().decode()
 
 
 def _repo_expected(op: dict, eol: str) -> str:
@@ -106,7 +106,7 @@ def _repo_expected(op: dict, eol: str) -> str:
     if k == "disallow_tool":
         return t.replace('allow = ["mail.read_inbox", "mail.send_email"]', 'allow = ["mail.read_inbox"]')
     lines = t.splitlines(keepends=True)
-    out = lines[:52] + lines[57:]
+    out = lines[:45] + lines[52:]
     return "".join(out).replace(', "weather.get_forecast"]', "]")
 
 

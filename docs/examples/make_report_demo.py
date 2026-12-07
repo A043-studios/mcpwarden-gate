@@ -44,7 +44,7 @@ class _Upstream:
 def make_gateway(path: Path, policy_hash: str, answers: list[bool], initial: set[str],
                  approval: str = "elicit") -> Gateway:
     """A started Gateway on a bare policy with three in-process tools (no server processes)."""
-    pol = Policy.load(ROOT / "gateway.toml")
+    pol = Policy.load(ROOT / "tests" / "fixture.toml")
     pol.servers, pol.audit_log = {}, path
     pol.lockfile = path.parent / "none.lock.json"          # absent: lock_sha256 is ""
     pol.source_sha256, pol.initial_labels = policy_hash, set(initial)
@@ -97,7 +97,7 @@ def build() -> str:
         build_log(d)
         records, bad = ev.load_log(d)
         assert not bad
-        policy = Policy.load(ROOT / "gateway.toml")                      # only egress_allow is used
+        policy = Policy.load(ROOT / "tests" / "fixture.toml")                      # only egress_allow is used
         return report.render(records, verify=ev.verify_log(records, directory=True), policy=policy,
                              title="mcpwarden-gate report (Beispiel, synthetisches Log)",
                              source_sha256=report.source_sha256(d))

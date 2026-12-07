@@ -95,7 +95,7 @@ def test_other_events_do_not_get_labels(demo_log):
 # ------------------------------------------------------------------ content
 def test_demo_report_has_every_section_and_marks_the_rule_of_two_hit(demo_log):
     records, _ = ev.load_log(demo_log)
-    html = report.render(records, policy=Policy.load(ROOT / "gateway.toml"), source_sha256="ab" * 32)
+    html = report.render(records, policy=Policy.load(ROOT / "tests" / "fixture.toml"), source_sha256="ab" * 32)
     for anchor in ("uebersicht", "sessions", "blockierungen", "egress", "freigaben", "quarantaene"):
         assert f'id="{anchor}"' in html
     for sid in demo.SESSION_IDS:
@@ -232,7 +232,7 @@ def test_cli_writes_report_for_a_directory_and_a_file(demo_log, tmp_path, capsys
     one.write_bytes(next(demo_log.glob("a1b2*.jsonl")).read_bytes())
     assert cli.main(["report", "--log", str(one), "--out", str(out)]) == 0
     assert report.source_sha256(one) in out.read_text(encoding="utf-8")
-    assert cli.main(["report", "--log", str(one), "--out", str(out), "--policy", str(ROOT / "gateway.toml")]) == 0
+    assert cli.main(["report", "--log", str(one), "--out", str(out), "--policy", str(ROOT / "tests" / "fixture.toml")]) == 0
     assert ">unbekannt<" not in egress(out.read_text(encoding="utf-8"))
 
 
@@ -247,7 +247,7 @@ def test_cli_stdout_default_log_and_exit_codes(demo_log, tmp_path, capsys, monke
     junk = tmp_path / "junk.jsonl"
     junk.write_text("not json\n")
     assert cli.main(["report", "--log", str(junk), "--out", str(tmp_path / "e.html")]) == 2
-    (tmp_path / "gateway.toml").write_text((ROOT / "gateway.toml").read_text().replace(
+    (tmp_path / "gateway.toml").write_text((ROOT / "tests" / "fixture.toml").read_text().replace(
         'audit_log = "audit.jsonl"', 'audit_log = "logs/"'))
     assert cli.main(["report", "--policy", str(tmp_path / "gateway.toml"), "--out", str(tmp_path / "x.html")]) == 2
     monkeypatch.chdir(tmp_path)                                    # default out: mcpwarden-gate-report.html
@@ -274,5 +274,5 @@ def test_cli_broken_chain_exits_zero_with_banner(demo_log, tmp_path, capsys):
 
 
 def test_existing_out_default_still_stdout_for_export(capsys):
-    assert cli.main(["export", "--policy", str(ROOT / "gateway.toml")]) == 0
+    assert cli.main(["export", "--policy", str(ROOT / "tests" / "fixture.toml")]) == 0
     assert "[gateway]" in capsys.readouterr().out

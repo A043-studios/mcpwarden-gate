@@ -81,7 +81,7 @@ def test_ordered_puts_problems_before_warnings():
 
 
 def test_model_is_deterministic_versioned_and_matches_the_report(demo_dir):
-    policy = Policy.load(ROOT / "gateway.toml")
+    policy = Policy.load(ROOT / "tests" / "fixture.toml")
     m = logmodel.load_model(demo_dir, policy=policy)
     assert _dump(m) == _dump(logmodel.load_model(demo_dir, policy=policy))
     assert m["model_version"] == 1 and m["origin"]["kind"] == "directory"

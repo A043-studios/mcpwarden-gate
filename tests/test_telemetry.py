@@ -52,35 +52,5 @@ def test_record_session_start_end_noop_when_not_initialized(monkeypatch):
     tel.record_session_end("sid1")
 
 
-# ---- config parses otel_endpoint and otel_service_name
-
-def test_config_otel_fields_default_values():
-    """Policy.load() sets default otel_endpoint='' and otel_service_name='mcpwarden-gate'."""
-    from mcpwarden_gate.config import Policy
-    root = Path(__file__).resolve().parents[1]
-    policy = Policy.load(root / "gateway.toml")
-    assert policy.otel_endpoint == ""
-    assert policy.otel_service_name == "mcpwarden-gate"
-
-
-def test_config_otel_fields_parsed_from_toml(tmp_path):
-    """Policy.from_bytes() correctly parses otel_endpoint and otel_service_name."""
-    from mcpwarden_gate.config import Policy
-
-    toml = b"""
-[gateway]
-owner = "test"
-audit_log = "audit.jsonl"
-egress_allow = []
-otel_endpoint = "http://localhost:4318"
-otel_service_name = "my-service"
-
-[servers.demo]
-command = ["python3", "demo.py"]
-
-[profiles.default]
-allow = []
-"""
-    policy = Policy.from_bytes(tmp_path / "gateway.toml", toml)
-    assert policy.otel_endpoint == "http://localhost:4318"
-    assert policy.otel_service_name == "my-service"
+# NOTE: otel_endpoint / otel_service_name were removed from Policy config in feat(B4).
+# Telemetry is now initialised programmatically via telemetry.setup(); config tests removed.

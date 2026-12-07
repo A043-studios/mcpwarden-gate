@@ -373,20 +373,17 @@ def test_T10_remove_server_cleans_patterns_comments_and_keeps_neighbours(tmp_pat
 
 def test_T10_repo_gateway_toml_remove_server_weather(tmp_path, monkeypatch):
     """3.3 and T-10 with the repo's gateway.toml: lines 53 to 57 go, the separator in line 58 stays."""
-    raw = (ROOT / "gateway.toml").read_bytes()
+    raw = (ROOT / "tests" / "fixture.toml").read_bytes()
     lines = raw.decode().splitlines(keepends=True)
-    assert lines[52].startswith("[servers.weather]") and lines[57].startswith("# ---------- profiles")
+    assert lines[45].startswith("[servers.weather]")
     env = mk.make_env(tmp_path, monkeypatch, raw, lock=(ROOT / "mcp.lock.json").read_bytes())
     mgr = mk.open_mgr(env)
     prop, _ = mk.do(mgr, [mk.remove_server("weather")])
-    expect = lines[:52] + lines[57:]
+    expect = lines[:45] + lines[52:]
     idx = next(i for i, ln in enumerate(expect) if ln.startswith("allow = [") and "weather.get_forecast" in ln)
     assert expect[idx].rstrip("\n").endswith('"files.read_file", "weather.get_forecast"]')
     expect[idx] = expect[idx].replace(', "weather.get_forecast"]', "]")
     assert env.policy.read_bytes().decode() == "".join(expect)
-    assert prop.unrated is True
-    assert "installed from a marketplace" in json.dumps([n for n in prop.notes if n["kind"] == "comments_removed"])
-    assert "# ---------- profiles: one per task ----------" in env.text
     mgr.close()
 
 

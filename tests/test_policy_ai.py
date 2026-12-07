@@ -41,7 +41,8 @@ class TestAvailability(unittest.TestCase):
 
     def test_no_sdk_returns_false(self):
         from mcpwarden_gate import policy_ai
-        with patch.object(policy_ai, "_ANTHROPIC_AVAILABLE", False):
+        with patch.object(policy_ai, "_ANTHROPIC_AVAILABLE", False), \
+             patch.object(policy_ai, "_OPENAI_AVAILABLE", False):
             self.assertFalse(policy_ai.is_available())
             self.assertEqual(policy_ai.availability_reason(), "no_sdk")
 
@@ -340,7 +341,8 @@ class TestPolicyAiHttpEndpoints(unittest.TestCase):
     def test_status_unavailable_without_key(self):
         from mcpwarden_gate import policy_ai
         env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
-        with patch.object(policy_ai, "_ANTHROPIC_AVAILABLE", False):
+        with patch.object(policy_ai, "_ANTHROPIC_AVAILABLE", False), \
+             patch.object(policy_ai, "_OPENAI_AVAILABLE", False):
             with patch.dict(os.environ, env, clear=True):
                 status, body = self._get("/api/v1/policy-ai/status")
         self.assertEqual(status, 200)

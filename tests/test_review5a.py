@@ -709,7 +709,7 @@ def test_r11_an_older_model_without_the_flow_fields_validates():
 
 def test_r11_the_card_says_no_information_for_a_missing_field():
     text = (FRONTEND_SRC / "i18n" / "de.ts").read_text(encoding="utf-8")
-    assert "keine Angabe" in text and "nicht ausgelöst" in text
+    assert "no information" in text and "not triggered" in text
 
 
 # =========================================================================== R12: language, symlinks, snippets

@@ -171,7 +171,7 @@ def _sandbox_linux(cmd: list[str], state_dir: Path) -> list[str]:
 
 # ─── Public API ──────────────────────────────────────────────────────────────
 
-def sandbox_command(cmd: list[str], config, state_dir: Path) -> list[str]:
+def sandbox_command(cmd: list[str], config, state_dir: Path, *, on_fallback=None) -> list[str]:
     """Return *cmd* prefixed with the appropriate sandbox wrapper.
 
     ``config`` is a ``ServerConfig``; only ``config.sandbox`` and ``config.name``
@@ -199,11 +199,14 @@ def sandbox_command(cmd: list[str], config, state_dir: Path) -> list[str]:
     except _UnsupportedPlatform as exc:
         if mode == "strict":
             raise SandboxError(str(exc)) from exc
-        print(
+        msg = (
             f"[mcpwarden-gate] warning: sandbox unavailable for server {server_name!r}, "
-            f"starting without sandbox ({exc})",
-            file=sys.stderr,
+            f"starting unsandboxed ({exc})"
         )
+        if on_fallback is not None:
+            on_fallback(msg)
+        else:
+            print(msg, file=sys.stderr)
         return list(cmd)
     except SandboxError:
         raise

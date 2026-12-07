@@ -51,7 +51,7 @@ def test_version_is_consistent_everywhere():
     from mcpwarden_gate.gateway import SERVER_INFO
     pyproject = (ROOT / "pyproject.toml").read_text()
     v = re.search(r'^version = "([^"]+)"', pyproject, re.M).group(1)
-    assert v == "1.1.0.dev0" == mcpwarden_gate.__version__ == SERVER_INFO["version"]
+    assert v == mcpwarden_gate.__version__ == SERVER_INFO["version"]
     assert re.search(r'^name = "mcpwarden-gate"', pyproject, re.M)
     assert 'mcpwarden-gate = "mcpwarden_gate.__main__:main"' in pyproject
 

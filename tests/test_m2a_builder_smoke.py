@@ -29,7 +29,7 @@ SRC = ROOT / "src"
 def env(tmp_path, monkeypatch):
     proj = tmp_path / "proj"
     proj.mkdir()
-    shutil.copy(ROOT / "gateway.toml", proj / "gateway.toml")
+    shutil.copy(ROOT / "tests" / "fixture.toml", proj / "gateway.toml")
     shutil.copy(ROOT / "mcp.lock.json", proj / "mcp.lock.json")
     cwd = tmp_path / "cwd"
     cwd.mkdir()

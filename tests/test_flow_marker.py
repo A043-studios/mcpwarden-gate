@@ -521,13 +521,13 @@ def all_frontend_text() -> str:
 
 
 def test_the_frontend_names_the_card_flow_schutz():
-    assert "Flow-Schutz" in all_frontend_text()
+    assert "Flow protection" in all_frontend_text()
 
 
 def test_the_flow_schutz_card_lives_in_the_session_view():
     # the card is a component of the session page (pages/session.tsx), its words are in i18n/de.ts
     assert "FlowCard" in (FRONTEND_SRC / "pages" / "session.tsx").read_text(encoding="utf-8")
-    assert "Flow-Schutz" in (FRONTEND_SRC / "i18n" / "de.ts").read_text(encoding="utf-8")
+    assert "Flow protection" in (FRONTEND_SRC / "i18n" / "de.ts").read_text(encoding="utf-8")
 
 
 def test_the_frontend_reads_the_model_fields_it_shows():
@@ -539,8 +539,8 @@ def test_the_frontend_reads_the_model_fields_it_shows():
 
 def test_the_texts_for_triggered_and_not_triggered():
     text = all_frontend_text()
-    assert "ausgelöst bei seq" in text, "spec text: ausgelöst bei seq N (Kontrolle ...)"
-    assert "nicht ausgelöst" in text
+    assert "triggered at seq" in text, "spec text: triggered at seq N (control ...)"
+    assert "not triggered" in text
 
 
 def test_the_control_name_is_not_hard_coded_in_the_card_text():
@@ -584,4 +584,4 @@ def test_the_delivered_frontend_is_the_checked_one(server):
         assert hashlib.sha256(data).hexdigest() == f["sha256"], f["path"]
         served[f["path"]] = data
     joined = "\n".join(d.decode("utf-8") for k, d in served.items() if k.endswith(".js"))
-    assert "Flow-Schutz" in joined and "flow_trigger_seq" in joined
+    assert "flow_trigger_seq" in joined

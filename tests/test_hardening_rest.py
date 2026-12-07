@@ -306,5 +306,8 @@ def test_suggest_policy_text_is_english(tmp_path):
     assert not GERMAN.search(text), GERMAN.findall(text)
     for word in ("Generated", "env:", "remote", "no tool known"):
         assert word.lower() in text.lower(), (word, text)
-    import tomllib
+    try:
+        import tomllib
+    except ImportError:
+        import tomli as tomllib  # type: ignore[no-redef]
     tomllib.loads(text)

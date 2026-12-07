@@ -209,9 +209,9 @@ class _Up:
 
 
 def run_gateway(tmp_path, approval="elicit", audit=None):
-    text = (ROOT / "gateway.toml").read_text().replace('[gateway]\n', f'[gateway]\nroot = "{ROOT.as_posix()}"\n', 1)
-    if approval != "elicit":
-        text = text.replace('approval = "elicit"', f'approval = "{approval}"')
+    text = (ROOT / "tests" / "fixture.toml").read_text().replace('[gateway]\n', f'[gateway]\nroot = "{ROOT.as_posix()}"\n', 1)
+    # fixture.toml has approval = "stamp"; normalise to the requested value
+    text = text.replace('approval = "stamp"', f'approval = "{approval}"')
     toml = tmp_path / "gw.toml"
     toml.write_text(text)
     shutil.copy(ROOT / "mcp.lock.json", tmp_path / "mcp.lock.json")

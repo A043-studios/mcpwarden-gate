@@ -47,7 +47,7 @@ REFRESH_MIN_INTERVAL = 1.0            # seconds between two tool-list refreshes 
 # (docs/SPEC-report.md, 1). Prefix entries end in ``_``.
 _LABELLED = ("call_allowed", "call_blocked", "call_unknown", "call_failed", "outbound_filtered")
 _LABELLED_PREFIX = ("approval_", "result_")
-SERVER_INFO = {"name": "mcpwarden-gate", "title": "A+43 MCP policy gateway", "version": "1.1.0.dev0"}
+SERVER_INFO = {"name": "mcpwarden-gate", "title": "A+43 MCP policy gateway", "version": "1.2.1"}
 _TIMEOUT = object()                   # what waiting for the client returns when nothing came in time
 _LOG_MAX_BYTES = 10 * 1024            # max JSON size for forwarded server log notifications
 
