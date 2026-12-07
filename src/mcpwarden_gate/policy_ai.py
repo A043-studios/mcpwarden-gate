@@ -17,6 +17,48 @@ try:
 except ImportError:
     _ANTHROPIC_AVAILABLE = False
 
+try:
+    import openai as _openai
+    _OPENAI_AVAILABLE = True
+except ImportError:
+    _OPENAI_AVAILABLE = False
+
+OPENROUTER_BASE = "https://openrouter.ai/api/v1"
+OPENROUTER_MODEL = "anthropic/claude-sonnet-4-5"
+
+# In-memory key store (session-only, never persisted to disk).
+# Keys set via the UI override environment variables.
+_session_keys: dict[str, str] = {}  # provider -> key
+
+SUPPORTED_PROVIDERS = {
+    "anthropic": "Anthropic",
+    "openrouter": "OpenRouter",
+    "groq": "Groq (Claude-compatible)",
+}
+GROQ_BASE = "https://api.groq.com/openai/v1"
+GROQ_MODEL = "llama-3.3-70b-versatile"
+
+
+def set_session_key(provider: str, key: str) -> None:
+    """Store a provider key for this server session (not persisted)."""
+    if provider not in SUPPORTED_PROVIDERS:
+        raise PolicyAiError(f"Unknown provider: {provider}")
+    if key:
+        _session_keys[provider] = key
+    else:
+        _session_keys.pop(provider, None)
+
+
+def get_active_provider() -> str | None:
+    """Return the active provider name, checking session keys then env vars."""
+    if _session_keys.get("anthropic") or os.environ.get("ANTHROPIC_API_KEY"):
+        return "anthropic"
+    if _session_keys.get("openrouter") or os.environ.get("OPENROUTER_API_KEY"):
+        return "openrouter"
+    if _session_keys.get("groq") or os.environ.get("GROQ_API_KEY"):
+        return "groq"
+    return None
+
 
 SYSTEM_PROMPT = """You are a policy configuration expert for mcpwarden-gate, a security gateway for MCP tool calls.
 
@@ -74,18 +116,34 @@ class PolicyAiError(Exception):
     pass
 
 
+def _using_openrouter() -> bool:
+    return get_active_provider() == "openrouter"
+
+
+def _using_groq() -> bool:
+    return get_active_provider() == "groq"
+
+
 def is_available() -> bool:
-    """True when the anthropic SDK is installed and ANTHROPIC_API_KEY is set."""
-    return _ANTHROPIC_AVAILABLE and bool(os.environ.get("ANTHROPIC_API_KEY"))
+    """True when a usable backend is configured (env var or session key)."""
+    provider = get_active_provider()
+    if provider == "anthropic":
+        return _ANTHROPIC_AVAILABLE
+    if provider in ("openrouter", "groq"):
+        return _OPENAI_AVAILABLE
+    return False
 
 
 def availability_reason() -> str:
     """Return 'ok', 'no_sdk', or 'no_key'."""
-    if not _ANTHROPIC_AVAILABLE:
+    provider = get_active_provider()
+    if provider == "anthropic":
+        return "ok" if _ANTHROPIC_AVAILABLE else "no_sdk"
+    if provider in ("openrouter", "groq"):
+        return "ok" if _OPENAI_AVAILABLE else "no_sdk"
+    if not _ANTHROPIC_AVAILABLE and not _OPENAI_AVAILABLE:
         return "no_sdk"
-    if not os.environ.get("ANTHROPIC_API_KEY"):
-        return "no_key"
-    return "ok"
+    return "no_key"
 
 
 def generate_policy(user_description: str, model: str = "claude-sonnet-4-6") -> dict:
@@ -95,23 +153,46 @@ def generate_policy(user_description: str, model: str = "claude-sonnet-4-6") -> 
     Raises ``PolicyAiError`` on failure.
     Never logs or stores ``user_description`` or the generated TOML.
     """
-    if not _ANTHROPIC_AVAILABLE:
-        raise PolicyAiError("anthropic SDK is not installed; run: pip install mcpwarden-gate[ai]")
-    if not os.environ.get("ANTHROPIC_API_KEY"):
-        raise PolicyAiError("ANTHROPIC_API_KEY is not set")
+    if not is_available():
+        if not _ANTHROPIC_AVAILABLE and not _OPENAI_AVAILABLE:
+            raise PolicyAiError("anthropic SDK is not installed; run: pip install mcpwarden-gate[ai]")
+        raise PolicyAiError("No API key set: provide ANTHROPIC_API_KEY or OPENROUTER_API_KEY")
 
-    client = anthropic.Anthropic()
-    try:
-        message = client.messages.create(
-            model=model,
-            max_tokens=2048,
-            system=SYSTEM_PROMPT,
-            messages=[{"role": "user", "content": user_description}],
-        )
-    except Exception as exc:
-        raise PolicyAiError(f"Claude API call failed: {type(exc).__name__}") from exc
-
-    raw = message.content[0].text if message.content else ""
+    raw = ""
+    provider = get_active_provider()
+    if provider in ("openrouter", "groq"):
+        api_key = _session_keys.get(provider) or os.environ.get(
+            "OPENROUTER_API_KEY" if provider == "openrouter" else "GROQ_API_KEY", "")
+        base_url = OPENROUTER_BASE if provider == "openrouter" else GROQ_BASE
+        compat_model = (os.environ.get("OPENROUTER_MODEL", OPENROUTER_MODEL)
+                        if provider == "openrouter" else GROQ_MODEL)
+        try:
+            client_compat = _openai.OpenAI(api_key=api_key, base_url=base_url)
+            resp = client_compat.chat.completions.create(
+                model=compat_model,
+                max_tokens=2048,
+                messages=[
+                    {"role": "system", "content": SYSTEM_PROMPT},
+                    {"role": "user", "content": user_description},
+                ],
+            )
+            raw = resp.choices[0].message.content or ""
+        except Exception as exc:
+            raise PolicyAiError(f"{provider.title()} API call failed: {type(exc).__name__}") from exc
+    else:
+        # Anthropic path
+        anth_key = _session_keys.get("anthropic") or os.environ.get("ANTHROPIC_API_KEY", "")
+        client = anthropic.Anthropic(api_key=anth_key)
+        try:
+            message = client.messages.create(
+                model=model,
+                max_tokens=2048,
+                system=SYSTEM_PROMPT,
+                messages=[{"role": "user", "content": user_description}],
+            )
+        except Exception as exc:
+            raise PolicyAiError(f"Claude API call failed: {type(exc).__name__}") from exc
+        raw = message.content[0].text if message.content else ""
     if not raw.strip():
         raise PolicyAiError("Claude returned an empty response")
 

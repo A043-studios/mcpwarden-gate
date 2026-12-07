@@ -23,7 +23,7 @@ classifiers = [
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
 ]
-dependencies = []
+dependencies = ["anthropic>=0.40"]
 
 [project.urls]
 Homepage = "https://www.a043.xyz"
@@ -37,7 +37,7 @@ otel = [
     "opentelemetry-sdk>=1.20",
     "opentelemetry-exporter-otlp-proto-http>=1.20",
 ]
-ai = ["anthropic>=0.40"]
+ai = []  # anthropic is now a default dependency
 
 [project.scripts]
 mcpwarden-gate = "mcpwarden_gate.__main__:main"

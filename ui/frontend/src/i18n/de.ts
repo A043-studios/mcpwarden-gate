@@ -2,7 +2,7 @@
 // Nothing from the log is ever put into a text here: log strings are passed to components as React text nodes.
 
 export const de = {
-  app: { name: "mcpwarden", version: "Dashboard 2", skip: "Skip to content", about: "About A+43", newTab: "opens in new tab" },
+  app: { name: "mcpwarden", version: "Informations", skip: "Skip to content", about: "About A+43", newTab: "opens in new tab" },
   nav: {
     label: "Main navigation",
     overview: "Overview", live: "Live", sessions: "Sessions", blocks: "Blocks", egress: "Targets",
@@ -837,6 +837,14 @@ export const de = {
     savedOk: "Written to",
     savedErr: "Failed to write file.",
     charCount: (n: number) => `${n}/2000`,
+    keysTitle: "API Key Setup",
+    keysLead: "Set an API key for a supported provider. Keys are stored in memory only and cleared on restart.",
+    keysProvider: "Provider",
+    keysKeyLabel: "API Key",
+    keysKeyPlaceholder: "sk-…",
+    keysSaveButton: "Save key",
+    keysSavedOk: "API key saved.",
+    keysSavedErr: "Failed to save key.",
     examplePrompts: [
       "Read-only code review agent with GitHub access",
       "Data analyst that queries our PostgreSQL database",
