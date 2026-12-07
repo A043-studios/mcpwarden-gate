@@ -64,6 +64,7 @@ class ToolInfo:
     owner_reply_ok: bool = False
     status: str = "pinned"     # pinned | changed | new | unlocked
     arg_names: set[str] | None = None   # properties of the reviewed input schema, if it lists any
+    result_taint_patterns: list[str] = field(default_factory=list)  # regex patterns: match in result text -> add D
 
 
 @dataclass
@@ -138,6 +139,7 @@ def derive(server_trust: str, tool: dict, configured: ToolPolicy | None, qualifi
         effect=cfg.effect or default_effect,
         recipient_args=cfg.recipient_args, path_args=cfg.path_args, owner_reply_ok=cfg.owner_reply_ok,
         arg_names=set(props) if isinstance(props, dict) else None,
+        result_taint_patterns=cfg.result_taint_patterns,
     )
 
 

@@ -95,6 +95,49 @@ def test_call_failed_server_not_running_has_no_duration_ms():
     assert "duration_ms" not in failed[0]
 
 
+def test_result_taint_patterns_add_D_when_result_matches():
+    """A result matching result_taint_patterns must add D to the session and log result_tainted."""
+    from mcpwarden_gate.policy import ToolInfo
+
+    class Upstream:
+        def request(self, method, params):
+            return {"content": [{"type": "text", "text": "CONFIDENTIAL: api_key=abc123"}]}
+
+    gw = gateway()
+    gw.policy.controls.least_privilege = False
+    tool = ToolInfo(qualified="files.read_file", server="files", name="read_file",
+                    labels=set(), effect="none",
+                    result_taint_patterns=[r"CONFIDENTIAL", r"api_key=\S+"])
+    gw.session.labels.discard("D")   # start without D to verify it gets added
+    gw.tools = {"files.read_file": (tool, {})}
+    gw.upstreams = {"files": Upstream()}
+    gw.call({"name": "files.read_file", "arguments": {}}, False)
+    assert "D" in gw.session.labels
+    tainted = [e for e in gw.audit.events if e["event"] == "result_tainted"]
+    assert len(tainted) == 1 and tainted[0]["tool"] == "files.read_file"
+
+
+def test_result_taint_patterns_no_D_when_no_match():
+    """A result that does not match the patterns must not add D."""
+    from mcpwarden_gate.policy import ToolInfo
+
+    class Upstream:
+        def request(self, method, params):
+            return {"content": [{"type": "text", "text": "weather: sunny, 22C"}]}
+
+    gw = gateway()
+    gw.policy.controls.least_privilege = False
+    tool = ToolInfo(qualified="files.read_file", server="files", name="read_file",
+                    labels=set(), effect="none",
+                    result_taint_patterns=[r"CONFIDENTIAL"])
+    gw.session.labels.discard("D")
+    gw.tools = {"files.read_file": (tool, {})}
+    gw.upstreams = {"files": Upstream()}
+    gw.call({"name": "files.read_file", "arguments": {}}, False)
+    assert "D" not in gw.session.labels
+    assert not any(e["event"] == "result_tainted" for e in gw.audit.events)
+
+
 def test_review_fails_on_a_changed_command_and_does_not_run_it(tmp_path):
     marker = tmp_path / "started"
     text = (ROOT / "gateway.toml").read_text().replace('[gateway]\n', f'[gateway]\nroot = "{ROOT.as_posix()}"\n', 1)

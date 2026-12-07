@@ -60,6 +60,7 @@ EVENT_CATALOG: dict[str, dict[str, str]] = {
     "result_cleaned": {"group": "result", "label": "Ergebnis bereinigt", "severity": "notice"},
     "result_filtered": {"group": "result", "label": "Fremde Links im Ergebnis entfernt", "severity": "notice"},
     "result_not_delivered": {"group": "result", "label": "Ergebnis nicht ausgeliefert", "severity": "notice"},
+    "result_tainted": {"group": "result", "label": "Ergebnis als vertraulich markiert (D)", "severity": "notice"},
     "outbound_filtered": {"group": "egress", "label": "Fremde Links in Argumenten entfernt", "severity": "notice"},
     "server_failed": {"group": "server", "label": "Server nicht gestartet oder Tool-Liste nicht lesbar",
                       "severity": "notice"},

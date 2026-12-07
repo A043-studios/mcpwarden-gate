@@ -161,3 +161,58 @@ def test_schema_fields_come_from_the_reviewed_definition():
     tool = {"name": "send_email", "inputSchema": {"type": "object", "properties": {"to": {}, "body": {}}}}
     assert derive("internal", tool, None, "mail.send_email").arg_names == {"to", "body"}
     assert derive("internal", {"name": "x"}, None, "mail.x").arg_names is None
+
+
+def test_result_taint_patterns_passed_through_derive():
+    tool = {"name": "read_file", "inputSchema": {"type": "object", "properties": {"path": {}}}}
+    cfg = ToolPolicy(result_taint_patterns=[r"SECRET", r"password=\S+"])
+    info_obj = derive("internal", tool, cfg, "files.read_file")
+    assert info_obj.result_taint_patterns == [r"SECRET", r"password=\S+"]
+
+
+def test_result_taint_patterns_empty_by_default():
+    tool = {"name": "read_file", "inputSchema": {"type": "object", "properties": {"path": {}}}}
+    info_obj = derive("internal", tool, None, "files.read_file")
+    assert info_obj.result_taint_patterns == []
+
+
+def test_result_taint_patterns_parsed_from_toml(tmp_path):
+    import textwrap
+    from mcpwarden_gate.config import Policy
+    toml = textwrap.dedent("""\
+        [gateway]
+        owner = "test@example.com"
+        egress_allow = []
+        lockfile = "mcp.lock.json"
+        [servers.files]
+        command = ["cat"]
+        trust = "internal"
+        [servers.files.tools.read_file]
+        effect = "none"
+        result_taint_patterns = ["CONFIDENTIAL", "SECRET"]
+    """)
+    p = tmp_path / "p.toml"
+    p.write_text(toml)
+    policy = Policy.from_bytes(p, toml.encode())
+    assert policy.servers["files"].tools["read_file"].result_taint_patterns == ["CONFIDENTIAL", "SECRET"]
+
+
+def test_result_taint_patterns_invalid_regex_rejected(tmp_path):
+    import textwrap, pytest
+    from mcpwarden_gate.config import Policy
+    toml = textwrap.dedent("""\
+        [gateway]
+        owner = "test@example.com"
+        egress_allow = []
+        lockfile = "mcp.lock.json"
+        [servers.files]
+        command = ["cat"]
+        trust = "internal"
+        [servers.files.tools.read_file]
+        effect = "none"
+        result_taint_patterns = ["[invalid"]
+    """)
+    p = tmp_path / "p.toml"
+    p.write_text(toml)
+    with pytest.raises(ValueError, match="invalid regex"):
+        Policy.from_bytes(p, toml.encode())

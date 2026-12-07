@@ -1466,6 +1466,15 @@ class Gateway:
             self._log("result_cleaned", tool=info.qualified, removed=removed)
         if filtered:
             self._log("result_filtered", tool=info.qualified, removed=filtered)
+        if info.result_taint_patterns:
+            import re as _re
+            all_text = " ".join(
+                item["text"] for item in cleaned.get("content", [])
+                if isinstance(item, dict) and item.get("type") == "text" and isinstance(item.get("text"), str)
+            )
+            if any(_re.search(p, all_text) for p in info.result_taint_patterns):
+                self.session.labels.add("D")
+                self._log("result_tainted", tool=info.qualified, reason="result matched taint pattern")
         return cleaned
 
 

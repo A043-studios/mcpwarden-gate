@@ -85,6 +85,7 @@ class ToolPolicy:
     recipient_args: list[str] = field(default_factory=list)   # args naming where data goes
     path_args: list[str] = field(default_factory=list)        # args that are file paths (not recipients; a network form in one still counts)
     owner_reply_ok: bool = False          # sending to the task owner is not an external effect
+    result_taint_patterns: list[str] = field(default_factory=list)  # regex patterns: match in result text -> add D to session
 
 
 HOOK_ACTIONS = ("allow", "block", "ask")
@@ -237,12 +238,21 @@ class Policy:
                 if both:
                     raise ValueError(f"{where}: " + ", ".join(f"recipient_args[{i}]" for i in both[:10])
                                      + " also in path_args (a field is either where data goes or a file path)")
+                result_taint_patterns = _str_list(t.get("result_taint_patterns", []),
+                                                     f"{where}: result_taint_patterns")
+                import re as _re2
+                for _i, _p in enumerate(result_taint_patterns):
+                    try:
+                        _re2.compile(_p)
+                    except _re2.error as _e:
+                        raise ValueError(f"{where}: result_taint_patterns[{_i}]: invalid regex: {_e}")
                 tools[tname] = ToolPolicy(
                     labels=_labels(t["labels"], f"{where}: labels") if "labels" in t else None,
                     effect=effect,
                     recipient_args=recipient_args,
                     path_args=path_args,
                     owner_reply_ok=_bool(t.get("owner_reply_ok", False), f"{where}: owner_reply_ok"),
+                    result_taint_patterns=result_taint_patterns,
                 )
             trust = s.get("trust", "third_party")
             if not isinstance(trust, str) or trust not in TRUSTS:
@@ -500,7 +510,7 @@ _SERVER_KEYS = {"command", "trust", "env", "tools", "env_passthrough", "egress_a
                 "url", "http_headers", "http_timeout", "http_tls_insecure", "sandbox",
                 "allow_sampling", "sampling_max_tokens", "sampling_allowed_models",
                 "allow_roots", "roots"}
-_TOOL_KEYS = {"labels", "effect", "recipient_args", "path_args", "owner_reply_ok"}
+_TOOL_KEYS = {"labels", "effect", "recipient_args", "path_args", "owner_reply_ok", "result_taint_patterns"}
 
 
 def _read_policy(path: Path) -> bytes:

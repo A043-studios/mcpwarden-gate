@@ -14,13 +14,6 @@ audit_log = "audit.jsonl"
 # Conservative limits for code review sessions
 max_calls = 200
 max_calls_per_tool = 50
-webhook_url = ""
-otel_endpoint = ""
-# Critical: scan for GitHub tokens, AWS keys, and other secrets in code
-pii_detection_enabled = true
-pii_action = "block"
-pii_kinds = ["github_token", "aws_key", "ssh_key", "api_key", "jwt"]
-cost_tracking_enabled = true
 
 [controls]
 # Pin GitHub server tools to prevent supply chain attacks
