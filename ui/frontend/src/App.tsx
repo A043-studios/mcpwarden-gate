@@ -36,6 +36,10 @@ import { PolicyEditorPage } from "@/pages/policy-editor";
 import { MarketplacePage } from "@/pages/marketplace";
 import { SiemPage } from "@/pages/siem";
 import { PolicyAiPage } from "@/pages/policy-ai";
+import { ServersPage } from "@/pages/servers";
+import { ClientsPage } from "@/pages/clients";
+import { CompliancePage } from "@/pages/compliance";
+import { ServicePage } from "@/pages/service";
 
 function Page({ d, route }: { d: Dashboard; route: Route }) {
   switch (route.id) {
@@ -63,6 +67,10 @@ function Page({ d, route }: { d: Dashboard; route: Route }) {
     case "policy-ai": return <PolicyAiPage d={d} />;
     case "health": return <HealthPage />;
     case "server": return <ServerDetailPage d={d} serverName={route.name} />;
+    case "servers": return <ServersPage d={d} />;
+    case "clients": return <ClientsPage d={d} />;
+    case "compliance": return <CompliancePage d={d} />;
+    case "service": return <ServicePage d={d} />;
     case "about": return <AboutPage d={d} />;
   }
 }

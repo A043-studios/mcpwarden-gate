@@ -78,7 +78,7 @@ spec:
 
     # mcpwarden-gate sidecar
     - name: mcpwarden-gate
-      image: ghcr.io/a043-studios/mcpwarden-gate:1.1.1
+      image: ghcr.io/a043-studios/mcpwarden-gate:1.2.0
       ports:
         - name: gateway
           containerPort: 4433
@@ -111,7 +111,7 @@ spec:
 
     # mcpwarden-ui sidecar (optional — dashboard)
     - name: mcpwarden-ui
-      image: ghcr.io/a043-studios/mcpwarden-gate-ui:1.1.1
+      image: ghcr.io/a043-studios/mcpwarden-gate-ui:1.2.0
       ports:
         - name: ui
           containerPort: 4434
