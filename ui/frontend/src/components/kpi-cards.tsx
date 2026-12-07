@@ -97,7 +97,7 @@ export function KpiCards({ stats, model }: { stats: Stats | null; model: Model |
           title={de.kpi.chain.title}
           value={de.kpi.chain.value[state]}
           source={de.kpi.chain.source}
-          extra={<Badge variant={CHAIN_VARIANT[state]} className="mt-1"><ChainIcon aria-hidden />{de.chain.heading[state].replace("Chain-Status: ", "")}</Badge>}
+          extra={<Badge variant={CHAIN_VARIANT[state]} className="mt-1"><ChainIcon aria-hidden />{de.chain.heading[state].replace("Chain status: ", "")}</Badge>}
         />
       </motion.div>
     </div>
