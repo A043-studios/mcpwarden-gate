@@ -447,7 +447,7 @@ The token is printed by `mcpwarden-ui` at startup in the `#t=…` fragment of th
 
 See [ROADMAP.md](ROADMAP.md) for the full document.
 
-### Current state (v1.1.x)
+### Current state (v1.2.x)
 
 | Capability | Status |
 |---|---|
