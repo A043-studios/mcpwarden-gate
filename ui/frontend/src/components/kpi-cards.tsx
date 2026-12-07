@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { motion } from "motion/react";
+import { motion, type Variants } from "motion/react";
 import { AlertTriangle, ArrowDown, ArrowUp, CheckCircle2, HelpCircle, Info, Minus, ShieldX } from "lucide-react";
 import { de } from "@/i18n/de";
 import { chainState, type ChainState } from "@/lib/chain";
@@ -54,7 +54,7 @@ function Kpi({ title, value, sub, source, delta, extra }: { title: string; value
   );
 }
 
-const kpiVariant = {
+const kpiVariant: Variants = {
   hidden: { opacity: 0, y: 12 },
   visible: (i: number) => ({
     opacity: 1,
