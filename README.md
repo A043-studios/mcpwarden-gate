@@ -1,6 +1,6 @@
 # mcpwarden-gate
 
-**A policy gateway for the Model Context Protocol.** It sits between your AI client (Claude Desktop, Cursor, VS Code, your own agent) and the MCP servers it uses, and decides every tool call. The model proposes. The gateway decides.
+**The decision layer for the Model Context Protocol.** mcpwarden-gate sits between your AI client (Claude Desktop, Cursor, VS Code, your own agent) and the MCP servers it uses, and decides every tool call. The model proposes. The gateway decides — and every decision is logged, signed, and reviewable. Other MCP proxies route traffic. mcpwarden-gate controls it.
 
 ```
 AI Client  ──stdio──▶  mcpwarden-gate  ──stdio──▶  mail server
@@ -549,6 +549,21 @@ demo/                 mail/files/weather servers · agent · run_demo · ablatio
 tests/                policy · pinning · approvals · proxy · end-to-end · SDK interop
 docs/                 threat-model · SPEC-base-hardening · ui limits
 ```
+
+## How it compares
+
+| | mcpwarden-gate | agentgateway (Kong) | Docker Desktop MCP Proxy |
+|---|---|---|---|
+| **Role** | Decision layer | Routing & load balancing | Local network routing |
+| **Policy engine** | ✓ TOML rules per tool | — | — |
+| **Human approvals** | ✓ Inbox + elicitation | — | — |
+| **Audit trail** | ✓ Signed hash chain | — | — |
+| **Tool pinning** | ✓ Hash-locked definitions | — | — |
+| **Egress control** | ✓ Per-argument allowlist | Partial | — |
+| **Flow / taint tracking** | ✓ U+D labels | — | — |
+| **Dashboard** | ✓ `mcpwarden-ui` | ✓ | — |
+
+agentgateway and Docker Desktop MCP Proxy are infrastructure tools — they move traffic reliably. mcpwarden-gate is a control tool — it decides what traffic is allowed and proves it.
 
 ---
 
