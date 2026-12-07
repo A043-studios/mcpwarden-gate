@@ -57,7 +57,7 @@ describe("V7 titles and names", () => {
     ];
     expect(new Set(titles).size).toBe(titles.length);
     for (const t of titles) expect(t).toMatch(/ · mcpwarden$/);
-    expect(pageTitle({ id: "overview" })).toBe("Übersicht · mcpwarden");
+    expect(pageTitle({ id: "overview" })).toBe("Overview · mcpwarden");
   });
   it("a session title carries the shortened id", () => {
     expect(pageTitle({ id: "session", sid: "0123456789abcdef" })).toBe("Session 01234567… · mcpwarden");

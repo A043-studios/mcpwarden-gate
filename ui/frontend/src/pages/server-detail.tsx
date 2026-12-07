@@ -85,7 +85,7 @@ function OAuthSection({ serverName, manageEnabled }: { serverName: string; manag
       await manageDelete(`/api/v1/servers/${serverName}/oauth`);
       setStatus({ has_token: false });
     } catch (e) {
-      setRevokeError(e instanceof NetError ? `Fehler ${e.status}` : e instanceof Error ? e.message : "Fehler");
+      setRevokeError(e instanceof NetError ? `Error ${e.status}` : e instanceof Error ? e.message : "Error");
     } finally {
       setRevoking(false);
     }
@@ -109,13 +109,13 @@ function OAuthSection({ serverName, manageEnabled }: { serverName: string; manag
               setPolling(false);
               setStatus(s);
               setLoginOpen(false);
-              toast.show("Eingeloggt \u2713", "ok");
+              toast.show("Logged in \u2713", "ok");
             }
           }
         }).catch(() => {});
       }, 3000);
     } catch (e) {
-      toast.show(e instanceof NetError ? `Fehler ${e.status}` : e instanceof Error ? e.message : "Fehler", "error");
+      toast.show(e instanceof NetError ? `Error ${e.status}` : e instanceof Error ? e.message : "Error", "error");
     }
   };
 
@@ -125,23 +125,23 @@ function OAuthSection({ serverName, manageEnabled }: { serverName: string; manag
       <Card>
         <CardContent className="flex flex-col gap-3">
           {loading ? (
-            <p className="text-sm text-muted-foreground">Lade …</p>
+            <p className="text-sm text-muted-foreground">Loading …</p>
           ) : status === null || !status.has_token ? (
-            <p className="text-sm text-muted-foreground">Kein Token gespeichert.</p>
+            <p className="text-sm text-muted-foreground">No token stored.</p>
           ) : (
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
               <dt className="text-muted-foreground">Status</dt>
               <dd>
                 {status.expired ? (
-                  <span className="rounded-full px-2 py-0.5 text-[11px] font-medium bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300">abgelaufen</span>
+                  <span className="rounded-full px-2 py-0.5 text-[11px] font-medium bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300">expired</span>
                 ) : (
-                  <span className="rounded-full px-2 py-0.5 text-[11px] font-medium bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300">aktiv</span>
+                  <span className="rounded-full px-2 py-0.5 text-[11px] font-medium bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300">active</span>
                 )}
               </dd>
               {status.expires_at != null && (
                 <>
-                  <dt className="text-muted-foreground">Läuft ab</dt>
-                  <dd className="text-xs">{new Date(status.expires_at * 1000).toLocaleString("de-DE")}</dd>
+                  <dt className="text-muted-foreground">Expires</dt>
+                  <dd className="text-xs">{new Date(status.expires_at * 1000).toLocaleString("en-US")}</dd>
                 </>
               )}
               {status.scope != null && (
@@ -160,7 +160,7 @@ function OAuthSection({ serverName, manageEnabled }: { serverName: string; manag
               onClick={() => { void revoke(); }}
               className="self-start rounded-md border border-destructive/50 px-3 py-1.5 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
             >
-              {revoking ? "Wird gelöscht …" : "Token löschen"}
+              {revoking ? "Deleting …" : "Delete token"}
             </button>
           )}
           {!status?.has_token && manageEnabled && (
@@ -171,13 +171,13 @@ function OAuthSection({ serverName, manageEnabled }: { serverName: string; manag
                   onClick={() => setLoginOpen(true)}
                   className="self-start rounded-md bg-foreground px-3 py-1.5 text-xs font-medium text-background"
                 >
-                  🔑 Einloggen
+                  🔑 Login
                 </button>
               ) : (
                 <form onSubmit={(e) => { void handleLogin(e); }} className="flex flex-col gap-2">
                   <input
                     type="url"
-                    placeholder="Auth-Endpoint (https://...)"
+                    placeholder="Auth endpoint (https://...)"
                     value={loginFields.auth_endpoint}
                     onChange={(e) => setLoginFields((f) => ({ ...f, auth_endpoint: e.target.value }))}
                     required
@@ -185,7 +185,7 @@ function OAuthSection({ serverName, manageEnabled }: { serverName: string; manag
                   />
                   <input
                     type="url"
-                    placeholder="Token-Endpoint (https://...)"
+                    placeholder="Token endpoint (https://...)"
                     value={loginFields.token_endpoint}
                     onChange={(e) => setLoginFields((f) => ({ ...f, token_endpoint: e.target.value }))}
                     required
@@ -193,7 +193,7 @@ function OAuthSection({ serverName, manageEnabled }: { serverName: string; manag
                   />
                   <input
                     type="text"
-                    placeholder="Client-ID"
+                    placeholder="Client ID"
                     value={loginFields.client_id}
                     onChange={(e) => setLoginFields((f) => ({ ...f, client_id: e.target.value }))}
                     required
@@ -208,13 +208,13 @@ function OAuthSection({ serverName, manageEnabled }: { serverName: string; manag
                   />
                   <div className="flex gap-2">
                     {polling ? (
-                      <span className="text-xs text-muted-foreground">Warte auf Token …</span>
+                      <span className="text-xs text-muted-foreground">Waiting for token …</span>
                     ) : (
                       <button
                         type="submit"
                         className="self-start rounded-md bg-foreground px-3 py-1.5 text-xs font-medium text-background"
                       >
-                        Verbinden →
+                        Connect →
                       </button>
                     )}
                     <button
@@ -222,7 +222,7 @@ function OAuthSection({ serverName, manageEnabled }: { serverName: string; manag
                       onClick={() => { stopPolling(); setPolling(false); setLoginOpen(false); }}
                       className="self-start rounded-md border px-3 py-1.5 text-xs font-medium text-muted-foreground"
                     >
-                      Abbrechen
+                      Cancel
                     </button>
                   </div>
                 </form>
@@ -247,11 +247,11 @@ function ToolTester({ serverName, tools }: { serverName: string; tools: PolicyTo
     try {
       parsed = JSON.parse(args);
     } catch {
-      setArgsError("Ungültiges JSON");
+      setArgsError("Invalid JSON");
       return;
     }
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-      setArgsError("Argumente müssen ein JSON-Objekt sein {}");
+      setArgsError("Arguments must be a JSON object {}");
       return;
     }
     setArgsError(null);
@@ -272,7 +272,7 @@ function ToolTester({ serverName, tools }: { serverName: string; tools: PolicyTo
 
   return (
     <section className="flex flex-col gap-2">
-      <h2 className="label-caps text-[15px] font-bold">Tool testen</h2>
+      <h2 className="label-caps text-[15px] font-bold">Test tool</h2>
       <Card>
         <CardContent className="flex flex-col gap-3">
           <div className="flex flex-col gap-1">
@@ -288,7 +288,7 @@ function ToolTester({ serverName, tools }: { serverName: string; tools: PolicyTo
             </select>
           </div>
           <div className="flex flex-col gap-1">
-            <label className="text-xs text-muted-foreground">Argumente (JSON)</label>
+            <label className="text-xs text-muted-foreground">Arguments (JSON)</label>
             <textarea
               value={args}
               onChange={(e) => setArgs(e.target.value)}
@@ -304,7 +304,7 @@ function ToolTester({ serverName, tools }: { serverName: string; tools: PolicyTo
             onClick={() => { void run(); }}
             className="self-start rounded-md bg-foreground px-3 py-1.5 text-xs font-medium text-background disabled:opacity-50"
           >
-            {running ? "Läuft …" : "Ausführen"}
+            {running ? "Running …" : "Run"}
           </button>
           {result !== null && (
             <div className={`rounded-md border p-3 ${result.ok ? "border-green-200 bg-green-50 dark:border-green-800 dark:bg-green-950/20" : "border-red-200 bg-red-50 dark:border-red-800 dark:bg-red-950/20"}`}>
@@ -330,20 +330,20 @@ export function ServerDetailPage({ d, serverName }: { d: Dashboard; serverName: 
     setLoading(true);
     void d.transport.policy()
       .then((pv) => { setPolicy(pv); setLoading(false); })
-      .catch(() => { setError("Konnte Policy nicht laden."); setLoading(false); });
+      .catch(() => { setError("Failed to load policy."); setLoading(false); });
   }, [d.transport]);
 
   if (loading) return <CardSkeleton lines={6} />;
   if (error) return <p className="text-sm text-bad">{error}</p>;
-  if (!policy || !policy.known) return <p className="text-sm text-muted-foreground">Keine Policy verfügbar.</p>;
+  if (!policy || !policy.known) return <p className="text-sm text-muted-foreground">No policy available.</p>;
 
   const srv: PolicyServer | undefined = policy.servers.find((s) => s.name === serverName);
   if (!srv) return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center gap-2">
-        <a href="#/settings" className="text-sm text-muted-foreground hover:underline">Einstellungen</a>
+        <a href="#/settings" className="text-sm text-muted-foreground hover:underline">Settings</a>
       </div>
-      <p className="text-sm text-muted-foreground">Server &bdquo;{serverName}&ldquo; nicht gefunden.</p>
+      <p className="text-sm text-muted-foreground">Server "{serverName}" not found.</p>
     </div>
   );
 
@@ -354,7 +354,7 @@ export function ServerDetailPage({ d, serverName }: { d: Dashboard; serverName: 
     <div className="flex flex-col gap-4">
       {/* Breadcrumb */}
       <div className="flex items-center gap-2">
-        <a href="#/settings" className="text-sm text-muted-foreground hover:underline">Einstellungen</a>
+        <a href="#/settings" className="text-sm text-muted-foreground hover:underline">Settings</a>
       </div>
 
       {/* Header */}
@@ -366,7 +366,7 @@ export function ServerDetailPage({ d, serverName }: { d: Dashboard; serverName: 
               ? "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300"
               : "bg-muted text-muted-foreground"
           }`}>
-            {isHttp ? "HTTP" : "Lokal (stdio)"}
+            {isHttp ? "HTTP" : "Local (stdio)"}
           </span>
           <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
             srv.trust === "official"
@@ -389,7 +389,7 @@ export function ServerDetailPage({ d, serverName }: { d: Dashboard; serverName: 
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
             {isHttp ? null : (
               <>
-                <dt className="text-muted-foreground">Befehl</dt>
+                <dt className="text-muted-foreground">Command</dt>
                 <dd><code className="text-xs break-all">{srv.start?.join(" ") ?? ""}</code></dd>
               </>
             )}
@@ -405,13 +405,13 @@ export function ServerDetailPage({ d, serverName }: { d: Dashboard; serverName: 
         <Card>
           <CardContent>
             {srv.tools.length === 0 ? (
-              <p className="text-sm text-muted-foreground">Keine Tools bekannt.</p>
+              <p className="text-sm text-muted-foreground">No tools configured.</p>
             ) : (
               <Table label="Tools">
                 <TableHeader>
                   <TableRow>
                     <TableHead>Tool</TableHead>
-                    <TableHead>Effekt</TableHead>
+                    <TableHead>Effect</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -424,7 +424,7 @@ export function ServerDetailPage({ d, serverName }: { d: Dashboard; serverName: 
                   {srv.tools_truncated ? (
                     <TableRow>
                       <TableCell colSpan={2} className="text-xs text-muted-foreground">
-                        und {srv.tools_truncated} weitere
+                        and {srv.tools_truncated} more
                       </TableCell>
                     </TableRow>
                   ) : null}

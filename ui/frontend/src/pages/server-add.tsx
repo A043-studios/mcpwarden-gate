@@ -180,7 +180,7 @@ export function ServerAddWizard({ onClose }: Props) {
                   type="text"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="mein-server"
+                  placeholder="my-server"
                   className="rounded-md border bg-background px-3 py-2 text-sm font-mono focus:outline-none"
                 />
               </div>
@@ -228,7 +228,7 @@ export function ServerAddWizard({ onClose }: Props) {
                   onClick={() => setStep(1)}
                   className="rounded-md border px-3 py-2 text-sm text-muted-foreground hover:bg-muted"
                 >
-                  ← Zurück
+                  ← Back
                 </button>
                 <button
                   type="button"
@@ -274,7 +274,7 @@ export function ServerAddWizard({ onClose }: Props) {
                               ))}
                             </ol>
                           ) : (
-                            <p className="text-sm text-muted-foreground">Keine Tools gefunden.</p>
+                            <p className="text-sm text-muted-foreground">No tools found.</p>
                           )}
                         </CardContent>
                       </Card>
@@ -312,7 +312,7 @@ export function ServerAddWizard({ onClose }: Props) {
                 ) : (
                   <div className="flex flex-col gap-3">
                     <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-                      {probeResult.error ?? "Unbekannter Fehler"}
+                      {probeResult.error ?? "Unknown error"}
                     </div>
                     <div className="flex gap-2">
                       <button
@@ -320,7 +320,7 @@ export function ServerAddWizard({ onClose }: Props) {
                         onClick={() => setStep(2)}
                         className="rounded-md border px-3 py-2 text-sm text-muted-foreground hover:bg-muted"
                       >
-                        ← Zurück
+                        ← Back
                       </button>
                       <button
                         type="button"

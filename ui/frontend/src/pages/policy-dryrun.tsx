@@ -28,7 +28,7 @@ function VerdictBadge({ verdict }: { verdict: string }) {
     : "bg-warn/10 text-warn border border-warn/30";
   return (
     <span className={`inline-flex items-center rounded-full px-3 py-1 text-sm font-semibold ${cls}`}>
-      {verdict === "allow" ? "✓ erlaubt" : verdict === "deny" ? "✗ abgelehnt" : "⏳ Freigabe nötig"}
+      {verdict === "allow" ? "✓ allowed" : verdict === "deny" ? "✗ denied" : "⏳ approval required"}
     </span>
   );
 }
@@ -50,7 +50,7 @@ export function PolicyDryRunPage({ d }: { d: Dashboard }) {
     try {
       parsed = JSON.parse(args) as Record<string, unknown>;
     } catch {
-      setArgsError("Ungültiges JSON");
+      setArgsError("Invalid JSON");
       return;
     }
     setArgsError("");
@@ -60,14 +60,14 @@ export function PolicyDryRunPage({ d }: { d: Dashboard }) {
       const r = await serversPost("/api/v1/policy/dry-run", { tool, profile, arguments: parsed }) as DryRunResult;
       setResult(r);
     } catch {
-      setResult({ ok: false, error: "Verbindungsfehler" });
+      setResult({ ok: false, error: "Connection error" });
     } finally {
       setLoading(false);
     }
   }
 
   if (!policy) {
-    return <InfoNotice>Policy wird geladen…</InfoNotice>;
+    return <InfoNotice>Loading policy…</InfoNotice>;
   }
 
   return (
@@ -75,7 +75,7 @@ export function PolicyDryRunPage({ d }: { d: Dashboard }) {
       <Card>
         <CardHeader>
           <CardTitle className="text-sm">Policy Dry-Run</CardTitle>
-          <p className="text-xs text-muted-foreground">Simuliert die Policy-Entscheidung für einen Tool-Call ohne ihn auszuführen.</p>
+          <p className="text-xs text-muted-foreground">Simulates the policy decision for a tool call without executing it.</p>
         </CardHeader>
         <CardContent className="space-y-4">
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
@@ -84,13 +84,13 @@ export function PolicyDryRunPage({ d }: { d: Dashboard }) {
               type="text"
               value={tool}
               onChange={(e) => setTool(e.target.value)}
-              placeholder="z.B. filesystem.read_file"
+              placeholder="e.g. filesystem.read_file"
               className="h-8 rounded-md border bg-background px-3 font-mono text-sm text-foreground"
             />
           </label>
 
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-            Profil
+            Profile
             <select
               value={profile}
               onChange={(e) => setProfile(e.target.value)}
@@ -101,7 +101,7 @@ export function PolicyDryRunPage({ d }: { d: Dashboard }) {
           </label>
 
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-            Argumente (JSON, für Egress-Prüfung)
+            Arguments (JSON, for egress check)
             <textarea
               value={args}
               onChange={(e) => { setArgs(e.target.value); setArgsError(""); }}
@@ -117,7 +117,7 @@ export function PolicyDryRunPage({ d }: { d: Dashboard }) {
             onClick={() => void check()}
             size="sm"
           >
-            {loading ? "Prüfe…" : "Policy prüfen →"}
+            {loading ? "Checking…" : "Check policy →"}
           </Button>
         </CardContent>
       </Card>
@@ -125,7 +125,7 @@ export function PolicyDryRunPage({ d }: { d: Dashboard }) {
       {result !== null && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-sm">Entscheidung</CardTitle>
+            <CardTitle className="text-sm">Decision</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
             {result.ok && result.decision ? (
@@ -133,12 +133,12 @@ export function PolicyDryRunPage({ d }: { d: Dashboard }) {
                 <VerdictBadge verdict={result.decision} />
                 {result.control && (
                   <p className="text-xs text-muted-foreground">
-                    <span className="font-medium">Kontrolle:</span> <code className="font-mono">{result.control}</code>
+                    <span className="font-medium">Control:</span> <code className="font-mono">{result.control}</code>
                   </p>
                 )}
                 {result.reason && (
                   <p className="text-xs text-muted-foreground">
-                    <span className="font-medium">Grund:</span> {result.reason}
+                    <span className="font-medium">Reason:</span> {result.reason}
                   </p>
                 )}
                 {result.notes && result.notes.length > 0 && (
@@ -150,7 +150,7 @@ export function PolicyDryRunPage({ d }: { d: Dashboard }) {
                 )}
               </>
             ) : (
-              <p className="text-xs text-bad">{result.error ?? "Unbekannter Fehler"}</p>
+              <p className="text-xs text-bad">{result.error ?? "Unknown error"}</p>
             )}
           </CardContent>
         </Card>

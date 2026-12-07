@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Copy, FolderDown, Minimize2, RefreshCw, Sparkles, X, Zap } from "lucide-react";
+import { Copy, FolderDown, KeyRound, Minimize2, RefreshCw, Settings, Sparkles, X, Zap } from "lucide-react";
 import { de } from "@/i18n/de";
 import { postJson, getJson, NetError } from "@/lib/api";
 import { useToast } from "@/components/toast";
@@ -54,6 +54,10 @@ export function PolicyAiFloat({ d }: { d: Dashboard }) {
   const [applying, setApplying] = useState(false);
   const [savePath, setSavePath] = useState("gateway.toml");
   const [saving, setSaving] = useState(false);
+  const [showKeys, setShowKeys] = useState(false);
+  const [keyProvider, setKeyProvider] = useState("anthropic");
+  const [keyValue, setKeyValue] = useState("");
+  const [keySaving, setKeySaving] = useState(false);
   const csrfRef = useRef<string>("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -109,6 +113,22 @@ export function PolicyAiFloat({ d }: { d: Dashboard }) {
     }
   }
 
+  async function saveKey() {
+    if (!keyValue.trim() || keySaving) return;
+    setKeySaving(true);
+    try {
+      const r = await postJson("/api/v1/policy-ai/keys", { provider: keyProvider, key: keyValue.trim() }) as PolicyAiStatus;
+      if (r && typeof r === "object") setStatus(r as PolicyAiStatus);
+      toast.show(P.keysSavedOk, "ok");
+      setKeyValue("");
+      setShowKeys(false);
+    } catch {
+      toast.show(P.keysSavedErr, "error");
+    } finally {
+      setKeySaving(false);
+    }
+  }
+
   async function generate() {
     if (!description.trim() || loading) return;
     setLoading(true);
@@ -123,7 +143,7 @@ export function PolicyAiFloat({ d }: { d: Dashboard }) {
         const msg = body && typeof body === "object" ? (body as { error?: unknown }).error : null;
         setError(typeof msg === "string" ? msg : `HTTP ${e.status}`);
       } else {
-        setError("Verbindungsfehler");
+        setError("Connection error");
       }
     } finally {
       setLoading(false);
@@ -175,6 +195,19 @@ export function PolicyAiFloat({ d }: { d: Dashboard }) {
             <span className="flex-1 text-sm font-semibold truncate">{P.title}</span>
             <button
               type="button"
+              aria-label="API Key Setup"
+              onClick={() => setShowKeys((v) => !v)}
+              className={cn(
+                "rounded-md p-1 transition-colors",
+                showKeys
+                  ? "bg-primary/15 text-primary"
+                  : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
+              )}
+            >
+              <KeyRound className="size-3.5" />
+            </button>
+            <button
+              type="button"
               aria-label="Minimise"
               onClick={() => setMinimised((v) => !v)}
               className="rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-accent-foreground transition-colors"
@@ -196,10 +229,55 @@ export function PolicyAiFloat({ d }: { d: Dashboard }) {
             <div className="flex flex-col gap-4 overflow-y-auto p-4">
               <p className="text-xs text-muted-foreground leading-relaxed">{P.lead}</p>
 
+              {/* Key setup panel */}
+              {showKeys && (
+                <div className="rounded-lg border border-border/60 bg-muted/30 p-3 space-y-3">
+                  <p className="text-xs font-semibold flex items-center gap-1.5">
+                    <Settings className="size-3.5 text-primary" aria-hidden />
+                    {P.keysTitle}
+                  </p>
+                  <p className="text-[11px] text-muted-foreground leading-relaxed">{P.keysLead}</p>
+                  <div className="space-y-2">
+                    <label className="text-[11px] font-medium text-muted-foreground">{P.keysProvider}</label>
+                    <select
+                      value={keyProvider}
+                      onChange={(e) => setKeyProvider(e.target.value)}
+                      className="w-full rounded-lg border bg-background px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-primary/50"
+                    >
+                      <option value="anthropic">Anthropic (Claude)</option>
+                      <option value="openrouter">OpenRouter</option>
+                      <option value="groq">Groq</option>
+                    </select>
+                  </div>
+                  <div className="space-y-2">
+                    <label className="text-[11px] font-medium text-muted-foreground">{P.keysKeyLabel}</label>
+                    <div className="flex gap-1.5">
+                      <input
+                        type="password"
+                        value={keyValue}
+                        onChange={(e) => setKeyValue(e.target.value)}
+                        placeholder={P.keysKeyPlaceholder}
+                        className="flex-1 min-w-0 rounded-lg border bg-background px-2.5 py-1.5 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-primary/50"
+                        onKeyDown={(e) => { if (e.key === "Enter") void saveKey(); }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void saveKey()}
+                        disabled={keySaving || !keyValue.trim()}
+                        className="flex shrink-0 items-center gap-1.5 rounded-lg bg-primary text-primary-foreground px-3 py-1.5 text-xs font-medium hover:bg-primary/90 disabled:opacity-50 transition-colors"
+                      >
+                        {keySaving ? <RefreshCw className="size-3 animate-spin" aria-hidden /> : null}
+                        {P.keysSaveButton}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {/* Not-available notice */}
               {unavailable && (
                 <div className="rounded-lg border border-warn/40 bg-warn-bg px-3 py-2.5 text-xs text-warn">
-                  <p className="font-semibold mb-1">AI Assistant nicht verfügbar</p>
+                  <p className="font-semibold mb-1">AI Assistant not available</p>
                   <code className="font-mono">
                     {status?.reason === "no_sdk" ? P.notAvailableSdk : P.notAvailableKey}
                   </code>

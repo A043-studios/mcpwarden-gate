@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { BadgeCheck, BookOpen, CircleDollarSign, ExternalLink, FileText, FlaskConical, Globe, Inbox, LayoutDashboard, Library, Radio, RotateCcw, Rows3, ScanEye, ScanSearch, Settings, ShieldAlert, ShieldBan, Sliders, Sparkles, Store, Waypoints, X  } from "lucide-react";
+import { BadgeCheck, BookOpen, ChevronDown, CircleDollarSign, Cpu, ExternalLink, FileText, FlaskConical, Globe, Info, Inbox, LayoutDashboard, Library, Radio, RotateCcw, Rows3, ScanEye, ScanSearch, Settings, ShieldAlert, ShieldBan, Sliders, Store, Waypoints, X } from "lucide-react";
 import { de } from "@/i18n/de";
 import { A043_NAME, A043_URL } from "@/lib/brand";
 import { chainState } from "@/lib/chain";
@@ -9,28 +9,69 @@ import type { ConnState, Model } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 
-const ITEMS: { id: RouteId; icon: typeof Inbox }[] = [
-  { id: "overview", icon: LayoutDashboard },
-  { id: "live", icon: Radio },
-  { id: "sessions", icon: Rows3 },
-  { id: "blocks", icon: ShieldBan },
-  { id: "egress", icon: Globe },
-  { id: "approvals", icon: BadgeCheck },
-  { id: "inbox", icon: Inbox },
-  { id: "quarantine", icon: ShieldAlert },
-  { id: "policy", icon: FileText },
+interface NavItem { id: RouteId; icon: typeof Inbox }
+
+interface NavGroup {
+  label: string;
+  items: NavItem[];
+  defaultOpen?: boolean;
+}
+
+const NAV_GROUPS: NavGroup[] = [
+  {
+    label: "Monitor",
+    defaultOpen: true,
+    items: [
+      { id: "overview", icon: LayoutDashboard },
+      { id: "live", icon: Radio },
+      { id: "sessions", icon: Rows3 },
+    ],
+  },
+  {
+    label: "Security",
+    defaultOpen: true,
+    items: [
+      { id: "blocks", icon: ShieldBan },
+      { id: "egress", icon: Globe },
+      { id: "approvals", icon: BadgeCheck },
+      { id: "inbox", icon: Inbox },
+      { id: "quarantine", icon: ShieldAlert },
+    ],
+  },
+  {
+    label: "Policy",
+    defaultOpen: false,
+    items: [
+      { id: "policy", icon: FileText },
       { id: "policy-editor", icon: Sliders },
       { id: "templates", icon: Library },
-      { id: "policy-ai", icon: Sparkles },
-  { id: "cost", icon: CircleDollarSign },
+      { id: "policy-dryrun", icon: ScanSearch },
+    ],
+  },
+  {
+    label: "MCP Servers",
+    defaultOpen: false,
+    items: [
+      { id: "servers", icon: Cpu },
+      { id: "marketplace", icon: Store },
+      { id: "playground", icon: FlaskConical },
+    ],
+  },
+  {
+    label: "Analytics",
+    defaultOpen: false,
+    items: [
+      { id: "cost", icon: CircleDollarSign },
       { id: "pii", icon: ScanEye },
       { id: "replay", icon: RotateCcw },
-      { id: "marketplace", icon: Store },
       { id: "siem", icon: Waypoints },
-      { id: "setup", icon: BookOpen },
+    ],
+  },
+];
+
+const BOTTOM_ITEMS: NavItem[] = [
+  { id: "setup", icon: BookOpen },
   { id: "settings", icon: Settings },
-  { id: "playground", icon: FlaskConical },
-  { id: "policy-dryrun", icon: ScanSearch },
 ];
 
 interface Props {
@@ -38,7 +79,7 @@ interface Props {
   model: Model | null;
   conn: ConnState;
   retryAt: number;
-  inboxCount: number | null; // null: no inbox (the server runs without the inbox option)
+  inboxCount: number | null;
   manageEnabled: boolean;
   open: boolean;
   onClose(): void;
@@ -54,14 +95,83 @@ function useCountdown(retryAt: number, active: boolean): number {
   return Math.max(0, Math.ceil((retryAt - now) / 1000));
 }
 
+function NavGroup({ group, route, inboxCount, manageEnabled, onClose }: {
+  group: NavGroup;
+  route: Route;
+  inboxCount: number | null;
+  manageEnabled: boolean;
+  onClose(): void;
+}) {
+  const hasActive = group.items.some(it =>
+    route.id === it.id || (it.id === "sessions" && route.id === "session")
+  );
+  const [open, setOpen] = useState(group.defaultOpen || hasActive);
+
+  // Auto-open group when navigating to one of its pages
+  useEffect(() => { if (hasActive) setOpen(true); }, [hasActive]);
+
+  const visibleItems = group.items.filter(it => {
+    if (it.id === "inbox") return inboxCount !== null;
+    if (it.id === "settings") return manageEnabled;
+    return true;
+  });
+  if (visibleItems.length === 0) return null;
+
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={() => setOpen(v => !v)}
+        className={cn(
+          "flex w-full items-center justify-between rounded-sm px-2.5 py-1.5 text-left",
+          "label-caps text-[11px] font-semibold tracking-widest text-muted-foreground/70",
+          "hover:text-muted-foreground transition-colors",
+        )}
+        aria-expanded={open}
+      >
+        {group.label}
+        <ChevronDown aria-hidden className={cn("size-3 transition-transform", open && "rotate-180")} />
+      </button>
+      {open && (
+        <ul className="mt-0.5 flex flex-col gap-0.5">
+          {visibleItems.map(({ id, icon: Icon }) => {
+            const current = route.id === id || (id === "sessions" && route.id === "session");
+            return (
+              <li key={id}>
+                <a
+                  href={routeHref(id)}
+                  aria-current={current ? "page" : undefined}
+                  onClick={onClose}
+                  className={cn(
+                    "label-caps flex items-center gap-2.5 rounded-sm px-2.5 py-2 text-[14px] text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground",
+                    current && "bg-accent font-bold text-accent-foreground",
+                  )}
+                >
+                  <Icon aria-hidden className="size-4 shrink-0" />
+                  <span className="flex-1 truncate">{de.nav[id]}</span>
+                  {id === "inbox" && inboxCount !== null
+                    ? <span className="rounded-md bg-primary px-1.5 text-xs text-primary-foreground tabular-nums">{inboxCount}</span>
+                    : null}
+                </a>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </li>
+  );
+}
+
 export function AppSidebar({ route, model, conn, retryAt, inboxCount, manageEnabled, open, onClose }: Props) {
   const secs = useCountdown(retryAt, conn === "disconnected");
   const state = chainState(model);
-  // the names come from the model's `source`: file names only, already made visible and cut by the server
   const logName = model?.source?.log_name || undefined;
   const policyName = model?.source ? model.source.policy_name : undefined;
   const kind = model?.origin?.kind;
-  const connText = conn === "connected" ? de.source.connected : conn === "connecting" ? de.source.connecting : conn === "disconnected" ? de.source.disconnected(secs) : de.source.unauthorized;
+  const connText = conn === "connected" ? de.source.connected
+    : conn === "connecting" ? de.source.connecting
+    : conn === "disconnected" ? de.source.disconnected(secs)
+    : de.source.unauthorized;
   const dot = conn === "connected" ? "bg-ok" : conn === "connecting" ? "bg-muted-foreground" : "bg-bad";
 
   return (
@@ -71,11 +181,12 @@ export function AppSidebar({ route, model, conn, retryAt, inboxCount, manageEnab
         id="sidebar"
         data-open={open}
         className={cn(
-          "fixed inset-y-0 left-0 z-40 flex w-64 flex-col gap-5 border-r bg-card px-3 py-4 transition-transform",
+          "fixed inset-y-0 left-0 z-40 flex w-60 flex-col gap-4 border-r bg-card px-3 py-4 transition-transform",
           "max-lg:-translate-x-full max-lg:invisible data-[open=true]:max-lg:visible data-[open=true]:max-lg:translate-x-0",
           "lg:sticky lg:top-0 lg:z-10 lg:h-svh lg:translate-x-0 lg:shrink-0",
         )}
       >
+        {/* Logo */}
         <div className="flex items-center justify-between px-2">
           <a href={routeHref("overview")} className="flex items-center gap-3 rounded-sm">
             <img src="/brand/a43-logo-sm.webp" alt={A043_NAME} width="73" height="26" className="brand-logo" />
@@ -84,8 +195,9 @@ export function AppSidebar({ route, model, conn, retryAt, inboxCount, manageEnab
           <Button variant="ghost" size="icon" className="lg:hidden" onClick={onClose} aria-label={de.nav.close}><X aria-hidden /></Button>
         </div>
 
+        {/* Source card */}
         <section aria-labelledby="source-h" className="rounded-lg border bg-background p-3">
-          <h2 id="source-h" className="label-caps text-[13px] font-medium text-muted-foreground">{de.source.title}</h2>
+          <h2 id="source-h" className="label-caps text-[11px] font-medium text-muted-foreground">{de.source.title}</h2>
           <p className="mt-1 truncate text-sm font-bold" title={logName}>{logName ?? (kind ? (own(de.source.kinds, kind) ?? de.source.log) : de.source.logUnknown)}</p>
           <p className="text-xs text-muted-foreground">{de.source.log}{kind ? `, ${own(de.source.kinds, kind) ?? kind}` : ""}</p>
           {policyName !== undefined ? (
@@ -98,25 +210,42 @@ export function AppSidebar({ route, model, conn, retryAt, inboxCount, manageEnab
           <p className="mt-1 text-xs text-muted-foreground">{de.source.chain[state]}</p>
         </section>
 
+        {/* Grouped nav */}
         <nav aria-label={de.nav.label} className="flex-1 overflow-y-auto">
-          <ul className="flex flex-col gap-0.5">
-            {ITEMS.filter((it) => {
-              if (it.id === "inbox") return inboxCount !== null;
+          <ul className="flex flex-col gap-1">
+            {NAV_GROUPS.map(group => (
+              <NavGroup
+                key={group.label}
+                group={group}
+                route={route}
+                inboxCount={inboxCount}
+                manageEnabled={manageEnabled}
+                onClose={onClose}
+              />
+            ))}
+
+            {/* Divider */}
+            <li aria-hidden className="my-1 border-t border-border/40" />
+
+            {/* Bottom standalone items */}
+            {BOTTOM_ITEMS.filter(it => {
               if (it.id === "settings") return manageEnabled;
               return true;
             }).map(({ id, icon: Icon }) => {
-              const current = route.id === id || (id === "sessions" && route.id === "session");
+              const current = route.id === id;
               return (
                 <li key={id}>
                   <a
                     href={routeHref(id)}
                     aria-current={current ? "page" : undefined}
                     onClick={onClose}
-                    className={cn("label-caps flex items-center gap-2.5 rounded-sm px-2.5 py-2 text-[15px] text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground", current && "bg-accent font-bold text-accent-foreground")}
+                    className={cn(
+                      "label-caps flex items-center gap-2.5 rounded-sm px-2.5 py-2 text-[14px] text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground",
+                      current && "bg-accent font-bold text-accent-foreground",
+                    )}
                   >
-                    <Icon aria-hidden className="size-4" />
-                    <span className="flex-1">{de.nav[id]}</span>
-                    {id === "inbox" && inboxCount !== null ? <span className="rounded-md bg-primary px-1.5 text-xs text-primary-foreground tabular-nums"><span className="sr-only">{de.nav.inboxOpen} </span>{inboxCount}</span> : null}
+                    <Icon aria-hidden className="size-4 shrink-0" />
+                    <span>{de.nav[id]}</span>
                   </a>
                 </li>
               );
@@ -124,9 +253,12 @@ export function AppSidebar({ route, model, conn, retryAt, inboxCount, manageEnab
           </ul>
         </nav>
 
+        {/* Footer */}
         <div className="flex flex-col gap-1 px-2 text-xs text-muted-foreground">
-          <p>{de.app.version}</p>
-          <a href={routeHref("about")} onClick={onClose} aria-current={route.id === "about" ? "page" : undefined} className="label-caps rounded-sm text-[13px] text-foreground underline underline-offset-4 hover:bg-accent">{de.nav.about}</a>
+          <a href={routeHref("about")} onClick={onClose} aria-current={route.id === "about" ? "page" : undefined} className="label-caps flex items-center gap-1.5 rounded-sm text-[13px] text-foreground underline underline-offset-4 hover:bg-accent">
+            <Info aria-hidden className="size-3" />
+            {de.nav.about}
+          </a>
           <a href={A043_URL} rel="noopener noreferrer" target="_blank" className="label-caps inline-flex items-center gap-1.5 rounded-sm text-[13px] text-foreground underline underline-offset-4 hover:bg-accent">
             {de.app.about}<ExternalLink aria-hidden className="size-3" /><span className="sr-only"> ({de.app.newTab})</span>
           </a>

@@ -6,9 +6,9 @@ export type OnToast = (msg: string, type?: string) => void;
 
 /** Success messages for known manage POST paths (matched as suffix). */
 const POST_OK: Array<[string, string]> = [
-  ["/apply", "Policy angewendet"],
-  ["/discard", "Proposal verworfen"],
-  ["/undo", "Rückgängig gemacht"],
+  ["/apply", "Policy applied"],
+  ["/discard", "Proposal discarded"],
+  ["/undo", "Undone"],
 ];
 
 const CSRF_SHAPE = /^[A-Za-z0-9_-]{8,64}$/;
@@ -60,7 +60,7 @@ export async function managePost(path: string, body: unknown, onToast?: OnToast)
     if (entry) onToast?.(entry[1], "ok");
     return r;
   } catch (e) {
-    if (e instanceof NetError) onToast?.("Fehler: " + e.status, "error");
+    if (e instanceof NetError) onToast?.("Error: " + e.status, "error");
     throw e;
   }
 }
@@ -69,10 +69,10 @@ export async function managePost(path: string, body: unknown, onToast?: OnToast)
 export async function manageDelete(path: string, onToast?: OnToast): Promise<unknown> {
   try {
     const r = await withCsrf((csrf) => deleteJson(path, { "X-MWG-CSRF": csrf }));
-    if (path.includes("/oauth")) onToast?.("Token gelöscht", "ok");
+    if (path.includes("/oauth")) onToast?.("Token deleted", "ok");
     return r;
   } catch (e) {
-    if (e instanceof NetError) onToast?.("Fehler: " + e.status, "error");
+    if (e instanceof NetError) onToast?.("Error: " + e.status, "error");
     throw e;
   }
 }

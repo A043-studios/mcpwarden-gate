@@ -15,8 +15,8 @@ describe("statsNotes", () => {
   it("names the untimed calls", () => {
     const notes = statsNotes(withStats({ totals_untimed: { calls: 7 }, untimed_reasons: { missing: 3, invalid: 1, implausible: 3 } }));
     expect(notes).toHaveLength(1);
-    expect(notes[0]).toContain("7 Aufrufe ohne gültige Zeit");
-    expect(notes[0]).toContain("nicht im Verlauf");
+    expect(notes[0]).toContain("7 Calls without valid time");
+    expect(notes[0]).toContain("not in the history");
   });
   it("counts untimed rows that are not calls too (approvals only)", () => {
     const notes = statsNotes(withStats({ totals_untimed: { calls: 0, asked: 2 }, untimed_reasons: { missing: 2, invalid: 0, implausible: 0 } }));

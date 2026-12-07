@@ -539,6 +539,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._policy_ai_generate(srv, sock, query, headers, send)
             if method == "POST" and path == "/api/v1/policy-ai/save":
                 return self._policy_ai_save(srv, sock, query, headers, send)
+            if method == "POST" and path == "/api/v1/policy-ai/keys":
+                return self._policy_ai_set_key(srv, sock, query, headers, send)
             return send(error_response(405, "method_not_allowed", extra=(("Allow", "GET, HEAD"),)))
         # 3. the API (token) or a static file (no token, no data)
         if path == "/api/v1/handoff":
@@ -756,6 +758,42 @@ class Handler(BaseHTTPRequestHandler):
         except policy_ai.PolicyAiError as exc:
             return send(build_response(400, json.dumps({"error": str(exc)}).encode("utf-8")))
         return send(build_response(200, json.dumps({"ok": True, "written": written}).encode("utf-8")))
+
+    def _policy_ai_set_key(self, srv: UIServer, sock: socket.socket, query: str, headers: dict, send) -> None:
+        """``POST /api/v1/policy-ai/keys``: store an API key for the current session (never persisted to disk).
+        Requires bearer + same-origin + CSRF.  Body: ``{provider, key}``."""
+        host = headers.get("host", "").lower()
+        if headers.get("origin", "").lower() != f"http://{host}":
+            return send(error_response(403, "forbidden"))
+        sent = headers.get("authorization", "")
+        given = sent[7:] if sent[:7].lower() == "bearer " else ""
+        if not hmac.compare_digest(given.encode("latin-1", "replace"), srv.token):
+            return send(error_response(401, "unauthorized", extra=(("WWW-Authenticate", "Bearer"),)))
+        if not hmac.compare_digest(headers.get("x-mwg-csrf", "").encode("latin-1", "replace"),
+                                   srv.csrf.encode("ascii")):
+            return send(error_response(403, "forbidden"))
+        if query:
+            return send(error_response(400, "bad_request"))
+        body = self._get_body(sock, headers, 4096, send)
+        if body is None:
+            return
+        try:
+            doc = json.loads(body)
+        except (ValueError, UnicodeError):
+            return send(error_response(400, "bad_request"))
+        if not isinstance(doc, dict):
+            return send(error_response(400, "bad_request"))
+        provider = doc.get("provider")
+        key = doc.get("key", "")
+        if not isinstance(provider, str) or not isinstance(key, str):
+            return send(error_response(400, "bad_request"))
+        from mcpwarden_gate import policy_ai
+        try:
+            policy_ai.set_session_key(provider, key)
+        except policy_ai.PolicyAiError as exc:
+            return send(build_response(400, json.dumps({"error": str(exc)}).encode("utf-8")))
+        reason = policy_ai.availability_reason()
+        return send(build_response(200, json.dumps({"ok": True, "available": reason == "ok", "reason": reason}).encode("utf-8")))
 
     def _reload_policy(self, srv: UIServer) -> None:
         """Reload policy and policy_json after a successful apply/undo."""

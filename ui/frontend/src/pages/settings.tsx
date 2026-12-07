@@ -90,8 +90,8 @@ export function SettingsPage({ d }: { d: Dashboard }) {
   if (error) return <p className="text-sm text-bad">{error}</p>;
   if (!policy || !policy.known) return (
     <div className="flex flex-col gap-4">
-      <h1 className="text-xl font-bold">Einstellungen</h1>
-      <p className="text-sm text-muted-foreground">Keine Policy geladen (starte mit --policy).</p>
+      <h1 className="text-xl font-bold">Settings</h1>
+      <p className="text-sm text-muted-foreground">No policy loaded (start with --policy).</p>
     </div>
   );
 
@@ -100,24 +100,24 @@ export function SettingsPage({ d }: { d: Dashboard }) {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex items-center justify-between">
-        <h1 className="text-xl font-bold">Einstellungen</h1>
-        <a href="#/health" className="text-sm text-muted-foreground hover:underline">Server-Health →</a>
+        <h1 className="text-xl font-bold">Settings</h1>
+        <a href="#/health" className="text-sm text-muted-foreground hover:underline">Server health →</a>
       </div>
 
       <section className="flex flex-col gap-2">
         <h2 className="text-[13px] font-semibold uppercase tracking-wider text-muted-foreground">
-          MCP-Server ({policy.servers.length + truncated})
+          MCP Servers ({policy.servers.length + truncated})
         </h2>
         <Card>
           <CardContent className="p-0">
             {policy.servers.length === 0 ? (
-              <p className="px-4 py-3 text-sm text-muted-foreground">Keine Server in der Policy.</p>
+              <p className="px-4 py-3 text-sm text-muted-foreground">No servers in the policy.</p>
             ) : (
               <div className="divide-y">
                 {policy.servers.map((srv) => <ServerRow key={srv.name} srv={srv} />)}
                 {truncated > 0 && (
                   <p className="px-4 py-3 text-xs text-muted-foreground">
-                    und {truncated} weitere (zu viele zum Anzeigen)
+                    and {truncated} more (too many to display)
                   </p>
                 )}
               </div>
@@ -128,7 +128,7 @@ export function SettingsPage({ d }: { d: Dashboard }) {
 
       {!d.manageEnabled && (
         <p className="text-xs text-muted-foreground">
-          Starte mit <code className="font-mono">--manage --policy gateway.toml</code> um Server-Tools direkt testen und OAuth-Tokens verwalten zu können.
+          Start with <code className="font-mono">--manage --policy gateway.toml</code> to test server tools directly and manage OAuth tokens.
         </p>
       )}
     </div>
