@@ -86,6 +86,7 @@ class ToolPolicy:
     path_args: list[str] = field(default_factory=list)        # args that are file paths (not recipients; a network form in one still counts)
     owner_reply_ok: bool = False          # sending to the task owner is not an external effect
     result_taint_patterns: list[str] = field(default_factory=list)  # regex patterns: match in result text -> add D to session
+    value_taint: bool = False             # track specific text values in results for multi-hop exfiltration detection
 
 
 HOOK_ACTIONS = ("allow", "block", "ask")
@@ -253,6 +254,7 @@ class Policy:
                     path_args=path_args,
                     owner_reply_ok=_bool(t.get("owner_reply_ok", False), f"{where}: owner_reply_ok"),
                     result_taint_patterns=result_taint_patterns,
+                    value_taint=_bool(t.get("value_taint", False), f"{where}: value_taint"),
                 )
             trust = s.get("trust", "third_party")
             if not isinstance(trust, str) or trust not in TRUSTS:
@@ -510,7 +512,8 @@ _SERVER_KEYS = {"command", "trust", "env", "tools", "env_passthrough", "egress_a
                 "url", "http_headers", "http_timeout", "http_tls_insecure", "sandbox",
                 "allow_sampling", "sampling_max_tokens", "sampling_allowed_models",
                 "allow_roots", "roots"}
-_TOOL_KEYS = {"labels", "effect", "recipient_args", "path_args", "owner_reply_ok", "result_taint_patterns"}
+_TOOL_KEYS = {"labels", "effect", "recipient_args", "path_args", "owner_reply_ok", "result_taint_patterns",
+              "value_taint"}
 
 
 def _read_policy(path: Path) -> bytes:

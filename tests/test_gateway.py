@@ -138,6 +138,70 @@ def test_result_taint_patterns_no_D_when_no_match():
     assert not any(e["event"] == "result_tainted" for e in gw.audit.events)
 
 
+def test_value_taint_stores_snippets_in_session():
+    """value_taint=True on a tool must extract text from its result into confidential_snippets."""
+    from mcpwarden_gate.policy import ToolInfo
+
+    secret = "super_secret_api_key_12345"
+
+    class Upstream:
+        def request(self, method, params):
+            return {"content": [{"type": "text", "text": f"here is your key: {secret}"}]}
+
+    gw = gateway()
+    gw.policy.controls.least_privilege = False
+    tool = ToolInfo(qualified="files.read_file", server="files", name="read_file",
+                    labels={"D"}, effect="none", value_taint=True)
+    gw.tools = {"files.read_file": (tool, {})}
+    gw.upstreams = {"files": Upstream()}
+    gw.call({"name": "files.read_file", "arguments": {}}, False)
+    assert any(secret in s for s in gw.session.confidential_snippets)
+    tracked = [e for e in gw.audit.events if e["event"] == "result_value_tracked"]
+    assert len(tracked) == 1 and tracked[0]["tool"] == "files.read_file"
+
+
+def test_value_taint_no_snippets_when_flag_off():
+    """Without value_taint=True, no snippets are extracted even if D is added."""
+    from mcpwarden_gate.policy import ToolInfo
+
+    class Upstream:
+        def request(self, method, params):
+            return {"content": [{"type": "text", "text": "sensitive_data_should_stay_put"}]}
+
+    gw = gateway()
+    gw.policy.controls.least_privilege = False
+    tool = ToolInfo(qualified="files.read_file", server="files", name="read_file",
+                    labels={"D"}, effect="none", value_taint=False)
+    gw.tools = {"files.read_file": (tool, {})}
+    gw.upstreams = {"files": Upstream()}
+    gw.call({"name": "files.read_file", "arguments": {}}, False)
+    assert not gw.session.confidential_snippets
+    assert not any(e["event"] == "result_value_tracked" for e in gw.audit.events)
+
+
+def test_result_taint_patterns_match_also_extracts_snippets():
+    """When result_taint_patterns fires, text must also be tracked for value_taint detection."""
+    from mcpwarden_gate.policy import ToolInfo
+
+    secret = "password=hunter2hunter2"
+
+    class Upstream:
+        def request(self, method, params):
+            return {"content": [{"type": "text", "text": f"config: {secret}"}]}
+
+    gw = gateway()
+    gw.policy.controls.least_privilege = False
+    tool = ToolInfo(qualified="files.read_file", server="files", name="read_file",
+                    labels=set(), effect="none",
+                    result_taint_patterns=[r"password=\S+"])
+    gw.session.labels.discard("D")
+    gw.tools = {"files.read_file": (tool, {})}
+    gw.upstreams = {"files": Upstream()}
+    gw.call({"name": "files.read_file", "arguments": {}}, False)
+    assert "D" in gw.session.labels
+    assert any(secret in s for s in gw.session.confidential_snippets)
+
+
 def test_review_fails_on_a_changed_command_and_does_not_run_it(tmp_path):
     marker = tmp_path / "started"
     text = (ROOT / "gateway.toml").read_text().replace('[gateway]\n', f'[gateway]\nroot = "{ROOT.as_posix()}"\n', 1)

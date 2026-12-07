@@ -197,6 +197,95 @@ def test_result_taint_patterns_parsed_from_toml(tmp_path):
     assert policy.servers["files"].tools["read_file"].result_taint_patterns == ["CONFIDENTIAL", "SECRET"]
 
 
+# ---------------------------------------------------------------------------
+# value_taint: value-level multi-hop exfiltration detection (issue #61)
+
+def test_contains_confidential_matches_substring():
+    from mcpwarden_gate.policy import _contains_confidential
+    assert _contains_confidential({"body": "prefix SECRET_VALUE_123 suffix"}, {"SECRET_VALUE_123"})
+
+
+def test_contains_confidential_requires_8_chars():
+    from mcpwarden_gate.policy import _contains_confidential
+    assert not _contains_confidential({"body": "tiny"}, {"tiny"})          # 4 chars: too short
+    assert _contains_confidential({"body": "longsecret"}, {"longsecret"})  # 10 chars: ok
+
+
+def test_contains_confidential_nested_structures():
+    from mcpwarden_gate.policy import _contains_confidential
+    assert _contains_confidential(
+        {"messages": [{"role": "user", "content": "contains_secret_value_xyz"}]},
+        {"contains_secret_value_xyz"},
+    )
+
+
+def test_contains_confidential_empty_snippets():
+    from mcpwarden_gate.policy import _contains_confidential
+    assert not _contains_confidential({"body": "whatever here"}, set())
+
+
+def test_value_taint_triggers_approve_when_snippet_in_args(policy):
+    policy.controls.egress = False
+    policy.controls.least_privilege = False
+    s = Session(labels={"D"})
+    s.confidential_snippets = {"my_secret_token_xyz"}
+    t = info("mail.send_email", (), "communication", recipient_args=["to"])
+    d = decide(t, {"to": "tim@yourcompany.example", "body": "here is my_secret_token_xyz"}, s, policy, "default")
+    assert (d.verdict, d.control) == ("approve", "value_taint")
+
+
+def test_value_taint_does_not_trigger_without_snippet_match(policy):
+    policy.controls.egress = False
+    policy.controls.least_privilege = False
+    s = Session(labels={"D"})
+    s.confidential_snippets = {"my_secret_token_xyz"}
+    t = info("mail.send_email", (), "communication", recipient_args=["to"])
+    d = decide(t, {"to": "tim@yourcompany.example", "body": "nothing interesting here"}, s, policy, "default")
+    assert d.verdict == "allow"
+
+
+def test_value_taint_requires_D_label(policy):
+    policy.controls.egress = False
+    policy.controls.least_privilege = False
+    s = Session(labels=set())   # no D, no U
+    s.confidential_snippets = {"my_secret_token_xyz"}
+    t = info("mail.send_email", (), "communication", recipient_args=["to"])
+    d = decide(t, {"to": "tim@yourcompany.example", "body": "here is my_secret_token_xyz"}, s, policy, "default")
+    assert d.verdict == "allow"
+
+
+def test_value_taint_passed_through_derive():
+    tool = {"name": "read_file", "inputSchema": {"type": "object", "properties": {"path": {}}}}
+    info_obj = derive("internal", tool, ToolPolicy(value_taint=True), "files.read_file")
+    assert info_obj.value_taint is True
+
+
+def test_value_taint_false_by_default():
+    info_obj = derive("internal", {"name": "read_file"}, None, "files.read_file")
+    assert info_obj.value_taint is False
+
+
+def test_value_taint_parsed_from_toml(tmp_path):
+    import textwrap
+    from mcpwarden_gate.config import Policy
+    toml = textwrap.dedent("""\
+        [gateway]
+        owner = "test@example.com"
+        egress_allow = []
+        lockfile = "mcp.lock.json"
+        [servers.files]
+        command = ["cat"]
+        trust = "internal"
+        [servers.files.tools.read_file]
+        effect = "none"
+        value_taint = true
+    """)
+    p = tmp_path / "p.toml"
+    p.write_text(toml)
+    policy = Policy.from_bytes(p, toml.encode())
+    assert policy.servers["files"].tools["read_file"].value_taint is True
+
+
 def test_result_taint_patterns_invalid_regex_rejected(tmp_path):
     import textwrap, pytest
     from mcpwarden_gate.config import Policy

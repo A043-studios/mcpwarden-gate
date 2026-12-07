@@ -65,6 +65,7 @@ class ToolInfo:
     status: str = "pinned"     # pinned | changed | new | unlocked
     arg_names: set[str] | None = None   # properties of the reviewed input schema, if it lists any
     result_taint_patterns: list[str] = field(default_factory=list)  # regex patterns: match in result text -> add D
+    value_taint: bool = False  # track text values in results for multi-hop exfiltration detection
 
 
 @dataclass
@@ -73,6 +74,7 @@ class Session:
     calls: int = 0
     per_tool: dict[str, int] = field(default_factory=dict)
     rejected: int = 0           # calls refused or unknown: counted apart, so refusals cannot flood the log
+    confidential_snippets: set[str] = field(default_factory=set)  # text values from value_taint results
 
 
 @dataclass
@@ -140,6 +142,7 @@ def derive(server_trust: str, tool: dict, configured: ToolPolicy | None, qualifi
         recipient_args=cfg.recipient_args, path_args=cfg.path_args, owner_reply_ok=cfg.owner_reply_ok,
         arg_names=set(props) if isinstance(props, dict) else None,
         result_taint_patterns=cfg.result_taint_patterns,
+        value_taint=cfg.value_taint,
     )
 
 
@@ -181,6 +184,33 @@ def _field_names(names: list[str]) -> str:
     if other:
         shown += (", " if shown else "") + f"{len(other)} other field(s) ({_short_hash(other)})"
     return shown
+
+
+def _contains_confidential(args: dict, snippets: set[str]) -> bool:
+    """True if any string value nested in args contains any tracked confidential snippet.
+
+    Only snippets of at least 8 characters are matched: shorter strings are too
+    common to reliably distinguish confidential from incidental re-use.
+    """
+    if not snippets:
+        return False
+    stack: list = [args]
+    texts: list[str] = []
+    while stack:
+        v = stack.pop()
+        if isinstance(v, str):
+            texts.append(v)
+        elif isinstance(v, list):
+            stack.extend(v)
+        elif isinstance(v, dict):
+            stack.extend(v.values())
+    for snippet in snippets:
+        if len(snippet) < 8:
+            continue
+        for text in texts:
+            if snippet in text:
+                return True
+    return False
 
 
 def decide(info: ToolInfo, args: dict, session: Session, policy: Policy, profile: str) -> Decision:
@@ -230,6 +260,10 @@ def decide(info: ToolInfo, args: dict, session: Session, policy: Policy, profile
         if info.effect == "communication" and not owner_reply and {U, D} <= session.labels:
             return Decision("approve", "rule_of_two",
                             "session holds untrusted input and private data; this call sends data out")
+        if (info.effect == "communication" and not owner_reply and D in session.labels
+                and _contains_confidential(args, session.confidential_snippets)):
+            return Decision("approve", "value_taint",
+                            "argument contains text from a confidential result")
         if info.effect in ("state", "destructive") and U in session.labels:
             return Decision("approve", "integrity",
                             "session holds untrusted input; this call changes state")

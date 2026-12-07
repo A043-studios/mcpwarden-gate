@@ -1451,9 +1451,12 @@ class Gateway:
 
         content = result.get("content", [])
         out = []
+        _cleaned_texts: list[str] = []   # pre-wrap texts for value_taint snippet extraction
         for item in content if isinstance(content, list) else []:
             if isinstance(item, dict) and item.get("type") == "text" and isinstance(item.get("text"), str):
                 text = scrub(item["text"])
+                if info.value_taint:
+                    _cleaned_texts.append(text)
                 if c.sanitise and untrusted:
                     text = mark_untrusted(text, info.qualified)
                 item = {**item, "text": text}
@@ -1466,6 +1469,7 @@ class Gateway:
             self._log("result_cleaned", tool=info.qualified, removed=removed)
         if filtered:
             self._log("result_filtered", tool=info.qualified, removed=filtered)
+        _pattern_tainted = False
         if info.result_taint_patterns:
             import re as _re
             all_text = " ".join(
@@ -1475,6 +1479,22 @@ class Gateway:
             if any(_re.search(p, all_text) for p in info.result_taint_patterns):
                 self.session.labels.add("D")
                 self._log("result_tainted", tool=info.qualified, reason="result matched taint pattern")
+                _pattern_tainted = True
+                if not info.value_taint:   # also extract snippets when a pattern matched
+                    for item in cleaned.get("content", []):
+                        if (isinstance(item, dict) and item.get("type") == "text"
+                                and isinstance(item.get("text"), str)):
+                            _cleaned_texts.append(item["text"])
+        if _cleaned_texts:
+            _MAX_SNIPPETS = 500
+            added = 0
+            for t in _cleaned_texts:
+                stripped = t.strip()
+                if len(stripped) >= 8 and len(self.session.confidential_snippets) < _MAX_SNIPPETS:
+                    self.session.confidential_snippets.add(stripped)
+                    added += 1
+            if added:
+                self._log("result_value_tracked", tool=info.qualified, count=added)
         return cleaned
 
 
