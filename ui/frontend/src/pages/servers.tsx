@@ -1,7 +1,7 @@
 // MCP-Server page: "Konfiguriert" tab (policy servers as cards) + "Entdecken" tab (curated catalog).
 // With --policy the add-dialog can write directly to gateway.toml (config_editable).
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, type Variants } from "motion/react";
 import { Check, ChevronDown, Cpu, ExternalLink, FilePlus, Globe, Lock, Package, Pencil, Radio, Save, Server, Shield, Terminal, X } from "lucide-react";
 import { de } from "@/i18n/de";
 import type { Dashboard } from "@/hooks/use-dashboard";
@@ -715,7 +715,7 @@ function CatalogDetailDialog({ entry, onClose, onConfigure }: { entry: CatalogEn
 
 // ── Configured server card ────────────────────────────────────────────────────
 
-const cardVariant = {
+const cardVariant: Variants = {
   hidden: { opacity: 0, y: 14 },
   visible: (i: number) => ({
     opacity: 1, y: 0,
