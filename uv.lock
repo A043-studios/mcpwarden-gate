@@ -697,7 +697,7 @@ wheels = [
 
 [[package]]
 name = "mcpwarden-gate"
-version = "1.1.1"
+version = "1.2.1"
 source = { editable = "." }
 
 [package.optional-dependencies]
@@ -729,16 +729,16 @@ provides-extras = ["dev", "ui", "otel", "ai"]
 
 [[package]]
 name = "mcpwarden-ui"
-version = "1.1.1"
+version = "1.2.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httpx" },
     { name = "mcp" },
     { name = "mcpwarden-gate" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/37/d6/b8edbe2c8b7312334cc3ff12e2b95031da97bff7a18081f8a3d05ee63720/mcpwarden_ui-1.1.1.tar.gz", hash = "sha256:60b74d33959cf635623fa260e1969b9fe6265b36362e539e02cb9f2e69ae75fe", size = 588455, upload-time = "2026-12-06T14:06:01.705Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/2e/04/a82a3fd9ae8b87e8e1949d618c9f4f6d5bbad68e324ddcdb3c6f15d99385/mcpwarden_ui-1.2.1.tar.gz", hash = "sha256:fc4866b62edc55825b3b7ab57123f0ca4b20bf2d487ab6cec38045c2653ac3b8", size = 656210, upload-time = "2026-12-07T13:34:33.569Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/10/40/a82da77405a914a23616569b6f17ef67077ec29ce3191e97beef72693286/mcpwarden_ui-1.1.1-py3-none-any.whl", hash = "sha256:eb940149c40b56c4f9331c0311f50bf277cbe95e56361c62b5481c4ce7b9417b", size = 491931, upload-time = "2026-12-06T14:06:00.766Z" },
+    { url = "https://files.pythonhosted.org/packages/49/3f/a18f139bceb60661758515319bb39473b0bdbf63a9ce30247f23a89466b2/mcpwarden_ui-1.2.1-py3-none-any.whl", hash = "sha256:5def20e7a508534bc47df4f88c7323941baa699b835dc5de2d5df7b8c29c6dfb", size = 560446, upload-time = "2026-12-07T13:34:32.305Z" },
 ]
 
 [[package]]

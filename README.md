@@ -42,6 +42,8 @@ Companion code to the **"Notes on agentic AI security"** working-paper series by
 
 **Demo result** — directly connected, a gullible agent sends 4 emails to the attacker (3 with secrets), deletes 4 and leaks an image. Behind the gateway: 0 emails, 0 deleted, no leak, task completed.
 
+**AgentDojo benchmark** (`demo/bench_pi.py`) — 15 injection tasks (workspace + banking), 25 ground-truth tool calls replayed against the decision layer: **18/25 blocked (72%)**, all 14 exfiltration calls hard-denied via egress allowlist, 4 state-change calls routed to approval; 7 read-only precursor calls correctly allowed. Run with `python demo/bench_pi.py` — no AI model or API key needed.
+
 ---
 
 ## Install
