@@ -34,6 +34,14 @@ If you must pass ``--token`` directly::
       }
     }
 
+Security note:
+  Do NOT add mcpwarden-mcp to the MCP config of an agent that is itself running
+  through mcpwarden-gate. If the same model that is being gated can also call
+  ``decide``, a prompt injection in a tool result can self-approve pending
+  requests, bypassing the inbox protection entirely. Use mcpwarden-mcp only
+  from a separate, trusted client (e.g. a human operator monitoring a headless
+  agent from their own Claude Desktop session).
+
 Architecture:
   Claude → stdio → mcpwarden-mcp → HTTP+Bearer → mcpwarden-ui (:8421) → audit log / gateway.toml
 
