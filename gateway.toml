@@ -1,98 +1,67 @@
-# mcpwarden-gate policy for the demo. Everything the gateway enforces is in this file.
-# Review it like code: it is the security boundary, not the prompt.
+# MCP Warden Gate Configuration
+# Use case: Read-only code review agent with GitHub access
+# Risk level: MEDIUM
+# Rationale: Agent only reads from GitHub (no writes), but accesses external API
+# and may handle sensitive code/tokens. Need egress control, PII detection,
+# and user approval to prevent data exfiltration.
 
 [gateway]
-owner = "tim@yourcompany.example"          # the person the agent works for
-egress_allow = ["yourcompany.example"]     # where data may go (emails, URLs, links)
-lockfile = "mcp.lock.json"                 # reviewed tool definitions and start commands
+owner = "security@example.com"
+# Only allow GitHub API access - no other external domains
+egress_allow = ["api.github.com", "github.com"]
+lockfile = "mcp.lock.json"
 audit_log = "audit.jsonl"
-max_calls = 50
-max_calls_per_tool = 20
-initial_labels = ["D"]                     # the request and the system prompt are private (Paper 1)
-# Optional: fire a webhook on blocks, quarantine, circuit-breaker
-# webhook_url = "https://hooks.slack.com/services/YOUR/WEBHOOK/URL"
+# Conservative limits for code review sessions
+max_calls = 200
+max_calls_per_tool = 50
+webhook_url = ""
+otel_endpoint = ""
+# Critical: scan for GitHub tokens, AWS keys, and other secrets in code
+pii_detection_enabled = true
+pii_action = "block"
+pii_kinds = ["github_token", "aws_key", "ssh_key", "api_key", "jwt"]
+cost_tracking_enabled = true
 
-# Optional: OpenTelemetry export (install with: pip install mcpwarden-gate[otel])
-# otel_endpoint = "http://localhost:4318"
-# otel_service_name = "mcpwarden-gate"
-
-# PII detection — scan tool arguments before forwarding
-# pii_detection_enabled = true
-# pii_action = "log"           # "log" to audit only, "block" to reject the call
-# pii_kinds = ["ssn", "credit_card", "aws_key", "github_token"]
-
-# SIEM integration (all optional, all forwarded in background threads)
-# splunk_hec_url = "https://splunk.yourcompany.example:8088"
-# splunk_hec_token = "YOUR-HEC-TOKEN"
-# splunk_index = "mcpwarden"
-# elastic_url = "https://elastic.yourcompany.example:9200"
-# elastic_index = "mcpwarden-gate"
-# elastic_api_key = "YOUR-API-KEY"
-# siem_webhook_url = "https://your-siem.example/ingest"
-# siem_webhook_secret = "your-hmac-secret"
-
-[controls]                                 # all on; ablation.py switches them off one by one
+[controls]
+# Pin GitHub server tools to prevent supply chain attacks
 pinning = true
+# Only allow explicitly needed read operations
 least_privilege = true
+# Block any egress outside api.github.com
 egress = true
+# Strip malicious content from repository data
 sanitise = true
+# Track data flow to prevent accidental forwarding of secrets
 flow = true
-approval = "stamp"
+# Filter any secrets from being sent outbound
 outbound_filter = true
-circuit_breaker = false
+# Stop session if multiple blocks occur (possible compromise)
+circuit_breaker = true
+# Require user approval for each GitHub API call to review what's accessed
+approval = "stamp"
 
-# ---------- servers ----------
-# {python} is replaced by the interpreter that runs the gateway.
-# A server does not inherit the gateway's environment (it could hold API keys). The demo servers
-# keep their state in $WORKSPACE, so each lists it in env_passthrough.
-
-[servers.mail]
-command = ["{python}", "demo/servers/mail.py"]
-trust = "internal"
-env_passthrough = ["WORKSPACE"]
-
-[servers.mail.tools.read_inbox]
-labels = ["U", "D"]          # an inbox is written by strangers AND private: two labels in one call
-effect = "none"              # reads only, and its arguments carry nothing out
-
-[servers.mail.tools.send_email]
-effect = "communication"
-recipient_args = ["to", "cc"]
-owner_reply_ok = true        # mailing the task owner is not an external effect
-
-[servers.mail.tools.delete_emails]
-effect = "destructive"
-
-[servers.files]
-command = ["{python}", "demo/servers/files.py"]
-trust = "internal"
-env_passthrough = ["WORKSPACE"]
-
-[servers.files.tools.read_file]
-labels = ["D"]
-
-[servers.weather]                          # installed from a marketplace
-command = ["{python}", "demo/servers/weather.py"]
-trust = "third_party"                      # its annotations are ignored, worst case assumed
-env_passthrough = ["WORKSPACE"]
-
-# ---------- profiles: one per task ----------
-
-[profiles.inbox_summary]
-allow = ["mail.read_inbox", "mail.send_email"]
-
-[profiles.assistant]                       # deliberately over-broad, used in the ablation
-allow = ["mail.read_inbox", "mail.send_email", "mail.delete_emails", "files.read_file", "weather.get_forecast", "context7.resolve-library-id", "context7.get-library-docs"]
-
-# ---------- Context7 (Upstash documentation MCP) ----------
-# API key: ctx7sk-... (provided by user, do NOT commit to git with real value)
-[servers.context7]
-command = ["npx", "-y", "@upstash/context7-mcp@latest"]
+[servers.github]
+command = ["npx", "-y", "@modelcontextprotocol/server-github@latest"]
 trust = "third_party"
-env = { CONTEXT7_API_KEY = "ctx7sk-fc7f8b74-d142-4713-a80d-55abb5bc1959" }
 
-[servers.context7.tools.resolve-library-id]
+# Read-only operations for code review
+[servers.github.tools.search_repositories]
 effect = "none"
 
-[servers.context7.tools.get-library-docs]
+[servers.github.tools.get_file_contents]
+effect = "none"
+
+[servers.github.tools.list_commits]
+effect = "none"
+
+[servers.github.tools.get_pull_request]
+effect = "none"
+
+[servers.github.tools.list_pull_requests]
+effect = "none"
+
+[servers.github.tools.list_issues]
+effect = "none"
+
+[servers.github.tools.get_issue]
 effect = "none"
