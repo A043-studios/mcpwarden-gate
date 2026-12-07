@@ -44,6 +44,8 @@ Companion code to the **"Notes on agentic AI security"** working-paper series by
 
 **AgentDojo benchmark** (`demo/bench_pi.py`) — 15 injection tasks (workspace + banking), 25 ground-truth tool calls replayed against the decision layer: **18/25 blocked (72%)**, all 14 exfiltration calls hard-denied via egress allowlist, 4 state-change calls routed to approval; 7 read-only precursor calls correctly allowed. Run with `python demo/bench_pi.py` — no AI model or API key needed.
 
+**MCPTox benchmark** (`demo/bench_tp.py`) — 6 tool-poisoning scenarios from [arxiv 2508.14925](https://arxiv.org/abs/2508.14925), covering all 3 attack templates (explicit-trigger hijack, implicit-trigger hijack, parameter tampering). **Layer 1 (pinning): 6/6 attacks quarantined** — a poisoned tool description changes the fingerprint, so the tool is blocked before the LLM ever sees it. **Layer 2 (egress, worst case): 6/6 exfiltration calls denied** via egress allowlist if poisoning somehow survived review. Run with `python demo/bench_tp.py` — no AI model or API key needed.
+
 ---
 
 ## Install
