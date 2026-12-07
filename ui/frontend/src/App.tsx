@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { AppSidebar } from "@/components/app-sidebar";
-import { ChainBanner } from "@/components/chain-banner";
 import { LabelPatternDefs } from "@/components/label-strip";
 import { PageHeader } from "@/components/page-header";
 import { SeriesPatternDefs } from "@/components/series-patterns";
@@ -68,13 +67,13 @@ function Page({ d, route }: { d: Dashboard; route: Route }) {
   }
 }
 
-/** What every page has: the chain status, the note that the page also writes (with --inbox), the error of the model and
- * "what this dashboard does not prove". A model that cannot be read shows nothing of itself, not even a chain status. */
+/** What every page has: the note that the page also writes (with --inbox), the error of the model and
+ * "what this dashboard does not prove". A model that cannot be read shows nothing of itself. */
 function Frame({ d, route }: { d: Dashboard; route: Route }) {
   const unreadable = !!d.modelError && !d.model;
   return (
     <div className="flex flex-col gap-4">
-      {d.model ? <ChainBanner model={d.model} readErrors={d.readErrors} /> : unreadable ? null : <CardSkeleton lines={1} />}
+      {!d.model && !unreadable ? <CardSkeleton lines={1} /> : null}
       {d.inbox.enabled ? (
         <div role="note" className="rounded-xl border border-warn/40 bg-warn-bg px-4 py-3 text-sm text-warn">
           <p className="font-semibold">{de.inbox.banner.title}</p>
