@@ -143,7 +143,7 @@ export function PolicyAiFloat({ d }: { d: Dashboard }) {
         const msg = body && typeof body === "object" ? (body as { error?: unknown }).error : null;
         setError(typeof msg === "string" ? msg : `HTTP ${e.status}`);
       } else {
-        setError("Verbindungsfehler");
+        setError("Connection error");
       }
     } finally {
       setLoading(false);
@@ -277,7 +277,7 @@ export function PolicyAiFloat({ d }: { d: Dashboard }) {
               {/* Not-available notice */}
               {unavailable && (
                 <div className="rounded-lg border border-warn/40 bg-warn-bg px-3 py-2.5 text-xs text-warn">
-                  <p className="font-semibold mb-1">AI Assistant nicht verfügbar</p>
+                  <p className="font-semibold mb-1">AI Assistant not available</p>
                   <code className="font-mono">
                     {status?.reason === "no_sdk" ? P.notAvailableSdk : P.notAvailableKey}
                   </code>
