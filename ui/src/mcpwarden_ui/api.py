@@ -267,7 +267,7 @@ def _query(raw: str) -> dict[str, str]:
     return out
 
 
-def route(hub: Hub, policy_json: bytes, path: str, query: str, inbox=None) -> bytes:
+def route(hub: Hub, policy_json: bytes, path: str, query: str, inbox=None, *, mcp_decide: bool = True) -> bytes:
     """The JSON body for ``path`` (below ``/api/v1``); raises ``ApiError``. ``inbox`` is the ``InboxService`` of
     ``--inbox``; without it the inbox paths do not exist."""
     if inbox is not None and path == "/api/v1/inbox":
@@ -276,7 +276,7 @@ def route(hub: Hub, policy_json: bytes, path: str, query: str, inbox=None) -> by
         return dumps({"csrf": inbox.csrf})
     if path == "/api/v1/health":
         return dumps({"ok": True, "model_version": logmodel.MODEL_VERSION, "version": __version__,
-                      "read_errors": hub.errors})
+                      "read_errors": hub.errors, "mcp_decide_enabled": mcp_decide})
     if path == "/api/v1/model":
         return hub.overview()
     if path == "/api/v1/policy":

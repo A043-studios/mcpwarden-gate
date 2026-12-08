@@ -301,7 +301,7 @@ class UIServer(ThreadingHTTPServer):
 
     def __init__(self, port: int, hub: api.Hub, token: str, policy_json: bytes, handoff: Handoff | None = None,
                  inbox: InboxService | None = None, static: dict[str, tuple[bytes, str]] | None = None,
-                 *, bind_host: str = "127.0.0.1", manage=None, policy=None):
+                 *, bind_host: str = "127.0.0.1", manage=None, policy=None, mcp_decide: bool = True):
         if port and port_taken(port):
             raise OSError(errno.EADDRINUSE, "Address already in use")
         self.hub = hub
@@ -311,6 +311,7 @@ class UIServer(ThreadingHTTPServer):
         self.policy_json = policy_json
         self.policy = policy                                     # config.Policy | None; updated after apply/undo
         self.manage = manage                                     # manage.Manager | None; None means read-only
+        self.mcp_decide = mcp_decide                             # False: decide tool in mcpwarden-mcp is disabled
         self.csrf = secrets.token_urlsafe(16)                   # CSRF token for --manage write endpoints
         self._rate: list[float] = []
         self._rate_lock = threading.Lock()
@@ -567,7 +568,7 @@ class Handler(BaseHTTPRequestHandler):
                 if path == "/api/v1/policy-ai/csrf":
                     body2 = json.dumps({"csrf": srv.csrf}).encode("ascii")
                     return send(build_response(200, body2, head_only=head_only))
-                body = api.route(srv.hub, srv.policy_json, path, query, srv.inbox)
+                body = api.route(srv.hub, srv.policy_json, path, query, srv.inbox, mcp_decide=srv.mcp_decide)
             except api.ApiError as exc:
                 return send(error_response(exc.status, exc.code, head_only=head_only))
             except (ValueError, UnicodeError):                   # nothing ends without an answer
@@ -607,6 +608,8 @@ class Handler(BaseHTTPRequestHandler):
         a code, never a detail."""
         inbox = srv.inbox
         assert inbox is not None
+        if not srv.mcp_decide and headers.get("x-mwg-source", "") == "mcp-bridge":
+            return send(error_response(403, "mcp_decide_disabled"))
         host = headers.get("host", "").lower()
         if headers.get("origin", "").lower() != f"http://{host}":
             return send(error_response(403, "forbidden"))

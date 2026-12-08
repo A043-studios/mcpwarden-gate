@@ -44,6 +44,10 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--log", help="audit log: a file or a directory (default: audit_log of the policy)")
     p.add_argument("--port", type=int, default=8421, help="port on 127.0.0.1 (default 8421; 0 picks a free one)")
     p.add_argument("--no-open", action="store_true", help="do not open the browser")
+    p.add_argument("--no-mcp-decide", action="store_true",
+                   help="disable the decide tool in mcpwarden-mcp: approval requests can then only be decided "
+                        "in the browser or via `mcpwarden-gate approve` in the terminal; "
+                        "hardens the inbox against prompt injection via a co-loaded mcpwarden-mcp bridge")
     p.add_argument("--stale-after", type=float, default=300.0, help="seconds after which a session without session_end counts as inactive (default 300)")
     p.add_argument("--inbox", action="store_true",
                    help="also show the open approvals of the inbox and let a person decide them (not read-only any more; "
@@ -186,7 +190,7 @@ def main(argv: list[str] | None = None) -> int:
     handoff = Handoff()
     try:
         server = UIServer(args.port, hub, token, policy_json, handoff, service, static, bind_host=bind_host,
-                          manage=manager, policy=policy)
+                          manage=manager, policy=policy, mcp_decide=not args.no_mcp_decide)
     except OSError as exc:
         why = "port in use" if exc.errno == errno.EADDRINUSE else _safe(exc.strerror or type(exc).__name__)
         if tty_fd >= 0:

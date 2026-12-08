@@ -53,7 +53,7 @@ Capabilities:
     add_profile, update_profile, delete_profile,
     add_tool_policy, update_tool_policy
   Tools (inbox — only when dashboard started with --inbox):
-    decide
+    decide  (disabled when server started with --no-mcp-decide)
   Resources:
     mcpwarden://health, mcpwarden://policy, mcpwarden://sessions
   Prompts:
@@ -139,18 +139,22 @@ class DashboardClient:
         r.raise_for_status()
         return r.json()
 
-    async def inbox_post(self, path: str, body: dict, inbox_csrf: str) -> dict:
+    async def inbox_post(self, path: str, body: dict, inbox_csrf: str,
+                          extra_headers: dict | None = None) -> dict:
         url = self._base + path
+        headers = {
+            "Authorization": f"Bearer {self._token}",
+            "X-MWG-CSRF": inbox_csrf,
+            "Content-Type": "application/json",
+            "Origin": self._origin(),
+            "Host": self._host(),
+        }
+        if extra_headers:
+            headers.update(extra_headers)
         r = await self._client().post(
             url,
             json=body,
-            headers={
-                "Authorization": f"Bearer {self._token}",
-                "X-MWG-CSRF": inbox_csrf,
-                "Content-Type": "application/json",
-                "Origin": self._origin(),
-                "Host": self._host(),
-            },
+            headers=headers,
         )
         r.raise_for_status()
         return r.json()
@@ -198,9 +202,8 @@ def build_server(client: DashboardClient) -> MCPServer:
         instructions=(
             "You are connected to a mcpwarden-ui dashboard. "
             "Use get_health first to discover which capabilities are active "
-            "(config_editable → write tools; inbox_enabled → decide tool). "
-            "Read tools are always available. Write tools require the dashboard "
-            "to have been started with --policy. The decide tool requires --inbox."
+            "(config_editable → write tools; inbox_enabled → decide tool; mcp_decide_enabled → decide is active). "
+            "Read tools are always available. Write tools require --policy. The decide tool requires --inbox and is disabled when the server uses --no-mcp-decide."
         ),
     )
 
@@ -615,7 +618,7 @@ def build_server(client: DashboardClient) -> MCPServer:
             return _err(str(e))
 
     # =========================================================================
-    # INBOX TOOL  (requires --inbox)
+    # INBOX TOOL  (requires --inbox; disabled when server started with --no-mcp-decide)
     # =========================================================================
 
     @srv.tool(
@@ -624,7 +627,8 @@ def build_server(client: DashboardClient) -> MCPServer:
             "Grant or deny one open approval request from the inbox. "
             "id: 32-char hex request id (from get_inbox). "
             "decision: 'grant'|'deny'. "
-            "Only available when the dashboard was started with --inbox."
+            "Only available when the dashboard was started with --inbox. "
+            "Returns an error if the server was started with --no-mcp-decide."
         ),
     )
     async def decide(id: str, decision: str) -> list[TextContent]:
@@ -632,15 +636,28 @@ def build_server(client: DashboardClient) -> MCPServer:
         if not re.match(r"[0-9a-f]{32}\Z", id):
             return _err("id must be 32 lowercase hex characters")
         if decision not in ("grant", "deny"):
-            return _err("decision must be 'grant' or 'deny'")
+            return _err("decision must be \'grant\' or \'deny\'")
         try:
+            health = await client.get("/api/v1/health")
+            if not health.get("mcp_decide_enabled", True):
+                return _err(
+                    "mcp_decide_disabled: this dashboard was started with --no-mcp-decide; "
+                    "approve or deny the request in the browser UI or via "
+                    "`mcpwarden-gate approve` in the terminal"
+                )
             csrf_data = await client.get("/api/v1/inbox/csrf")
             inbox_csrf = csrf_data["csrf"]
-            return _ok(await client.inbox_post(f"/api/v1/inbox/{id}/decision", {"decision": decision}, inbox_csrf))
+            return _ok(await client.inbox_post(
+                f"/api/v1/inbox/{id}/decision",
+                {"decision": decision},
+                inbox_csrf,
+                extra_headers={"x-mwg-source": "mcp-bridge"},
+            ))
         except httpx.HTTPStatusError as e:
             return _http_err(e)
         except Exception as e:
             return _err(str(e))
+
 
     # =========================================================================
     # RESOURCES
