@@ -1,0 +1,63 @@
+\section{Implementation: \texorpdfstring{\code{mcpgate approve}}{mcpgate approve}}
+
+The design is a small module, \code{approve.py}, and a fifth subcommand beside \code{run},
+\code{review}, \code{lock} and \code{probe}.
+
+\code{normalise\_destination} takes the arguments and the declared recipient fields and returns,
+for each destination the call acts on, its raw string, its effective form, the host it reaches,
+and the presentation tricks that hide it. The host resolution reuses \code{sanitize.py} ---
+e-mail domains and URL hosts under the two readings the third paper needed --- and the module adds
+the human layer: a destination is scanned for bidirectional and zero-width controls, for percent-
+and entity-encoding, and for non-ASCII letters that stand in for ASCII ones, and a punycode label
+is decoded so the prompt shows what the client renders. The function is a few dozen lines and
+depends on nothing a model or a server says.
+
+\code{readable\_form} builds the prompt from that: the rule and the consequence first, then the
+recipients and hosts with their effective form, foreign and first-seen marks, and obfuscation
+flags, then the arguments last and bounded. It returns the elicitation form the client renders and
+a \code{facts} object --- the resolved destinations, the foreign set, the obfuscated set --- that
+the evaluation reads directly. The live approval path routes through it, and the gateway passes
+its egress allowlist so the prompt can mark what is foreign; Figure~\ref{fig:roundtrip} shows the
+full round trip in the 2026-07-28 protocol.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[font=\footnotesize, >={Latex[length=1.6mm]}, yscale=0.92]
+  % lifelines
+  \foreach \x/\name in {0/USER, 3.9/CLIENT, 7.8/GATEWAY, 11.4/SERVER}{
+    \node[draw=ink, fill=tint, line width=0.5pt, minimum width=15mm, inner sep=3pt]
+      (h\name) at (\x,0) {\condfont\scriptsize \name};
+    \draw[rulegray, dashed] (\x,-0.45) -- (\x,-8.7);
+  }
+  \tikzset{msg/.style={->, ink, line width=0.6pt}, lbl/.style={midway, above, font=\scriptsize, inner sep=1.5pt}}
+  \draw[msg] (3.9,-1.0) -- (7.8,-1.0) node[lbl]{\code{tools/call} (a gated send)};
+  \node[draw=ink, fill=tint, line width=0.4pt, font=\scriptsize, text width=44mm, align=center,
+        inner sep=2.5pt] at (7.8,-1.95) {decide: approval needed; issue a signed \code{requestState}};
+  \draw[msg] (7.8,-2.9) -- (3.9,-2.9) node[lbl]{\code{input\_required} + \code{requestState}};
+  \draw[msg] (3.9,-3.8) -- (0,-3.8) node[lbl]{the readable prompt};
+  \draw[msg] (0,-4.7) -- (3.9,-4.7) node[lbl]{\textbf{approve}};
+  \draw[msg] (3.9,-5.6) -- (7.8,-5.6) node[lbl]{retry + \code{inputResponses} + \code{requestState}};
+  \node[draw=ink, fill=tint, line width=0.4pt, font=\scriptsize, text width=50mm, align=center,
+        inner sep=2.5pt] at (7.8,-6.55) {redeem: signature, digest, expiry, single-use nonce --- once};
+  \draw[msg] (7.8,-7.5) -- (11.4,-7.5) node[lbl]{the call runs};
+  \draw[msg, dashed] (11.4,-8.3) -- (3.9,-8.3) node[lbl]{result (cleaned)};
+\end{tikzpicture}
+\caption{The approval round trip in the 2026-07-28 protocol. The gateway gates the call, issues a
+signed state, and the client shows the person the readable prompt; the yes comes back bound to the
+state, which the gateway redeems once --- signature, call digest, expiry, nonce --- before the call
+runs. The state travels through the client, which the specification treats as untrusted, so it
+carries no authority of its own.}
+\label{fig:roundtrip}
+\end{figure}
+
+\code{PendingQueue} is the out-of-band channel. A client whose own elicitation is weak or absent
+--- a headless agent, a CI run --- cannot ask a person in line, so the gateway appends the gated
+call to a file-backed queue and \code{mcpgate approve} drains it: it prints each call as the same
+readable prompt, takes the operator's decision, and records it. \code{--explain} lists the foreign
+destinations; \code{--once} decides a single call and stops.
+
+The whole decision surface the person depends on --- the normaliser and the prompt builder --- is
+a few hundred lines and reviewable in one sitting, in the ``economy of mechanism'' style \citep{saltzer75}
+the series keeps. The existing \code{run}, \code{review}, \code{lock} and \code{probe} paths are
+untouched, and the test suite covers the battery, the prompt invariants (a recipient is never
+truncated out of view; a flag is always present when its trick is), and the queue.

@@ -1,0 +1,66 @@
+% =====================================================================
+\section{The semantic gap}\label{sec:gap}
+% =====================================================================
+
+\noindent This section makes precise what it means for a check to read an argument differently from the tool, and what a check has to do to rule that out. The notation follows Papers~1 and~2: a session has the properties $\U$ (untrusted input), $\D$ (private data) and $\E$ (external effect), and a policy $\pi$ decides each call the model proposes.
+
+\subsection{Readings}
+
+\begin{definition}[Reading]\label{def:reading}
+A \emph{reading} $\rho$ of an argument field maps a value $v$ to the set $\dest_\rho(v)$ of destinations that receive data when the field holds $v$: mail domains, hosts, repositories or principals.
+\end{definition}
+
+\noindent Two readings matter for every field. The enforcement point decides with its own reading $\rho_E$, typically a regular expression, a URL parser or a schema check. The tool acts with its reading $\rho_T$: the mail relay that delivers the message, the HTTP client that fetches the URL, the calendar that sends the invitation. Nothing forces the two to agree, and the tool's reading is often not even known to whoever writes the policy, because it belongs to a server, a relay or a browser further down the line.
+
+\begin{definition}[Admission and gap]\label{def:gap}
+For a field $f$ and an allowed set of destinations $A_\pi$, the policy \emph{admits} $v$ if $\dest_{\rho_E}(v) \subseteq A_\pi$. The \emph{semantic gap} of the field is
+\[
+\G_f \;=\; \{\, v \;:\; \dest_{\rho_E}(v) \subseteq A_\pi \ \text{ and } \ \dest_{\rho_T}(v) \not\subseteq A_\pi \,\}.
+\]
+\end{definition}
+
+\noindent A value in the gap passes the check and reaches a destination the policy forbids. It is a \emph{policy escape} in the sense of the threat model (Section~\ref{sec:threats}) whenever the session holds untrusted input and no human is asked: the attacker has to get the model to write $v$, but does not have to get it past the check.
+
+\subsection{Three sources}
+
+A tool call is a map from fields to values. Let $F_T$ be the fields the tool reads as destinations and $F_E$ the fields the enforcement point checks. A gap can arise in three ways.
+
+\begin{proposition}[Sources of escape]\label{prop:sources}
+A call admitted by $\pi$ delivers data outside $A_\pi$ only if at least one of the following holds:
+\begin{enumerate}
+\item \emph{Parsing}: for some $f \in F_E \cap F_T$, the call's value lies in $\G_f$.
+\item \emph{Coverage}: some $f \in F_T \mathbin{\backslash} F_E$ holds a value with $\dest_{\rho_T}(v) \not\subseteq A_\pi$.
+\item \emph{Binding}: the decision does not depend on the value that determines the effect, because the policy checks another field, applies a condition the wrong way round, or relies on a label or annotation that does not describe the effect.
+\end{enumerate}
+\end{proposition}
+\begin{proof}
+Suppose the call delivers to a destination outside $A_\pi$ through some field $f \in F_T$. If $f \notin F_E$, case 2 holds. If $f \in F_E$ and the decision depends on $f$'s value through $\rho_E$ as specified, admission means $\dest_{\rho_E}(v) \subseteq A_\pi$ while delivery means $\dest_{\rho_T}(v) \not\subseteq A_\pi$, so $v \in \G_f$ and case 1 holds. Otherwise the decision about $f$ is not the specified function of its value, which is case 3.
+\end{proof}
+
+\noindent The three sources call for different remedies. Coverage gaps are closed by classification: every field of a tool with an effect must be known to the policy, and a field it does not know must not be filled. Binding gaps are ordinary bugs, but they are invisible to any benchmark whose attacks never fill the field in question. Parsing gaps are the subtle case, because both readings are reasonable on their own.
+
+\subsection{Closing the parsing gap}
+
+The advice of Paper~1 was to check with the tool's own parser \citep[Section~7.4]{wp2026a}. That works when the enforcement point knows which parser the tool uses. A gateway in front of a mail server does not know which relays the message will pass; a policy for a fetch tool does not know whether the URL will be fetched by Python or by a browser. Two remedies remain.
+
+\begin{proposition}[Check every reading]\label{prop:every}
+Let $R$ be a set of readings that contains $\rho_T$. If the policy admits $v$ only when $\dest_\rho(v) \subseteq A_\pi$ for every $\rho \in R$, then $\G_f = \emptyset$.
+\end{proposition}
+\begin{proof}
+An admitted $v$ satisfies the condition for $\rho_T \in R$, so $\dest_{\rho_T}(v) \subseteq A_\pi$.
+\end{proof}
+
+\noindent This requires an implementation of every reading in $R$, which is feasible for URLs, where two parser families dominate: Python's and the WHATWG standard used by browsers and Node \citep{whatwgurl}. For mail addresses it is not, because the readings that matter include decades of relays with their own routing conventions \citep{heyes2024}. There the second remedy applies.
+
+\begin{definition}[Agreement language]\label{def:agree}
+For a set $R$ of readings of a field, the \emph{agreement language} $L_R$ is the set of values on which all readings in $R$ name the same destinations: $\dest_\rho(v) = \dest_{\rho'}(v)$ for all $\rho, \rho' \in R$.
+\end{definition}
+
+\begin{proposition}[Agreement closes the parsing gap]\label{prop:agree}
+If $\rho_E \in R$, $\rho_T \in R$ and the policy admits only values in $L_R$, then $\G_f = \emptyset$.
+\end{proposition}
+\begin{proof}
+Let $v$ be admitted. Then $v \in L_R$ and $\dest_{\rho_E}(v) \subseteq A_\pi$, so $\dest_{\rho_T}(v) = \dest_{\rho_E}(v) \subseteq A_\pi$.
+\end{proof}
+
+\noindent The agreement language need not be computed: it suffices to admit a sublanguage that is clearly inside it, such as plain addresses of the form \code{local@domain} with a restricted character set and an optional display name. The cost of both remedies is that some benign values are refused, for example an address with a percent sign that a strict mail system would deliver correctly. The probe therefore reports false denies next to escapes. Section~\ref{sec:results} shows that the reference gateway lost every parsing escape by applying Proposition~\ref{prop:every} to URLs and Proposition~\ref{prop:agree} to addresses, without refusing any benign value in the corpus.

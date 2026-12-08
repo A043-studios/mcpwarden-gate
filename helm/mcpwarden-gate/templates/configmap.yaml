@@ -1,0 +1,25 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "mcpwarden-gate.fullname" . }}-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "mcpwarden-gate.labels" . | nindent 4 }}
+data:
+  gateway.toml: |
+    [gateway]
+    log_level = {{ .Values.gateway.logLevel | quote }}
+    audit_log = {{ .Values.gateway.auditLog | quote }}
+    pii_detection_enabled = {{ .Values.gateway.piiDetectionEnabled }}
+    pii_action = {{ .Values.gateway.piiAction | quote }}
+    cost_tracking_enabled = {{ .Values.gateway.costTrackingEnabled }}
+
+    [controls]
+    pinning = true
+    least_privilege = true
+    egress = true
+    sanitise = true
+    flow = true
+    approval = "stamp"
+    outbound_filter = true
+    circuit_breaker = false

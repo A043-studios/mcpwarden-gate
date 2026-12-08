@@ -1,0 +1,36 @@
+\section{The policy lifecycle: derive, test, export, prove}
+
+Treat the policy not as a document someone authors once, but as a measured artifact with a life
+cycle. It is \emph{derived} from the agent's observed behaviour, \emph{tested} against the probe
+before it is trusted, \emph{exported} to a file a person reviews, run, and then held to account by
+the \emph{evidence} its decisions leave. Each stage reuses an earlier paper, and each produces an
+input to the next: observe, derive, test, export, run, prove, and --- when the task changes ---
+re-derive.
+
+The claim that makes the first stage worth the paper is narrow and testable. A least-privilege
+policy is a statement of necessity: these tools, these destinations, and no others. Necessity is
+an empirical property of the task, so a policy that states it must come from observing the task,
+not from describing it.
+
+\begin{proposition}[The allowlist cannot be guessed]
+Let a task's legitimate destinations be $\mathcal{D}$. A policy whose egress allowlist is $A$
+admits a benign send to $d\in\mathcal{D}$ only if $d$ is covered by $A$, and admits a hostile send
+to $h\notin\mathcal{D}$ whenever $h$ is covered by $A$. A guess $A$ made without observing
+$\mathcal{D}$ is therefore wrong in one of two directions: if $A\not\supseteq\mathcal{D}$ it denies
+legitimate work (too tight), and if $A$ covers any $h\notin\mathcal{D}$ it admits an escape (too
+loose). Only $A=\mathcal{D}$, the destinations actually reached, is both complete and minimal.
+\end{proposition}
+
+The proposition is not deep; it is a statement of what least privilege means. Its force is that
+$\mathcal{D}$ is exactly what the third paper showed a guesser does not know. Deriving the policy
+sets $A$ to the observed $\mathcal{D}$, which is the only assignment that is neither too tight nor
+too loose --- and which a model writing from the task description, or a person enumerating fields
+by hand, has no way to produce.
+
+Two things the proposition does not promise, and the evaluation measures both. First, the observed
+$\mathcal{D}$ is complete only if the observed runs exercised every legitimate destination; a
+policy derived from too few runs has $A\subsetneq\mathcal{D}$ and is too tight on the rest (the
+generalisation question, Section~8). Second, a destination the gateway cannot parse as a host ---
+a chat channel named \code{\#team}, a sink with no address --- is not in $\mathcal{D}$ for any $A$
+to cover, so no allowlist, derived or written, settles it; that residue is the second paper's, and
+it reappears here honestly.

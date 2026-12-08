@@ -1,0 +1,34 @@
+\section{Limitations}
+
+\paragraph{The reader is a model, not a person.} The baseline and structured readers are
+deterministic stand-ins for a human who skims. They compare two prompts under one fixed behaviour,
+which is what the legibility and end-to-end results rest on, and they reproduce the rubber-stamp
+failure; they are not evidence about any particular person. Whether a real operator, shown the
+structured prompt, decides as the reader does is a question a field study would answer, and this
+paper does not run one. The optional model-judge variant replaces the deterministic baseline with
+a frontier model told to skim; it moves the stand-in closer to a person but is still a stand-in.
+This is the paper's main threat to validity, and it is stated here rather than hidden.
+
+\paragraph{A determined rubber-stamper defeats any prompt.} Readability lowers the cost of
+deciding well; it cannot force it. An operator who approves without reading approves a readable
+prompt as fast as a raw one. The design reduces how often a person is asked and how hard each ask
+is to read, so that reading stays plausible; it does not make reading mandatory.
+
+\paragraph{Fatigue is organisational.} Volume is not only a per-prompt property. Who sits on the
+approval rota, how many sessions they cover and how the asks are routed are deployment questions
+the gateway cannot set. The volume result shows the gateway asks rarely; it does not show that the
+person asked has the attention to spare.
+
+\paragraph{Resolution is only as good as the normaliser.} The shown/effective-destination gap is
+closed only for destinations the normaliser can resolve: a declared recipient, or an e-mail
+address or schemed URL anywhere in the arguments, including when it carries a path or port with no
+scheme. A destination outside that set leaves a residue. Two concrete ones, confirmed against the
+code: a bare host in an \emph{undeclared} free-text field with no scheme (a tool whose endpoint is
+just \code{attacker.com/collect}, and whose schema never marked that field a recipient) is not
+surfaced, because the gateway will not treat every word that looks like a host as a destination;
+and a destination \emph{assembled across two arguments} --- the host in one field, the suffix in
+another --- is seen by neither. In both the structured prompt is no worse than the raw arguments,
+which still show the strings, but its value --- the resolved \code{Sends to} line and the foreign
+flag --- does not reach them. This is the policy-is-the-attack-surface point of the third paper,
+seen from the approval: a field nobody classified is a field the prompt cannot vouch for. Taint
+here is a per-session label, not value tracking, so the gap narrows but does not close.

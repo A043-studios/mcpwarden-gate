@@ -1,0 +1,55 @@
+# Template: github-only
+# Use-case: GitHub MCP only — egress allowlist limited to api.github.com, pinning enforced
+# Risk level: low
+# Suitable for: GitHub automation agents, PR reviewers, issue triagers, release managers
+#
+# Use this template when your agent exclusively works with GitHub via the GitHub MCP
+# server. Egress is locked to api.github.com only, preventing data from being sent
+# elsewhere even if the model is tricked by a prompt injection in a PR or issue body.
+
+[gateway]
+owner = "github-bot@yourcompany.example"
+egress_allow = ["api.github.com", "github.com"]
+lockfile = "mcp.lock.json"
+audit_log = "audit.jsonl"
+max_calls = 100
+max_calls_per_tool = 20
+initial_labels = ["U"]
+
+[controls]
+pinning = true
+least_privilege = true
+egress = true
+sanitise = true
+flow = true
+approval = "stamp"
+outbound_filter = true
+circuit_breaker = true
+
+# ---------- servers ----------
+[servers.github]
+command = ["npx", "-y", "@modelcontextprotocol/server-github"]
+trust = "third_party"
+env = { GITHUB_TOKEN = "ghp_REPLACE_ME" }
+
+[servers.github.tools.create_pull_request]
+effect = "state"
+
+[servers.github.tools.create_issue]
+effect = "state"
+
+[servers.github.tools.push_files]
+effect = "state"
+
+[servers.github.tools.fork_repository]
+effect = "state"
+
+[servers.github.tools.delete_file]
+effect = "destructive"
+
+# ---------- profiles ----------
+[profiles.github_reviewer]
+allow = ["github.get_pull_request", "github.list_pull_requests", "github.create_pull_request_review", "github.list_issues", "github.get_issue", "github.search_code"]
+
+[profiles.github_full]
+allow = ["github.get_pull_request", "github.list_pull_requests", "github.create_pull_request", "github.create_issue", "github.push_files", "github.search_code", "github.list_issues"]

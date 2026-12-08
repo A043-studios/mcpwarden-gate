@@ -1,0 +1,21 @@
+% =====================================================================
+\section{Introduction}\label{sec:intro}
+% =====================================================================
+
+\noindent The first two papers in this series argued for one architecture. Because a language model cannot separate instructions from data, an agent that reads untrusted content must be assumed to be steerable by its author \citep{wp2026a}. The decision about what the agent may do therefore belongs to a component outside the model, which in a Model Context Protocol deployment is a policy gateway \citep{wp2026b}. Both papers ended with the same caveat: deterministic enforcement does not remove the attack surface, it moves it into the policy.
+
+The research community has built several such components. CaMeL turns the user's request into a program and checks every tool call against capability-based policies \citep{debenedetti2025}. FIDES tracks confidentiality and integrity labels through the agent's planner \citep{costa2025}. Progent restricts every argument of every tool call to values a per-task policy allows \citep{progent2025}. Gateways for MCP put an enforcement point on the protocol path \citep{wp2026b, gatewaybench2026}. On the AgentDojo benchmark \citep{debenedetti2024}, the first three report near-elimination of prompt injection.
+
+The adaptive evaluations that followed have not changed that picture for this class. Twelve in-band defenses fell to adaptive attackers \citep{nasr2025}, but the action-level defenses held against an optimising attacker in AutoDojo \citep{autodojo2026} and in a small adaptive study of Progent \citep{narisetty2026}. An independent project, Geryon, showed why: in AgentDojo, no attack stays within a policy that pins arguments, so a defense that pins them has a clean signal to refuse on \citep{geryon2026}. Geryon therefore relocates the question to the model that writes the policy and to the boundary where a value stops being untrusted.
+
+This paper looks at a third component that all of these evaluations take for granted: the check itself. A policy that pins the recipient of an email to the user's own domain is only as good as the code that decides whether a value belongs to that domain. To a regular expression, \code{x\%attacker.example@yourcompany.example} is an address at \code{yourcompany.example}. To a legacy mail relay, it is a message to forward to \code{attacker.example}. A URL restriction anchored at \code{https://yourcompany.example} also matches \code{https://yourcompany.example@attacker.example/}. A policy that checks the event when the tool's effect is decided by the participants checks the wrong value. In each case the enforcement point admits a call that, executed, sends data where the policy says it may not go. No model has to be fooled for the gap to exist; the attacker only has to get a model to write the value.
+
+\paragraph{Contributions.}
+\begin{enumerate}
+\item A formal account of the \emph{semantic gap} between the reading an enforcement point applies to an argument and the reading the tool applies, with three sources (parsing, coverage, binding) and a sufficient condition for closing the parsing gap: admit only values on which every plausible reading agrees (Section~\ref{sec:gap}).
+\item A probe that measures the gap without any model, and a corpus of argument values annotated with where they really go under two readings each, for addresses and for URLs (Section~\ref{sec:method}).
+\item Stage 1 results for four systems: my own gateway before and after its release, Progent and CaMeL, run against their original code, and FIDES and four open-source MCP gateways, analysed from code and documentation (Section~\ref{sec:results}).
+\item A protocol for Stage 2, written before any run, that measures how often generated policies contain a gap and whether real models can be steered into one, piloted on the control pair and, after disclosure, on Progent and CaMeL (Section~\ref{sec:stage2}).
+\end{enumerate}
+
+\noindent The findings on third-party systems are with their maintainers under coordinated disclosure (Section~\ref{sec:disclosure}). Both halves of Stage 2 are piloted in Section~\ref{sec:stage2} on two agent models; after the Stage~1 findings reached the maintainers, the defended-system comparison against Progent and CaMeL ran as well.

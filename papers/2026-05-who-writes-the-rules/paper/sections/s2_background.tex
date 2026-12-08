@@ -1,0 +1,33 @@
+\section{Background: the policy, and who writes it}
+
+The gateway of the second paper decides every tool call against a policy file: which servers
+exist, what each tool may do, which task may use which tool, and where data may go. Everything
+security-relevant lives there, as data a person can review, and nothing in it can be changed by
+the model or by a server. That is the design's strength --- the decision is small, pure and
+outside the model --- and its single dependency. A control is only as good as the policy it
+enforces.
+
+Two authors write that policy today, and the third paper measured both failing. The first is a
+\emph{model}. Progent asks a model to generate a per-task policy and is told to restrict only the
+parameters the request mentions; the third paper found that this leaves the destination field open
+in a large share of the cases where the policy keeps the sending tool at all. The second is a
+\emph{person}, by hand. The recurring failure there is coverage: a recipient field nobody
+classified --- a \code{bcc}, a webhook \code{endpoint} --- is carried past the allowlist, because
+the check runs on the fields the policy names. The gateway narrows that gap by treating any field
+whose \emph{name} looks like a recipient as one, but a name is a heuristic; a field called
+\code{notify} or \code{channel} may or may not be caught.
+
+What both authors lack is the one thing that settles the question without guessing: knowledge of
+what the agent, doing its legitimate job, actually needs. A least-privilege policy is a statement
+about necessity --- these tools, these destinations, and no others --- and necessity is an
+empirical fact about the task, not something to be inferred from its description. The idea of
+learning a security policy from observed behaviour is old; anomaly detection, system-call profiles
+(a program's legitimate system calls learned and then enforced), and firewall rule mining all rest
+on it. This paper applies it to the agent policy, where the observation is cheap (the gateway
+already logs every call) and the thing observed --- the destinations an argument carries --- is
+exactly the thing the third paper showed a guesser gets wrong.
+
+The accountability half has its own small literature: append-only logs, hash chains and
+transparency logs make a record tamper-evident, so that an after-the-fact edit is detectable. The
+second paper's audit log is append-only during a run; this paper seals it, so the record is not
+only kept but provable.

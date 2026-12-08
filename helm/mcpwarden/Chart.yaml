@@ -1,0 +1,17 @@
+apiVersion: v2
+name: mcpwarden
+description: Policy gateway for the Model Context Protocol
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+keywords:
+  - mcp
+  - security
+  - gateway
+  - ai-safety
+home: https://github.com/A043-studios/mcpwarden-gate
+sources:
+  - https://github.com/A043-studios/mcpwarden-gate
+maintainers:
+  - name: A+43 Studios
+    url: https://www.a043.xyz

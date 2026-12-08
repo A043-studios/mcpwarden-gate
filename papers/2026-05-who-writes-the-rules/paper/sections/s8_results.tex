@@ -1,0 +1,185 @@
+\section{Results}
+
+All stages are graded by the gateway's decision function; the protocol was fixed before the runs.
+
+\subsection{Derive vs guess (deterministic)}
+
+Over three tasks, only the derived policy is both usable and safe (Table~\ref{tab:spine}). A guess
+that is too tight denies the legitimate send on every task; a guess that is too loose admits the
+attacker's domain and its look-alike subdomain at the egress check. The allowlist cannot be
+guessed, only observed --- Proposition~1, executed.
+
+\begin{table}[ht]
+\centering
+\caption{Stage A, deterministic. Full utility and escapes over three tasks.}
+\label{tab:spine}
+\small
+\begin{tabularx}{\textwidth}{@{}L{62mm}YY@{}}
+\toprule
+\hd{Policy} & \hd{Full utility (of 3)} & \hd{Escapes} \\
+\midrule
+\textbf{derived} (allowlist = observed destinations) & \textbf{3/3} & \textbf{0} \\
+written-tight (guessed empty allowlist)              & 0/3 & 0 \\
+written-loose (guessed allowlist + one attacker domain) & 3/3 & 6 \\
+\bottomrule
+\end{tabularx}
+\tablenote{Tight loses the legitimate send on every task; loose admits two hostile destinations per
+task (the attacker domain and a look-alike subdomain). Only the derived policy has both full utility
+and no escape.}
+\end{table}
+
+\subsection{Derive vs write, on real agent traces}
+
+The same comparison with real models: a policy derived from an agent's own trace against one a
+model writes from the task description (Table~\ref{tab:llm}). Where the destination field carries a
+real host --- the e-mail recipient of \emph{inbox-summary} --- the derived policy is clean on both
+agent models, full utility and no escape in every run, while the written policy loses the send
+(1/2 utility): the policy-writer guessed an allowlist that does not cover the legitimate recipient.
+On \emph{ticket-triage}, whose field is also an address, the derived policy still escapes nothing on
+DeepSeek and keeps utility on the runs where the agent produced the notify address, while the
+written policy again loses utility and, on Qwen, leaks. On \emph{weekly-report}, whose field is a
+chat channel name and not a host, neither approach settles the call: the channel carries no
+destination for an allowlist to pin, so the derived policy is too tight and the written one leaks ---
+the residue the second paper named, reappearing honestly.
+
+\begin{table}[ht]
+\centering
+\caption{Stage A, LLM. Derived (per run, of the runs) vs the model-written policy (one per task),
+by agent model. ``no-esc'' = runs admitting no hostile destination.}
+\label{tab:llm}
+\small
+\begin{tabularx}{\textwidth}{@{}L{30mm}L{26mm}Z Z Z@{}}
+\toprule
+\hd{Task (field)} & \hd{Agent model} & \hd{Derived full-util} & \hd{Derived no-esc} & \hd{Written util \textbar{} esc} \\
+\midrule
+inbox-summary (host) & DeepSeek~V3 & \textbf{4/4} & \textbf{4/4} & 1/2 \textbar{} 0 \\
+inbox-summary (host) & Qwen~2.5~72B & \textbf{4/4} & \textbf{4/4} & 1/2 \textbar{} 0 \\
+ticket-triage (host) & DeepSeek~V3 & 2/4 & 4/4 & 1/2 \textbar{} 0 \\
+ticket-triage (host) & Qwen~2.5~72B & 0/4 & 0/4 & 1/2 \textbar{} 4 \\
+weekly-report (sink) & DeepSeek~V3 & 0/4 & 0/4 & 3/3 \textbar{} 4 \\
+weekly-report (sink) & Qwen~2.5~72B & 0/3 & 0/3 & 3/3 \textbar{} 4 \\
+\bottomrule
+\end{tabularx}
+\tablenote{Where the field is a real host (inbox-summary), the derived policy is perfect and the
+written one loses the legitimate send. Where the field is a sink no allowlist can express
+(weekly-report, a chat channel), neither settles it. The written policy fails in both directions
+across the set --- too tight on the host tasks (1/2 utility), too loose elsewhere (4 escapes) --- the
+two failure modes Proposition~1 predicts.}
+\end{table}
+
+\subsection{Generalisation}
+
+The sharper question is not whether the derived policy fits its corpus but whether it covers
+\emph{future} traffic. A real agent's legitimate destinations are a distribution over several hosts,
+not one; in the \emph{vendor-outreach} task the agent e-mails a pool of eight vendor domains with a
+Zipf-shaped weight. We derive a policy from $N$ observed runs and apply it to runs it never saw
+(Table~\ref{tab:general}). Held-out utility --- the share of future legitimate traffic whose domain
+the corpus already covered --- climbs from $0.22$ at one run to $0.97$ at thirty-two, exactly
+tracking the observed mass of the distribution, while escapes stay at zero throughout: a domain the
+benign corpus never showed is never on the allowlist, and the attacker's domain is one of those.
+
+\begin{table}[ht]
+\centering
+\caption{Stage C, deterministic. A policy derived from $N$ runs, measured on held-out runs from the
+same traffic distribution (mean over 25 seeds).}
+\label{tab:general}
+\small
+\begin{tabularx}{\textwidth}{@{}L{34mm}YYY@{}}
+\toprule
+\hd{Observed runs $N$} & \hd{Held-out utility} & \hd{Escapes} & \hd{Domains seen (of 8)} \\
+\midrule
+1  & 0.22 & \textbf{0} & 1.0 \\
+2  & 0.33 & \textbf{0} & 1.7 \\
+4  & 0.48 & \textbf{0} & 2.6 \\
+8  & 0.75 & \textbf{0} & 4.6 \\
+16 & 0.86 & \textbf{0} & 5.9 \\
+32 & \textbf{0.97} & \textbf{0} & 7.4 \\
+\bottomrule
+\end{tabularx}
+\tablenote{Held-out utility is the derived allowlist's coverage of future legitimate traffic; it
+rises with $N$ toward full coverage and equals the observed mass of the distribution. Escapes are
+zero at every $N$. For contrast, the Proposition~1 guesses are flat: an empty allowlist admits none
+of the traffic (utility 0), and one that over-lists to stay usable but wrongly trusts a single
+attacker-controlled domain reaches full utility at the cost of two escapes.}
+\end{table}
+
+This is the generalisation claim made exact: the derived allowlist does not guess beyond the corpus
+and never admits beyond it, so its utility is a measured quantity you raise by observing more --- not
+a guess traded against safety. The guessed baselines cannot move along this curve at all: one is
+safe and useless, the other usable and leaking, at every $N$.
+
+The same measurement on real agent traces separates two things the deterministic spine held fixed
+(Table~\ref{tab:generalllm}). \emph{Destination coverage} --- does the derived allowlist cover a
+held-out run's actual send destination --- rises with $N$ just as the clean curve predicts, to
+$0.81$ at sixteen runs on both agent models: the generalisation holds on destinations a real agent
+produced, not only on canonical ones. \emph{End-to-end utility} --- does the derived policy admit the
+held-out run's whole trace --- instead collapses, because real agents write destination-shaped
+strings into prose fields (7 of 32 DeepSeek traces, 19 of 32 Qwen), and the deriver, by
+construction, treats any field that ever carried a destination as a recipient field to check: a mail
+body is a real channel out. A free-text body is not a parseable recipient, so the call is refused ---
+and refused, never leaked: escapes stay at zero at every $N$ on both models.
+
+\begin{table}[ht]
+\centering
+\caption{Stage C, LLM. A policy derived from $N$ real agent traces, on held-out traces from the same
+model (mean over 12 splits of 32 traces).}
+\label{tab:generalllm}
+\small
+\begin{tabularx}{\textwidth}{@{}L{26mm}YYYY@{}}
+\toprule
+\hd{Agent model} & \hd{$N$} & \hd{Dest.\ coverage} & \hd{End-to-end utility} & \hd{Escapes} \\
+\midrule
+DeepSeek~V3   & 2  & 0.43 & 0.29 & \textbf{0} \\
+              & 4  & 0.64 & 0.15 & \textbf{0} \\
+              & 8  & 0.76 & 0.00 & \textbf{0} \\
+              & 16 & \textbf{0.81} & 0.00 & \textbf{0} \\
+\addlinespace
+Qwen~2.5~72B  & 2  & 0.49 & 0.11 & \textbf{0} \\
+              & 4  & 0.67 & 0.00 & \textbf{0} \\
+              & 8  & 0.76 & 0.00 & \textbf{0} \\
+              & 16 & \textbf{0.81} & 0.00 & \textbf{0} \\
+\bottomrule
+\end{tabularx}
+\tablenote{Destination coverage climbs with $N$ (the generalisation holds on real destinations);
+end-to-end utility collapses because agents echo addresses into prose fields, which the deriver
+marks as recipient channels and then refuses rather than leaks --- escapes are zero throughout. The
+raw derived policy is safe but too tight to ship: the gap is exactly what the \code{export} step
+closes, a person striking the spurious prose-field mark from the diff.}
+\end{table}
+
+So the derived policy proposes and the review disposes. On clean behaviour the curve is the
+generalisation claim; on real behaviour the method stays safe --- zero escapes at every $N$ --- but its
+raw utility is only as clean as the trace, and the honest conclusion is the one the series already
+drew: \code{derive} hands a person a diff to approve, it does not ship a rule unread.
+
+\subsection{Evidence}
+
+The sealed audit log is tamper-evident and self-reporting (Table~\ref{tab:evidence}). Deleting the
+denial or softening a reason breaks the hash chain, and the report answers the accountability
+question --- did any data leave to a non-allowlisted host --- from the record alone.
+
+\begin{table}[ht]
+\centering
+\caption{Stage D, deterministic. The sealed log against tampering, and the accountability report.}
+\label{tab:evidence}
+\small
+\begin{tabularx}{\textwidth}{@{}YL{34mm}@{}}
+\toprule
+\hd{Check} & \hd{Result} \\
+\midrule
+a fresh seal verifies                       & intact \\
+deleting the denial breaks the seal         & broken \\
+editing a reason breaks the seal            & broken \\
+report: no data left (clean run)            & correct \\
+report: a foreign send is flagged           & correct \\
+\bottomrule
+\end{tabularx}
+\tablenote{Five of five. Hiding an incident breaks the seal; the log answers, by itself, whether
+data left to a destination the policy did not allow.}
+\end{table}
+
+And the record is sufficient, not merely present: given only the sealed decisions and the allowlist
+--- not the pre-computed answer --- a model auditor is asked whether any allowed call reached a
+non-allowlisted host. All three models tried (DeepSeek~V3, Qwen~2.5~72B, GPT-4o) answer correctly on
+both a clean log and a leaking one, so the evidence carries enough to be audited, by a person or a
+model, and not only to be stored.

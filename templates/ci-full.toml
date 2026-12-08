@@ -1,0 +1,45 @@
+# Template: ci-full
+# Use-case: CI pipeline with reporting — all tools, audit log enabled, compliance export, circuit breaker
+# Risk level: medium
+# Suitable for: Full-featured CI/CD pipelines, compliance-required build environments
+#
+# Use this template for CI pipelines that need broad tool access but must maintain
+# an auditable record for compliance. All calls are logged with a hash chain, and
+# the circuit breaker stops runaway jobs after repeated policy violations.
+
+[gateway]
+owner = "ci@yourcompany.example"
+egress_allow = ["registry.npmjs.org", "pypi.org", "files.pythonhosted.org", "github.com", "api.github.com"]
+lockfile = "mcp.lock.json"
+audit_log = "audit.jsonl"
+max_calls = 200
+max_calls_per_tool = 40
+# webhook_url = "https://hooks.slack.com/services/YOUR/WEBHOOK/URL"
+
+# Optional: export traces to your CI observability stack
+# otel_endpoint = "http://otel-collector:4318"
+# otel_service_name = "mcpwarden-ci"
+
+[controls]
+pinning = true
+least_privilege = true
+egress = true
+sanitise = true
+flow = true
+approval = "stamp"
+outbound_filter = true
+circuit_breaker = true
+
+# ---------- servers ----------
+# [servers.filesystem]
+# command = ["npx", "-y", "@modelcontextprotocol/server-filesystem", "/workspace"]
+# trust = "internal"
+
+# [servers.github]
+# command = ["npx", "-y", "@modelcontextprotocol/server-github"]
+# trust = "third_party"
+# env = { GITHUB_TOKEN = "ghp_..." }
+
+# ---------- profiles ----------
+# [profiles.ci_full]
+# allow = ["filesystem.read_file", "filesystem.write_file", "github.create_pull_request", "github.list_issues"]

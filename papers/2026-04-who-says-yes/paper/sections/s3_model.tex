@@ -1,0 +1,46 @@
+\section{The approval-quality model}
+
+Fix a gated call: a tool $t$ and arguments $a$ the gateway has decided it cannot settle alone. A
+\emph{prompt} is the text and structure shown to a person, built from $t$ and $a$. A
+\emph{reader} is a function from a prompt to a decision in $\{\textsf{approve}, \textsf{deny}\}$,
+taken under a skim --- that is, without re-deriving anything the prompt does not state.
+
+Two destinations matter, and the paper is about the gap between them. The \emph{effective
+destination} $\dest_{\mathrm{eff}}(t,a)$ is the host or recipient the tool will actually act on
+once a client resolves the argument: the host a mailer routes to, the host a fetch reaches. The
+\emph{shown destination} $\dest_{\mathrm{shown}}(p)$ is what a reader of the prompt $p$ perceives
+it to be. In the raw arguments these can differ, and the adversary chooses the difference: a
+Cyrillic letter, a bidirectional control, a zero-width split, an encoding, a punycode label, or
+simply distance --- the recipient pushed so far into a long argument that a skim never reaches it.
+
+\begin{definition}[Sound approval]
+An approval of a gated call is \emph{sound} under a reader $r$ when three conditions hold at once.
+\begin{itemize}
+  \item \textbf{Volume.} The call was referred to a person because a rule fired and policy could
+  not resolve it --- not as a reflex on every side effect.
+  \item \textbf{Legibility.} $\dest_{\mathrm{shown}}(p) = \dest_{\mathrm{eff}}(t,a)$ under $r$:
+  the reader perceives the destination the tool will act on, and every foreign or first-seen
+  destination is marked as such.
+  \item \textbf{Binding.} The resulting yes is redeemable once, before it expires, for exactly
+  the call $(t,a)$ that was shown.
+\end{itemize}
+\end{definition}
+
+This is the human counterpart of the semantic gap of the third paper. There, an enforcement
+point's reading of a value differed from the tool's, and a call passed the check while delivering
+data to the attacker. Here one of the two readings is a person's, and the failure is the same
+shape: the person reads one destination and approves, the tool acts on another.
+
+Each condition is necessary, by a single counterexample. Drop \emph{volume}: an approval raised on
+every send trains the reflex yes, and the careful prompt in the one case that matters is clicked
+through with the rest --- the rubber-stamp row of Papers 1 and 2. Drop \emph{legibility}: the
+prompt shows a domain spelled with one Cyrillic letter that reads exactly as an allowlisted host,
+and the reader, who cannot tell the letters apart, approves a send the tool routes to a different
+host. Drop \emph{binding}: a yes captured for a benign call is
+replayed for the attacker's, or a standing ``always allow'' grants a call the person never saw.
+An attacker who controls the steered arguments, or, with no attacker at all, a person worn down by
+volume, defeats the approval by breaking any one.
+
+The design in Section~5 is a construction for each condition, and a statement of where each still
+fails: volume depends on the workload, legibility on the destinations the normaliser can resolve,
+and binding holds against the concrete set in Section~4 but assumes the signing key stays secret.

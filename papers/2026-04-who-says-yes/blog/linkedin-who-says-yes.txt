@@ -1,0 +1,16 @@
+Part four of the series on securing AI agents.
+
+A policy gateway can decide most of an agent's tool calls on its own. The few it can't — a send after the agent has read untrusted and private content — it hands to a person. And here the whole thing has a soft spot the first two papers measured without naming: in both, there was a configuration where the approval was present but rubber-stamped, a yes for every ask, and the attacker's success came right back. An approval that is always granted is not a control. It's a control-shaped gap.
+
+What makes it worse for agents: the model writes the approval prompt, from arguments the attacker has steered. So the dangerous destination can be the part a hurried reader doesn't see — a look-alike letter, a reversed string, an encoding, or just pushed past the end of a long argument.
+
+"Who Says Yes" is about the ask itself — when to ask, what to show, how to bind the yes — plus "mcpgate approve", a fifth gateway command in a few hundred lines you can read:
+▪️ The gateway asks on 3 of 15 representative calls, not every side effect — and denies foreign sends with no person at all
+▪️ A hurried-reader model is fooled by 3 of 7 obfuscated sends on the raw arguments; on the structured prompt, 0 of 7
+▪️ The signed, single-use, call-bound yes refuses every replay, swap and expiry — 7 of 7
+▪️ End to end: rubber-stamping leaks everything, no-approval blocks the real work, only the readable prompt is both safe and useful
+
+The model proposes. The gateway decides what it can. And when it must ask a person, it asks something they can actually read.
+
+Paper: a043.xyz
+Code: github.com/A043-studios/mcp-policy-gateway

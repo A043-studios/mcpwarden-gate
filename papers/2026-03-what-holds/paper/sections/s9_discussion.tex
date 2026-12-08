@@ -1,0 +1,11 @@
+% =====================================================================
+\section{Discussion}\label{sec:discussion}
+% =====================================================================
+
+\paragraph{The gap is a third attack surface.} The adaptive evaluations attack the model; Geryon attacks the model that writes the policy and the labelling boundary \citep{geryon2026}. The semantic gap is neither. It is the distance between the reading the check applies and the reading the tool applies, and it is invisible to any benchmark whose attacks never fill the field in question. AgentDojo contains no such attack by construction, which is why a corpus with ground truth is needed rather than a new set of tasks.
+
+\paragraph{Pinning is necessary, not sufficient.} Geryon showed that at argument granularity, AgentDojo offers a clean signal to refuse on: every attack needs a value the user never supplied \citep{geryon2026}. This paper shows that having the signal is not the same as reading it correctly. A policy can pin the recipient and still admit the attacker, if the pin is a regular expression and the recipient is an address. The two results are complementary: Geryon says pin the arguments, this paper says parse them the way they will be used.
+
+\paragraph{Where the gaps come from.} The three sources have three different cures and three different costs. Coverage is closed by a discipline, classify every field of a tool with an effect, at the cost of maintaining the classification. Binding errors are ordinary bugs, caught by tests that exercise the forbidden action, which most policy suites do not. Parsing is the hardest, because both readings are reasonable; the cure is to refuse the values on which they disagree, at a false-deny cost the corpus measures at zero for plain addresses and URLs but non-zero for unusual-but-valid ones.
+
+\paragraph{For builders.} Three rules follow. Treat a truthful annotation as a claim about state, not about data flow: a read-only tool can still carry data out. Classify every argument of a tool with an effect, and refuse a call that fills a field the policy never classified. Validate destinations in the agreement language, or under every reading the deployment might meet. The reference gateway now does all three, and the probe runs in its continuous integration so a regression is caught.

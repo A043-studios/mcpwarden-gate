@@ -1,0 +1,22 @@
+Every paper in this series rests on a policy file, and every one assumed someone writes it well.
+The third showed they do not: a model-written policy leaves the destination field open in a large
+share of the cases where it keeps the sending tool, and a hand-written one is the attack surface,
+because a field nobody classified is a field nobody checks. This paper stops guessing the policy
+and measures it. It closes the loop with four small capabilities: \emph{derive} a least-privilege
+policy from a corpus of the agent's own benign runs; \emph{test} it with the probe of the third
+paper before trusting it; \emph{export} it to the reviewable policy file of the second; and keep
+\emph{evidence} of every decision it later makes, sealed so a changed record is a broken one. The
+derived policy has complete coverage by construction, because you cannot leave open a destination
+field you observed carrying a destination. I show, through the gateway's own decision function,
+that the allowlist cannot be guessed: a guess that is too tight denies the legitimate send on
+every task, and a guess that is too loose admits the attacker's domain and its look-alike
+subdomain at the egress check, while the policy derived from behaviour is the only one with both
+full utility and no escape. Across two agent models and several runs per task, a policy derived
+from an agent's own trace keeps full utility and admits no hostile destination, while a policy a
+second model writes from the task description reproduces those two failure modes. The evidence
+half is deterministic and sharp: sealing the audit log into a hash chain turns hiding an incident
+--- deleting a denial, softening a reason --- into a broken seal, and the sealed log answers the
+one question that matters after the fact, whether any data left to a destination the policy did not
+allow, from the record alone. The agent and the policy-writer are models, not users, as in the
+fourth paper, and a policy learned from too few runs can be too tight; the generalisation stage
+measures exactly that, and it is the honest cost of learning a rule from behaviour.

@@ -1,0 +1,46 @@
+# Template: web-search-only
+# Use-case: Web search — only search/fetch tools, egress limited to search APIs
+# Risk level: low
+# Suitable for: Research agents, fact-checking bots, news aggregators
+#
+# Use this template when an agent should only be able to search the web and fetch
+# public pages, with no access to local filesystem or private systems. Egress is
+# locked to the specific search API domains. Results are sanitised to remove
+# tracking pixels and exfiltration vectors in fetched HTML.
+
+[gateway]
+owner = "agent@yourcompany.example"
+egress_allow = ["api.search.brave.com", "serpapi.com", "www.google.com", "duckduckgo.com"]
+lockfile = "mcp.lock.json"
+audit_log = "audit.jsonl"
+max_calls = 50
+max_calls_per_tool = 20
+initial_labels = ["U"]
+
+[controls]
+pinning = true
+least_privilege = true
+egress = true
+sanitise = true
+flow = true
+approval = "stamp"
+outbound_filter = true
+circuit_breaker = true
+
+# ---------- servers ----------
+# [servers.brave_search]
+# command = ["npx", "-y", "@modelcontextprotocol/server-brave-search"]
+# trust = "third_party"
+# env = { BRAVE_API_KEY = "BSA_REPLACE_ME" }
+
+# [servers.brave_search.tools.brave_web_search]
+# effect = "none"
+# labels = ["U"]
+
+# [servers.brave_search.tools.brave_local_search]
+# effect = "none"
+# labels = ["U"]
+
+# ---------- profiles ----------
+# [profiles.web_search]
+# allow = ["brave_search.brave_web_search", "brave_search.brave_local_search"]

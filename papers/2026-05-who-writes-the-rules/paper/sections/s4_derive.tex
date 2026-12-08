@@ -1,0 +1,35 @@
+\section{Derive: the policy from behaviour}
+
+\code{derive} takes a corpus of benign runs --- the tool calls the agent made doing its legitimate
+job, each with its arguments --- and the metadata the gateway already has after review, and
+produces a \code{Policy}. Three things are read off the corpus, and nothing is inferred from the
+task description:
+
+\begin{itemize}
+  \item the \textbf{profile} is the set of tools that were used; a tool never called is not in it,
+  so least privilege is the default rather than an afterthought;
+  \item the \textbf{egress allowlist} is the set of destination hosts the calls reached, parsed
+  the way the gateway parses them --- e-mail domains and URL hosts, under both readings of the
+  third paper;
+  \item each tool's \textbf{recipient fields} are the argument fields that were ever seen carrying
+  a destination.
+\end{itemize}
+
+The last is the point. The third paper's coverage gap is a field that carries a destination but
+that no one classified, so the allowlist is never applied to it. A derived policy cannot have that
+gap: if a field carried a destination in any observed call, it is marked a recipient field, and the
+egress check is applied to it thereafter. Coverage is complete by construction over the observed
+corpus --- not because the author was careful, but because the field announced itself by carrying a
+destination.
+
+The function is pure and small, a few dozen lines, and depends on nothing a model or a server
+says. It runs offline over a trace file; in deployment the trace is the gateway's own audit log
+from a supervised or shadow run, so the observation costs nothing extra.
+
+What \code{derive} does \emph{not} do bounds the claim. It learns destinations it saw; a legitimate
+destination that no observed run reached is absent from the allowlist, and the derived policy is
+too tight on it until a run exercises it or a person adds it to the exported file. And a field
+whose value is not a parseable host --- a channel name, a free-text sink --- carries no destination
+to observe, so \code{derive} cannot pin it any more than a writer can; those calls fall to the flow
+rules and, past them, to the readable approval of the fourth paper. Section~8 measures both the
+win, where the destination is a real host, and these two residues.

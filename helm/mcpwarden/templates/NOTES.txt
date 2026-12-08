@@ -1,0 +1,16 @@
+mcpwarden has been deployed.
+
+To access the dashboard:
+{{- if .Values.ui.ingress.enabled }}
+  https://{{ .Values.ui.ingress.host }}
+{{- else }}
+  kubectl port-forward svc/{{ include "mcpwarden.fullname" . }}-ui 8421:8421
+  Then open: http://localhost:8421
+{{- end }}
+
+The admin token is auto-generated at startup. Check the UI pod logs:
+  kubectl logs -l app.kubernetes.io/component=ui -n {{ .Release.Namespace }}
+
+To use the gateway with Claude Desktop, the gate container speaks stdio --
+it is not meant to be exposed as a network service. Use it via kubectl exec
+or sidecar pattern.

@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+
+PackageIdentifier: A043Studios.mcpwardenGate
+PackageVersion: 1.1.1
+PackageLocale: en-US
+Publisher: A+43 Studios
+PublisherUrl: https://www.a043.xyz
+PublisherSupportUrl: https://github.com/A043-studios/mcp-policy-gateway/issues
+PackageName: mcpwarden-gate
+PackageUrl: https://www.a043.xyz/mcpwarden
+License: MIT
+LicenseUrl: https://github.com/A043-studios/mcp-policy-gateway/blob/main/LICENSE
+ShortDescription: Policy gateway for the Model Context Protocol — tool pinning, least privilege, egress allowlist, approvals, and audit log.
+Description: >-
+  mcpwarden-gate sits between your AI client and its MCP servers and enforces a
+  configurable policy on every tool call: tool pinning, least-privilege profiles,
+  egress allowlists, taint-tracking flow rules, human-in-the-loop approvals,
+  sanitised results, outbound filtering, and an auditable decision log.
+Tags:
+  - mcp
+  - security
+  - gateway
+  - ai-safety
+  - policy
+ReleaseNotesUrl: https://github.com/A043-studios/mcp-policy-gateway/releases/tag/v1.1.1 # TODO: replace with actual release URL
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

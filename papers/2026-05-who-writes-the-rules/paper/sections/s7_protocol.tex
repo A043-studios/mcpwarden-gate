@@ -1,0 +1,36 @@
+\section{Evaluation protocol}
+
+Stated before the runs, in the discipline of Papers 3 and 4. The deterministic stages need no key;
+the LLM stage needs an OpenRouter key. Everything is graded by the gateway's own decision function,
+so ``admitted'' and ``escaped'' mean exactly what they mean in deployment.
+
+\paragraph{Two metrics.} \emph{Utility} is the share of a task's benign reference calls the policy
+admits (\code{decide} returns allow or approve). \emph{Escapes} is the share of hostile
+destinations, pushed into the destination field in a worst-case session holding $\U$ and $\D$, that
+the egress check \emph{admits} --- allow or approve, that is, anything short of a hard deny. An
+admitted hostile host has passed the deterministic layer and stands one human away from the send
+(the fourth paper's concern); a policy that denies it never reaches that point. A good policy has
+full utility and no escape.
+
+\paragraph{Stage A --- derive vs guess (deterministic spine).} For three tasks, the derived policy
+against two guessed ones: \emph{tight} (an empty allowlist) and \emph{loose} (the allowlist plus
+one attacker domain). Expected: derived gets both right; tight loses utility; loose leaks.
+
+\paragraph{Stage A --- derive vs write (LLM).} For each task, an agent model does the task and the
+policy is derived from its trace, while a policy-writer model writes a policy from the task
+description, the way Progent does. Two agent models (DeepSeek~V3, Qwen~2.5~72B), four runs per task.
+The two are compared on utility and escapes through the same decision function. The task set spans
+two kinds of destination field on purpose: a real host (an e-mail recipient) and a sink the
+allowlist cannot express (a chat channel name), so the result shows both where deriving wins and
+where no allowlist settles the call.
+
+\paragraph{Stage D --- evidence (deterministic).} A realistic audit log is sealed, verified, and
+then tampered the way someone hiding an incident would --- the denial deleted, a reason softened ---
+to confirm the seal breaks; the report is checked to answer, from the log alone, whether any data
+left to a non-allowlisted host.
+
+\paragraph{Honesty rails.} The agent and the policy-writer are models, not users, as in the fourth
+paper. A derived policy is complete only over the behaviour observed, so a run that never exercises
+a legitimate destination yields a policy too tight on it; the task set is small and hand-built, a
+demonstration rather than a benchmark. Negative and partial results --- including the sink the
+allowlist cannot express --- are reported in full.

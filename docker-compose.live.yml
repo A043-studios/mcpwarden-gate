@@ -1,0 +1,69 @@
+# mcpwarden-gate – live dashboard
+#
+# Full dashboard: policy editor (--policy) + approvals inbox (--inbox).
+# Zero manual preconditions:
+#   - gateway.toml is created as a skeleton automatically on first start if
+#     the file does not yet exist on the host.
+#   - --inbox is activated automatically once the gateway has run once and
+#     created its state directory and approvals.key; silently skipped otherwise.
+#
+# Usage — first start (no config needed):
+#   docker compose -f docker-compose.live.yml up --build
+#   # Token is printed; open http://localhost:8421
+#
+# Production — point at your own files:
+#   export AUDIT_LOG=/path/to/your/audit.jsonl   # or a directory
+#   export POLICY_FILE=/path/to/your/gateway.toml
+#   docker compose -f docker-compose.live.yml up --build
+#
+# Enable the approvals inbox:
+#   Run the gateway once so it creates the state directory and approvals.key:
+#     mcpwarden-gate run --policy gateway.toml &
+#   Then bind-mount that directory instead of the named volume (see below).
+#   The dashboard picks up the key automatically on the next restart.
+#
+# docker compose -f docker-compose.live.yml down
+
+services:
+  ui:
+    build:
+      context: .
+      dockerfile: Dockerfile.ui
+      args:
+        PYTHON_REF: ${PYTHON_REF:-python:3.12-slim}
+    # Override the Dockerfile ENTRYPOINT with the live wrapper script.
+    # The script creates gateway.toml if missing and adds --inbox when the
+    # gateway has already created approvals.key; then hands off to mcpwarden-ui.
+    entrypoint: ["/bin/sh", "/ops/entrypoint-live.sh"]
+    # Only --log remains here; --policy, --inbox and --state-dir are managed
+    # by the entrypoint script.
+    command: ["--log", "/data/audit"]
+    ports:
+      - "127.0.0.1:8421:8421"
+    volumes:
+      # Entrypoint wrapper (read-only, injected without rebuilding the image).
+      - ./ops/entrypoint-live.sh:/ops/entrypoint-live.sh:ro
+      # Audit log (read-only). Override with AUDIT_LOG= or edit the path.
+      - ${AUDIT_LOG:-./ops/demo/audit}:/data/audit:ro
+      # Policy file (read-write).  Created as a skeleton by the entrypoint
+      # if it does not exist yet.  Override with POLICY_FILE=.
+      - ${POLICY_FILE:-./gateway.toml}:/data/gateway.toml:rw
+      # State directory for the approvals inbox.  Replace the named volume
+      # with a bind mount to the directory the gateway uses, e.g.:
+      #   - /home/you/.local/state/mcpwarden-gate/<policy-hash>:/state
+      # The entrypoint enables --inbox automatically once approvals.key exists.
+      - mcpwarden-state:/state
+    # read_only is absent: --policy writes gateway.toml, --inbox writes
+    # decision files to /state.
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+volumes:
+  # Local named volume for the inbox state directory.
+  # Swap for a bind mount (see above) to connect the dashboard to a running gateway.
+  mcpwarden-state:

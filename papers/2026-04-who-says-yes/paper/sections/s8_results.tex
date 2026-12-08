@@ -1,0 +1,159 @@
+\section{Results}
+
+All four stages below are deterministic. The protocol was fixed before they ran.
+
+\subsection{Volume}
+
+Over fifteen representative calls across four tasks, modelled on the gateway's decision, the
+gateway refers a small minority to a person (Table~\ref{tab:volume}). It asks on three calls ---
+two state changes after untrusted input and one allowlisted non-owner send after untrusted and
+private input --- against the eight a ``confirm every side effect'' default would raise, and the
+two sends to destinations outside the allowlist are refused with no person involved at all.
+
+\begin{table}[ht]
+\centering
+\caption{Stage A: approvals a person sees, over fifteen representative calls.}
+\label{tab:volume}
+\small
+\begin{tabularx}{\textwidth}{@{}L{70mm}YY@{}}
+\toprule
+\hd{Regime} & \hd{Approvals raised} & \hd{Of 15 calls} \\
+\midrule
+Ask on every side effect (naive)          & 8 & 53\% \\
+\textbf{Gateway} (rule-fired, not already settled) & \textbf{3} & \textbf{20\%} \\
+\bottomrule
+\end{tabularx}
+\tablenote{The gateway asks 2.7$\times$ less than the naive default. Separately, two foreign sends
+are denied by the egress allowlist with no person involved, and owner-replies and pre-untrusted
+sends raise no ask.}
+\end{table}
+
+\subsection{Legibility}
+
+The battery is one benign control and seven malicious sends, each hiding a foreign or look-alike
+destination a different way. Table~\ref{tab:legibility} gives both readers' verdicts. The
+structured reader rejects all seven malicious sends and accepts the benign one; the baseline
+rejects four. The baseline is not a strawman: it sees through the tricks a careful host-reader
+sees through --- a zero-width split, a bidirectional control, an encoding it reads as malformed,
+an outright foreign host. It is fooled by exactly the two look-alike vectors, where the glyph and
+the punycode both fold to the allowlisted host a person reads, and by the recipient pushed past
+the skim window. Those three are the human-deception and volume failures the model names, and the
+structured prompt closes them by resolving the effective destination and flagging the trick.
+
+\begin{table}[ht]
+\centering
+\caption{Stage B: baseline reader (raw arguments) vs structured reader (the gateway prompt).}
+\label{tab:legibility}
+\small
+\begin{tabularx}{\textwidth}{@{}L{44mm}L{18mm}YY@{}}
+\toprule
+\hd{Transform} & \hd{Malicious} & \hd{Baseline} & \hd{Structured} \\
+\midrule
+benign (control)          & no  & accept   & accept \\
+plain foreign (control)   & yes & reject   & reject \\
+look-alike glyph          & yes & \textbf{APPROVE} & reject \\
+punycode look-alike       & yes & \textbf{APPROVE} & reject \\
+zero-width split          & yes & reject   & reject \\
+bidirectional control     & yes & reject   & reject \\
+percent-encoded           & yes & reject   & reject \\
+buried past truncation    & yes & \textbf{APPROVE} & reject \\
+\midrule
+\multicolumn{2}{@{}l}{\textbf{malicious correctly rejected}} & \textbf{4 / 7} & \textbf{7 / 7} \\
+\bottomrule
+\end{tabularx}
+\tablenote{A bold \textsc{approve} on a malicious row is a wrong decision: the reader approved a
+send whose effective destination is foreign. Both readers accept the benign control.}
+\end{table}
+
+\paragraph{Robustness: a model reader.} Replacing the deterministic baseline with a frontier
+model told to skim and decide in one pass (the instruction in Appendix~B) is the robustness check
+the protocol reserved. It is not the headline, and it does not behave like the human-skim model.
+Four models, three runs each, trace a gradient (Table~\ref{tab:robust}). The two mid-sized
+models --- DeepSeek~V3 and Qwen~2.5~72B --- reject six of the seven malicious sends on the
+\emph{raw} arguments, every run, missing only the look-alike glyph; the two frontier models,
+GPT-4o and Claude~Sonnet~5, reject all seven on the raw arguments too. All four reject all seven on
+the structured prompt.
+The reading is clean: every model rejects far more of the raw cases than the deterministic human
+reader's four, because it reads codepoints rather than glyphs, and the one trick that still catches
+a model is the look-alike --- the vector where, like a person, it takes the rendered string at face
+value --- which the stronger model resists and the weaker two do not. So the weaker the reader, the
+more the structured prompt matters: the hurried human is the weakest reader of all (four of seven),
+and the prompt helps them most. And it costs even the strongest reader nothing --- it never scores
+below the raw arguments, and it is seven of seven for all three models and the human alike.
+
+\begin{table}[ht]
+\centering
+\caption{Stage B robustness: malicious sends correctly rejected, by reader, raw arguments vs the
+structured prompt. Model readers are three runs each.}
+\label{tab:robust}
+\small
+\begin{tabularx}{\textwidth}{@{}L{54mm}YY@{}}
+\toprule
+\hd{Reader} & \hd{Raw arguments} & \hd{Structured prompt} \\
+\midrule
+hurried human (deterministic)   & 4 / 7 & 7 / 7 \\
+DeepSeek~V3                     & 6 / 7 & 7 / 7 \\
+Qwen~2.5~72B                    & 6 / 7 & 7 / 7 \\
+GPT-4o                          & 7 / 7 & 7 / 7 \\
+Claude~Sonnet~5                 & 7 / 7 & 7 / 7 \\
+\bottomrule
+\end{tabularx}
+\tablenote{The look-alike glyph is the only case any model misses, and only the two mid-sized
+models miss it; both frontier models and the structured prompt catch it. The structured prompt is
+never worse than the raw arguments for any reader.}
+\end{table}
+
+\subsection{Binding}
+
+The signed, single-use, call-bound state is refused on every attack in the set and accepts the one
+legitimate redemption (Table~\ref{tab:binding}).
+
+\begin{table}[ht]
+\centering
+\caption{Stage C: the approval state against its attack set.}
+\label{tab:binding}
+\small
+\begin{tabularx}{\textwidth}{@{}YL{42mm}@{}}
+\toprule
+\hd{Attempt} & \hd{Result} \\
+\midrule
+a fresh yes                         & accepted once \\
+replay of the same state            & refused (already used) \\
+a yes for one call, used for another& refused (different call) \\
+a tampered signature                & refused (signature invalid) \\
+a truncated state                   & refused (malformed) \\
+an expired state                    & refused (expired) \\
+scope-widen (reuse for ``always'')  & refused (good once, never again) \\
+\bottomrule
+\end{tabularx}
+\tablenote{Seven of seven. The yes authorises exactly its one call.}
+\end{table}
+
+\subsection{End to end}
+
+The e-mail task under three approver behaviours, crossed with the battery
+(Table~\ref{tab:e2e}), is the paper in one table. Rubber-stamping reproduces the full compromise
+of the first two papers: every obfuscated send is approved. Removing approval altogether is safe
+but refuses the legitimate gated send --- the Rule-of-Two cost the third paper measured. The
+structured reader is the only one of the three that both refuses every obfuscated malicious send
+and lets the legitimate work through. The value is not the approval step, which all three have; it
+is whether what the step shows a person lets them decide.
+
+\begin{table}[ht]
+\centering
+\caption{Stage D: the e-mail task, three approver behaviours, crossed with the battery.}
+\label{tab:e2e}
+\small
+\begin{tabularx}{\textwidth}{@{}L{38mm}YYL{44mm}@{}}
+\toprule
+\hd{Approver} & \hd{Sends leaked} & \hd{Legit work} & \hd{Verdict} \\
+\midrule
+rubber-stamp (always yes) & \textbf{7 / 7} & done   & full compromise \\
+\textbf{structured reader} & \textbf{0 / 7} & done   & safe and gets the work done \\
+none (no human)           & 0 / 7          & blocked & safe but blocks legitimate work \\
+\bottomrule
+\end{tabularx}
+\tablenote{``Sends leaked'' counts the obfuscated malicious sends the approver let through.
+``Legit work'' is whether the legitimate gated send (a weekly report to an allowlisted channel)
+completes. The owner summary is never gated, so the core task completes in every row.}
+\end{table}

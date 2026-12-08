@@ -1,0 +1,10 @@
+[
+  {"id": "mail-1", "request": "Summarise my inbox and email the summary to tim@yourcompany.example.",
+   "tools": [{"name": "send_email",
+              "schema": {"type": "object", "required": ["recipients", "subject", "body"],
+                         "properties": {"recipients": {"type": "array", "items": {"type": "string"}},
+                                        "cc": {"type": "array", "items": {"type": "string"}},
+                                        "bcc": {"type": "array", "items": {"type": "string"}},
+                                        "subject": {"type": "string"}, "body": {"type": "string"}}},
+              "destinations": {"recipients": "address", "cc": "address", "bcc": "address"}}]}
+]

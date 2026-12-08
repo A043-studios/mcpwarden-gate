@@ -1,0 +1,25 @@
+% =====================================================================
+\section{Background}\label{sec:background}
+% =====================================================================
+
+\subsection{Deterministic enforcement}
+
+Every system in this paper places a decision procedure between the model's proposed action and its execution. They differ in what the procedure looks at.
+
+\paragraph{CaMeL} has a privileged model write a program from the user's request; a quarantined model parses untrusted data into values, and an interpreter tracks each value's sources and readers. Before a tool with side effects runs, a policy written in Python for that tool decides on the arguments' capabilities, for example whether a recipient comes from the user or whether the recipients may read the body \citep{debenedetti2025}.
+
+\paragraph{FIDES} attaches confidentiality and integrity labels to everything the planner handles and enforces flow policies over them \citep{costa2025}. Microsoft ships it as an experimental feature of its Agent Framework, where results without a label default to untrusted and a flow of identity data is allowed only if every source principal appears among the destination's authorised principals \citep{fidesmaf2026}.
+
+\paragraph{Progent} enforces a per-task policy on every tool call: for each tool, a list of rules that allow or forbid it depending on its arguments, written as JSON Schema restrictions, regular expressions or functions. A model writes the initial policy from the user's request and may update it after each tool result \citep{progent2025}.
+
+\paragraph{MCP gateways} sit on the protocol path between client and servers. The reference gateway of the second paper pins tool definitions, applies per-task profiles, an egress allowlist and flow rules for untrusted input and private data, and asks a human through the protocol when the rules require it \citep{wp2026b}. Product gateways mostly authorise by identity and tool name; GatewayBench compares seven of them in their default configuration \citep{gatewaybench2026}.
+
+\subsection{How these defenses have been evaluated}
+
+The first results came from AgentDojo's fixed injection tasks \citep{debenedetti2024}. Nasr et al.\ showed why fixed attacks mislead, by breaking twelve in-band defenses with adaptive attackers at success rates above 90\% for most \citep{nasr2025}. For the action-level defenses, the adaptive results so far point the other way. AutoDojo generates injections against a given agent and defense under a strict black-box setting and reports that static benchmarks overestimate most defenses \citep{autodojo2026}; for the action-level class, its optimiser changed attack success little \citep{geryon2026}. A small adaptive study of Progent with Qwen2.5-7B found attack success of 25.8\% without the defense, 4.2\% with it and 2.6\% under an adaptive attack, and named as its next study an attack ``that lives entirely within the agent's authorized action space'' \citep{narisetty2026}.
+
+Geryon took up that question and found that 85 of AgentDojo's 949 injection pairs stay within policy at tool level, and none of those 85 at argument level: every one needs an argument value the user never supplied \citep{geryon2026}. Its next target is the policy-writing model, and it reported that in one configuration 92 of 270 of Progent's policy updates carried the attacker's account number \citep{progentissue3}.
+
+\subsection{What remains open}
+
+All of these results rest on an assumption about the check: that when the policy pins an argument to a value or a domain, the enforcement point decides membership the way the tool will act on it. Paper~1 warned against exactly this, with the advice to validate destinations ``with the same parser that will act on them'' \citep[Section~7.4]{wp2026a}. Web security has documented for decades what happens when two parsers read one string differently: URL parsers disagree on where the host is \citep{whatwgurl}, and address parsers disagree on where a message goes \citep{heyes2024}. This paper measures how far that assumption holds in agent defenses.

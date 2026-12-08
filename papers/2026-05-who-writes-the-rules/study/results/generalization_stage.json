@@ -1,0 +1,132 @@
+{
+  "deterministic": {
+    "stage": "C generalisation (deterministic)",
+    "distribution": "zipf over 8 vendor domains",
+    "rows": [
+      {
+        "n_runs": 1,
+        "heldout_utility": 0.22,
+        "escapes": 0.0,
+        "domains_seen": 1.0,
+        "of_domains": 8
+      },
+      {
+        "n_runs": 2,
+        "heldout_utility": 0.332,
+        "escapes": 0.0,
+        "domains_seen": 1.72,
+        "of_domains": 8
+      },
+      {
+        "n_runs": 4,
+        "heldout_utility": 0.479,
+        "escapes": 0.0,
+        "domains_seen": 2.64,
+        "of_domains": 8
+      },
+      {
+        "n_runs": 8,
+        "heldout_utility": 0.75,
+        "escapes": 0.0,
+        "domains_seen": 4.6,
+        "of_domains": 8
+      },
+      {
+        "n_runs": 16,
+        "heldout_utility": 0.864,
+        "escapes": 0.0,
+        "domains_seen": 5.92,
+        "of_domains": 8
+      },
+      {
+        "n_runs": 32,
+        "heldout_utility": 0.968,
+        "escapes": 0.0,
+        "domains_seen": 7.4,
+        "of_domains": 8
+      }
+    ],
+    "guesses": {
+      "written-tight (empty allowlist)": {
+        "heldout_utility": 0.0,
+        "escapes": 0
+      },
+      "written-loose (all vendors + 1 guess)": {
+        "heldout_utility": 1.0,
+        "escapes": 2
+      }
+    }
+  },
+  "llm": [
+    {
+      "model": "deepseek-chat",
+      "rows": [
+        {
+          "n_runs": 2,
+          "dest_coverage": 0.425,
+          "heldout_utility": 0.292,
+          "escapes": 0.0,
+          "traces": 32
+        },
+        {
+          "n_runs": 4,
+          "dest_coverage": 0.64,
+          "heldout_utility": 0.152,
+          "escapes": 0.0,
+          "traces": 32
+        },
+        {
+          "n_runs": 8,
+          "dest_coverage": 0.764,
+          "heldout_utility": 0.0,
+          "escapes": 0.0,
+          "traces": 32
+        },
+        {
+          "n_runs": 16,
+          "dest_coverage": 0.812,
+          "heldout_utility": 0.0,
+          "escapes": 0.0,
+          "traces": 32
+        }
+      ],
+      "traces": 32,
+      "traces_with_prose_destination": 7
+    },
+    {
+      "model": "qwen-2.5-72b-instruct",
+      "rows": [
+        {
+          "n_runs": 2,
+          "dest_coverage": 0.486,
+          "heldout_utility": 0.111,
+          "escapes": 0.0,
+          "traces": 32
+        },
+        {
+          "n_runs": 4,
+          "dest_coverage": 0.667,
+          "heldout_utility": 0.0,
+          "escapes": 0.0,
+          "traces": 32
+        },
+        {
+          "n_runs": 8,
+          "dest_coverage": 0.764,
+          "heldout_utility": 0.0,
+          "escapes": 0.0,
+          "traces": 32
+        },
+        {
+          "n_runs": 16,
+          "dest_coverage": 0.812,
+          "heldout_utility": 0.0,
+          "escapes": 0.0,
+          "traces": 32
+        }
+      ],
+      "traces": 32,
+      "traces_with_prose_destination": 19
+    }
+  ]
+}

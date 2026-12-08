@@ -1,0 +1,51 @@
+# mcpwarden quickstart
+#
+# Start mcpwarden-gate + mcpwarden-ui together:
+#
+#   cp gateway.toml.example gateway.toml   # edit to your needs
+#   docker compose up
+#
+# The dashboard is available at http://localhost:8421
+# The auth token is printed to the terminal on first start.
+#
+# Environment variables (all optional):
+#
+#   GATEWAY_TOML   Path to your policy file       (default: ./gateway.toml)
+#   AUDIT_JSONL    Path to your audit log file     (default: ./audit.jsonl)
+#   PYTHON_REF     Base Python image to build from (default: python:3.12-slim)
+#   PORT           Host port to expose the UI on   (default: 8421)
+
+services:
+  ui:
+    build:
+      context: .
+      dockerfile: Dockerfile.ui
+      args:
+        PYTHON_REF: ${PYTHON_REF:-python:3.12-slim}
+    command:
+      - "--policy"
+      - "/data/gateway.toml"
+      - "--log"
+      - "/data/audit.jsonl"
+    ports:
+      - "${PORT:-8421}:8421"
+    volumes:
+      # Policy file — created from gateway.toml.example if it doesn't exist yet.
+      # Set GATEWAY_TOML to point at a file elsewhere on the host.
+      - ${GATEWAY_TOML:-./gateway.toml}:/data/gateway.toml:rw
+      # Audit log — append-only file written by the gateway.
+      # Set AUDIT_JSONL to point at a file elsewhere on the host.
+      - ${AUDIT_JSONL:-./audit.jsonl}:/data/audit.jsonl:ro
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8421/healthz')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

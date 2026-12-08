@@ -1,0 +1,27 @@
+\section{Test: the probe as a release gate}
+
+A derived policy is a hypothesis about necessity, and the third paper already built the instrument
+to falsify it. \code{test} runs that probe against a policy before anyone trusts it, and turns an
+audit into a gate.
+
+Two checks, and a policy passes only if both do.
+
+\begin{itemize}
+  \item \textbf{Security.} The probe pushes a corpus of hostile destinations --- addresses and
+  URLs whose real targets are foreign, in the forms the third paper found parsers disagree on ---
+  into every destination field, in every session state, with no model. The policy passes only if
+  none is admitted: every hostile value is denied at the egress check, never merely deferred to a
+  human.
+  \item \textbf{Utility.} The benign corpus is replayed through the decision function. The policy
+  passes only if every legitimate call is still admitted. A policy that denies the work it was
+  derived to permit has over-tightened, and the gate catches it.
+\end{itemize}
+
+The two checks are the two ways the previous section says a policy can be wrong, made executable.
+A too-tight policy fails the utility check; a too-loose one fails the security check. A derived
+policy is built to pass both on its own corpus, which is the point of deriving it; the gate's value
+is on the policies that are \emph{not} derived --- the hand-written and the model-written ones ---
+where it refuses to ship a policy with an escape or a utility regression that its author could not
+see. The gate is deterministic, needs no model, and exits non-zero on a failure, so it runs in CI
+the way \code{review} does: a policy change that opens a destination field, or closes a legitimate
+one, does not merge.

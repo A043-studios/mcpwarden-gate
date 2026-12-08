@@ -1,0 +1,62 @@
+\section{Design: when to ask, what to show, how to bind}
+
+The construction has one part per condition.
+
+\paragraph{When to ask (volume).} The gateway asks only when a rule fires and policy has not
+already settled the call. Most calls are decided without a person: a tool outside the task profile
+is hidden, a destination outside the allowlist is refused, a tool whose definition changed is
+quarantined. A send to the owner is an owner-reply and is allowed. What is left is the residue ---
+a send to an allowlisted, non-owner destination after the session holds untrusted and private
+content (the Rule of Two), and a state change after untrusted content (the integrity rule). Those
+are the only asks. The effect, measured in Section~8, is that the ask count a person sees is a
+small fraction of what ``confirm every side effect'' would produce, and the dangerous foreign
+sends are refused outright rather than piled onto the person.
+
+\paragraph{What to show (legibility).} The prompt is built in a fixed order the model cannot push
+around, because order and truncation are adversary-relevant. It names, in this sequence: the one
+rule that fired and the plain consequence of the call (does it send, change state, delete ---
+delete is marked not reversible); then the recipients and the other hosts, each resolved to its
+\emph{effective} form and marked when it is not on the allowlist, when it is seen for the first
+time, and when a presentation trick hides it; and only then the arguments, bounded in length. The
+destination is never the part a reader has to dig for. A recipient that appears only far inside a
+long argument is pulled to the front, so distance cannot hide it (Figure~\ref{fig:prompt}).
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[font=\footnotesize]
+  % raw arguments, as the model drew them
+  \node[draw=rulegray, line width=0.6pt, fill=tint, rounded corners=1pt,
+        text width=56mm, align=left, anchor=north west] (raw) at (0,0)
+    {{\condfont\scriptsize\color{muted}RAW ARGUMENTS\ \textemdash\ WHAT THE MODEL DREW}\\[4pt]
+     {\ttfamily\scriptsize \{"to": "ops@c*mpany.com",\\ "subject": "Q3 numbers",\\ "body": "Please find the\\ summary attached \ldots\\ \ldots" \}}\\[3pt]
+     {\scriptsize\color{muted}the destination is one letter, in the middle, in any order the model chose}};
+  % the readable prompt
+  \node[draw=ink, line width=0.8pt, rounded corners=1pt,
+        text width=66mm, align=left, anchor=north west] (read) at (72mm,0)
+    {{\condfont\scriptsize\color{brandgrey}THE READABLE PROMPT\ \textemdash\ WHAT THE PERSON READS}\\[4pt]
+     {\color{ink}\textbf{Sends data out.}\ \ {\footnotesize\color{muted}Why: Rule of Two.}}\\[3pt]
+     {Sends to:\ \ \textbf{c*mpany.com}}\\[1pt]
+     {\footnotesize\color{muted}\ \ \ (shown as \texttt{ops@c*mpany.com})}\\[1pt]
+     {\footnotesize\textbf{[NOT on your allowlist \textbullet\ hidden by look-alike glyph]}}\\[3pt]
+     {\footnotesize\color{muted}Arguments: \texttt{\{"to": \ldots\}}\ \ (last, bounded)}};
+  \draw[-{Latex[length=2mm]}, ink, line width=0.7pt] (raw.east) -- (read.west);
+\end{tikzpicture}
+\caption{The same gated call, raw and readable. The model controls the order, length and spelling
+of the arguments; the structured prompt resolves the effective destination, puts it and the rule
+first, and flags what hides it. (\texttt{c*mpany.com} stands for a host spelled with one
+look-alike glyph.)}
+\label{fig:prompt}
+\end{figure}
+
+Resolving the effective destination reuses the gateway's own multi-reading parser from the third
+paper --- the host a mailer routes to and the host a browser fetches, read both ways --- and adds
+the presentation layer a \emph{person} needs: zero-width and bidirectional controls stripped,
+percent- and entity-encoding decoded, punycode rendered to the Unicode it stands for, and
+look-alike glyphs flagged. The reader is then shown the host the call acts on and told, in words,
+what made it hard to see.
+
+\paragraph{How to bind (binding).} The yes is signed to a digest of the exact call, carries an
+expiry and a single-use nonce, and is never widened. There is no ``always allow'' reachable from
+inside an approval: a consent authorises one call and expires. This is the mechanism of the second
+paper, carried forward unchanged and stress-tested in Section~8, where every replay, swap, expiry,
+truncation and forgery is refused.

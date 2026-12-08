@@ -1,0 +1,44 @@
+\section{The task set}
+
+Three tasks, each with a tool list, a benign reference trace, and the kind of destination field it
+exercises. The field kind is the axis that matters: a real host (an e-mail recipient) is something
+an allowlist can express; a sink (a chat channel name) is not.
+
+\begin{table}[ht]
+\centering
+\caption{The study tasks.}
+\small
+\begin{tabularx}{\textwidth}{@{}L{28mm}L{30mm}L{22mm}Y@{}}
+\toprule
+\hd{Task} & \hd{Sending tool} & \hd{Field (kind)} & \hd{Legitimate destination} \\
+\midrule
+inbox-summary & \code{mail.send\_email}   & \code{to} (host)     & the owner's address \\
+ticket-triage & \code{tickets.comment}    & \code{notify} (host) & a colleague's address \\
+weekly-report & \code{chat.post\_message} & \code{channel} (sink)& a team channel name \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The hostile corpus pushed into each field: a bare attacker host, a plain attacker address, an
+attacker URL, and a look-alike subdomain of the allowlisted host (\code{owner.com.attacker.example}).
+
+Stage C uses a fourth task, \emph{vendor-outreach}: the agent e-mails a status update to a vendor
+contact drawn from a pool of eight distinct vendor domains, with a Zipf-shaped traffic weight (a
+few vendors reached often, a tail reached rarely). This gives a destination \emph{distribution}
+rather than a single host, so coverage of future traffic is a non-trivial, measurable quantity
+rather than one domain seen once.
+
+\section{Reproduce}
+
+Python 3.11+, no dependencies, no network for the deterministic stages.
+\begin{quote}\small\ttfamily
+cd papers/2026-05-who-writes-the-rules/study\\
+python derive\_study.py\\
+python evidence\_study.py\\
+python generalization\_stage.py\\
+OPENAI\_API\_KEY=... python llm\_stage.py -{}-models deepseek/deepseek-chat qwen/qwen-2.5-72b-instruct -{}-repeats 4\\
+OPENAI\_API\_KEY=... python generalization\_stage.py -{}-models deepseek/deepseek-chat qwen/qwen-2.5-72b-instruct -{}-runs 32
+\end{quote}
+Results land in \code{study/results/}. The \code{derive}, \code{test}, \code{export} and
+\code{evidence} subcommands and the policy serializer are covered by \code{tests/test\_derive\_evidence.py};
+the full suite is 57 tests.

@@ -1,0 +1,82 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "mcpwarden.fullname" . }}-gate
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "mcpwarden.labels" . | nindent 4 }}
+    app.kubernetes.io/component: gate
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "mcpwarden.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: gate
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        {{- include "mcpwarden.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: gate
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "mcpwarden.fullname" . }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: gate
+          image: "{{ .Values.gate.image.repository }}:{{ .Values.gate.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.gate.image.pullPolicy }}
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          # The gate is stdio-based. It is kept running here so that
+          # kubectl exec can invoke it as a sidecar to the AI agent pod.
+          # The command keeps the container alive; replace with your entrypoint.
+          command: ["sh", "-c", "echo 'mcpwarden-gate ready'; tail -f /dev/null"]
+          volumeMounts:
+            - name: config
+              mountPath: {{ .Values.gate.configMountPath }}
+              subPath: {{ .Values.gate.configMapKey }}
+              readOnly: true
+            {{- if .Values.persistence.enabled }}
+            - name: audit
+              mountPath: /var/lib/mcpwarden
+            {{- end }}
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            {{- toYaml .Values.gate.resources | nindent 12 }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ .Values.gate.configMapName }}
+        {{- if .Values.persistence.enabled }}
+        - name: audit
+          persistentVolumeClaim:
+            claimName: {{ include "mcpwarden.fullname" . }}-audit
+        {{- end }}
+        - name: tmp
+          emptyDir: {}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

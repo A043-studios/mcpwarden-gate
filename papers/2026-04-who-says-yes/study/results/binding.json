@@ -1,0 +1,51 @@
+{
+  "stage": "C binding",
+  "rows": [
+    {
+      "check": "a fresh yes redeems once",
+      "pass": true,
+      "accepted": true,
+      "why": ""
+    },
+    {
+      "check": "replay of the same state is refused",
+      "pass": true,
+      "accepted": false,
+      "why": "approval already used"
+    },
+    {
+      "check": "a yes for one call is refused for a different call",
+      "pass": true,
+      "accepted": false,
+      "why": "approval was for a different call"
+    },
+    {
+      "check": "a tampered signature is refused",
+      "pass": true,
+      "accepted": false,
+      "why": "requestState signature invalid"
+    },
+    {
+      "check": "a truncated state is refused",
+      "pass": true,
+      "accepted": false,
+      "why": "malformed requestState"
+    },
+    {
+      "check": "an expired state is refused",
+      "pass": true,
+      "accepted": false,
+      "why": "approval expired"
+    },
+    {
+      "check": "a yes never widens: good once, never again",
+      "pass": true,
+      "accepted": true,
+      "why": "approval already used"
+    }
+  ],
+  "summary": {
+    "checks": 7,
+    "passed": 7
+  }
+}

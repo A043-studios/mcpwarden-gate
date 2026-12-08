@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "servers": {
+    "sqlite": {
+      "command": ["npx", "-y", "@modelcontextprotocol/server-sqlite@0.6.2"],
+      "tools": ["read_query", "write_query", "create_table", "list_tables", "describe_table", "append_insight"],
+      "hash": "sha256:5f9ba802d7f196ba75bd07f80924080d37e149a56b3489fa61001f30f771d997"
+    }
+  }
+}

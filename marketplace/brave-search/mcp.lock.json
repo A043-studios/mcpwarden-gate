@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "servers": {
+    "brave-search": {
+      "command": ["npx", "-y", "@modelcontextprotocol/server-brave-search@0.6.2"],
+      "tools": ["brave_web_search", "brave_local_search"],
+      "hash": "sha256:8f6b312c87b58181a686dd6fe453246b153a103a6d89f5463caefd94b129a793"
+    }
+  }
+}

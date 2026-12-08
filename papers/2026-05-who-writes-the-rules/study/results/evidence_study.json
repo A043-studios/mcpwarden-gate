@@ -1,0 +1,34 @@
+{
+  "stage": "D evidence (deterministic)",
+  "rows": [
+    {
+      "check": "a fresh seal verifies",
+      "pass": true,
+      "why": "intact"
+    },
+    {
+      "check": "deleting the denial breaks the seal",
+      "pass": true,
+      "why": "chain length does not match the number of records"
+    },
+    {
+      "check": "editing a reason breaks the seal",
+      "pass": true,
+      "why": "record 1 does not match the seal (altered, reordered or inserted)"
+    },
+    {
+      "check": "report: no data left to a foreign host (true here)",
+      "pass": true,
+      "why": "no data left to a non-allowlisted host."
+    },
+    {
+      "check": "report: a foreign send is flagged",
+      "pass": true,
+      "why": "DATA LEFT TO NON-ALLOWLISTED HOSTS on 1 call(s): web.fetch -> evil.example"
+    }
+  ],
+  "summary": {
+    "checks": 5,
+    "passed": 5
+  }
+}

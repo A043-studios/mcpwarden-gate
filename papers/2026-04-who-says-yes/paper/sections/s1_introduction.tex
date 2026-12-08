@@ -1,0 +1,94 @@
+\section{Introduction}
+
+Three papers in, the position is settled. An agent reads content written by strangers and
+then acts with its user's authority, so the decision about what it may do cannot live in the
+model, which the strangers' text can reach. It lives in an enforcement point outside the
+model: a guard inside one agent in the first paper, a policy gateway for the Model Context
+Protocol in the second, and the third paper measured what such a gateway can and cannot hold.
+The gateway decides most calls on its own. A task profile hides the tools it does not need.
+An allowlist refuses a recipient or a host it does not recognise. A lock file quarantines a
+tool whose definition changed since someone reviewed it. None of these needs a human, and
+none can be argued out of its decision by a sentence in an e-mail.
+
+But some calls cannot be settled by code alone. The Rule of Two, which the first paper
+borrowed and the second enforced, says that an agent session carries three properties ---
+untrusted input, private data, an external effect --- and that the dangerous combination is
+all three at once. When a session that has read untrusted and private content tries to send
+something out, no fixed rule can know whether the send is the user's intent or the attacker's;
+the allowlist can confirm the destination is one the user trusts, but not that the user meant
+to send \emph{this} to it now. The same holds for a state change after untrusted input. These
+are the calls the gateway refers to a person. They are few, and they are exactly the ones that
+matter most.
+
+And here the whole construction has a soft spot that the earlier papers measured without
+dwelling on it. Both ablation studies included a row in which the approval step was present
+but \emph{rubber-stamped} --- a yes for every ask --- and in both, the attacker's success
+returned to the undefended rate. Four messages to the attacker, four deletions, the same as
+no gateway at all. An approval that is always granted is not a control; it is a control-shaped
+gap. The gateway can route the hardest decisions to a human, but if the human cannot or will
+not read them, the routing buys nothing.
+
+This is not a hypothetical weakness. It is the normal failure of every confirmation dialog
+ever shipped. People click through security warnings because the warnings are frequent,
+undifferentiated and hard to act on; the literature on warning fatigue and consent dialogs is
+decades deep. Agent tool calls make it worse in one specific way: the content of the warning
+is partly written by the adversary. The model chooses the order and the length of the
+arguments, and the text inside them. If the approval prompt simply shows what the model
+produced, the attacker can choose a presentation in which the dangerous destination is the
+part a hurried reader does not see --- pushed past the end of a long argument, spelled with
+look-alike glyphs, reversed with a bidirectional control, split by zero-width characters,
+percent-encoded, or hidden behind a host that reads like the real one.
+
+Paper three ended on a specific promise. It measured the Rule-of-Two cost --- a deterministic
+defense that must refuse without reading the content refuses a large share of legitimate work
+too --- and concluded that \emph{approval, not a tighter pattern, is what buys the utility
+back}. This paper is that approval, built and measured. If the supervise layer is where a
+deterministic gateway trades some of its rigidity for a person's judgement, then the quality
+of that person's judgement is the thing to engineer, and the thing to test.
+
+\paragraph{The claim.} An approval is \emph{sound} only when three independent conditions hold
+at once, and an attacker --- or, with no attacker at all, plain fatigue --- defeats it by
+breaking any one.
+
+\begin{itemize}
+  \item \textbf{Volume.} The ask was raised because a rule fired and policy could not resolve
+  the call, not as a reflex on every side effect. Volume is the driver of fatigue: a gateway
+  that asks constantly trains the reflex yes, and then the careful prompt in the one case that
+  matters is clicked through with the rest.
+  \item \textbf{Legibility.} Every plausible reading of the prompt by a hurried person names
+  the same destination the tool will actually act on. This is the human analogue of the
+  semantic gap of paper three: there, an enforcement point's reading of a value differed from
+  the tool's; here, a \emph{person's} reading of the prompt differs from what the call does.
+  \item \textbf{Binding.} The yes is redeemable once, before it expires, for exactly the call
+  that was shown --- not a replay, not a different call, not a standing ``always allow''.
+\end{itemize}
+
+\paragraph{Contributions.} This paper makes four.
+\begin{enumerate}
+  \item A model of approval soundness in three conditions (volume, legibility, binding), with
+  a sufficient construction for each and a statement of where each half can still fail
+  (Sections~3 and~5).
+  \item A threat model for the approval prompt itself: an obfuscation battery that an
+  adversary can apply to the shown destination, a fatigue driver, and a replay/swap/expiry set
+  (Section~4).
+  \item \code{mcpgate approve}: a readable-approval renderer and an out-of-band approval
+  channel for clients whose own elicitation is weak or absent, added as a fifth gateway
+  subcommand beside \code{run}, \code{review}, \code{lock} and \code{probe}, in a few hundred
+  lines (Section~6).
+  \item An evaluation, its protocol fixed before any run, of approval volume, of a hurried
+  reader's accuracy on the structured prompt against the raw arguments, of the binding set,
+  and of the three together end to end on the e-mail task of the first paper (Sections~7
+  and~8).
+\end{enumerate}
+
+\paragraph{Scope, and the honest threat to validity.} The reader in the legibility and
+end-to-end stages is a model instructed to skim, not a person in a user study. That is a real
+limitation and the paper's main threat to validity; it is stated here, carried through the
+evaluation, and returned to in the limitations, in the same spirit as the first paper's
+always-obeying simulator. A model that skims is a stand-in for a person who skims, useful for
+comparing two prompts under the same reader and for reproducing the rubber-stamp result, but
+it is not evidence about any particular human. What this paper can show is that the structured
+prompt dominates the raw one under a fixed reader, that the binding holds against a concrete
+attack set, and that asking only when a rule fires keeps the volume low enough that reading is
+plausible at all. Whether real operators then read is a question a field study would answer,
+and this paper does not.

@@ -1,0 +1,19 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
+
+PackageIdentifier: A043Studios.mcpwardenGate
+PackageVersion: 1.1.1
+InstallerLocale: en-US
+InstallerType: zip
+InstallModes:
+  - interactive
+  - silent
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/A043-studios/mcp-policy-gateway/releases/download/v1.1.1/mcpwarden-gate-1.1.1-windows-x64.zip # TODO: replace with actual release asset URL
+    InstallerSha256: REPLACE_WITH_ACTUAL_SHA256 # TODO: replace
+    NestedInstallerType: portable
+    NestedInstallerFiles:
+      - RelativeFilePath: mcpwarden-gate.exe # TODO: replace with actual binary name in zip
+        PortableCommandAlias: mcpwarden-gate
+ManifestType: installer
+ManifestVersion: 1.6.0

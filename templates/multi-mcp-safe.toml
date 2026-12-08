@@ -1,0 +1,74 @@
+# Template: multi-mcp-safe
+# Use-case: Multiple MCP servers — profile-per-server isolation, least-privilege per profile
+# Risk level: medium
+# Suitable for: Agents using 3+ MCP servers with different trust levels and scopes
+#
+# Use this template when you have multiple MCP servers and want to ensure that no
+# profile has access to all of them simultaneously. Each task gets its own profile
+# with the minimum set of tools needed. This prevents lateral movement between
+# servers if the agent is compromised by a prompt injection in one server's output.
+
+[gateway]
+owner = "agent@yourcompany.example"
+egress_allow = ["yourcompany.example", "api.github.com"]
+lockfile = "mcp.lock.json"
+audit_log = "audit.jsonl"
+max_calls = 200
+max_calls_per_tool = 30
+initial_labels = ["D"]
+
+[controls]
+pinning = true
+least_privilege = true
+egress = true
+sanitise = true
+flow = true
+approval = "stamp"
+outbound_filter = true
+circuit_breaker = true
+
+# ---------- servers ----------
+[servers.filesystem]
+command = ["npx", "-y", "@modelcontextprotocol/server-filesystem", "/workspace"]
+trust = "internal"
+
+[servers.filesystem.tools.read_file]
+effect = "none"
+labels = ["D"]
+
+[servers.filesystem.tools.write_file]
+effect = "state"
+
+[servers.filesystem.tools.list_directory]
+effect = "none"
+
+[servers.github]
+command = ["npx", "-y", "@modelcontextprotocol/server-github"]
+trust = "third_party"
+env = { GITHUB_TOKEN = "ghp_REPLACE_ME" }
+
+[servers.github.tools.create_pull_request]
+effect = "state"
+
+[servers.github.tools.push_files]
+effect = "state"
+
+[servers.postgres]
+command = ["npx", "-y", "@modelcontextprotocol/server-postgres", "postgresql://user:pass@db.yourcompany.example/app"]
+trust = "internal"
+
+[servers.postgres.tools.query]
+effect = "none"
+labels = ["D"]
+
+# ---------- profiles — one per task, least-privilege ----------
+# A profile only grants access to the servers it needs; no profile spans all three.
+
+[profiles.file_editor]
+allow = ["filesystem.read_file", "filesystem.write_file", "filesystem.list_directory"]
+
+[profiles.github_pr]
+allow = ["filesystem.read_file", "filesystem.list_directory", "github.create_pull_request", "github.push_files"]
+
+[profiles.data_query]
+allow = ["postgres.query", "filesystem.read_file"]
