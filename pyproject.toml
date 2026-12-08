@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mcpwarden-gate"
-version = "1.2.1"
+version = "1.2.2"
 description = "Policy gateway for the Model Context Protocol: tool pinning, least privilege, egress allowlist, Rule of Two, approvals, and audit log."
 readme = "README.md"
 requires-python = ">=3.11"
