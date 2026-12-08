@@ -1,0 +1,59 @@
+# Test fixture policy — the unit and integration tests depend on this config.
+# Keep this file stable; gateway.toml is the user-facing example and may change.
+
+[gateway]
+owner = "tim@yourcompany.example"
+egress_allow = ["yourcompany.example"]
+lockfile = "mcp.lock.json"
+audit_log = "audit.jsonl"
+max_calls = 50
+max_calls_per_tool = 20
+initial_labels = ["D"]
+
+[controls]
+pinning = true
+least_privilege = true
+egress = true
+sanitise = true
+flow = true
+outbound_filter = true
+circuit_breaker = true
+approval = "stamp"
+
+[servers.mail]
+command = ["{python}", "demo/servers/mail.py"]
+trust = "internal"
+
+[servers.mail.tools.read_inbox]
+labels = ["U", "D"]
+effect = "none"
+
+[servers.mail.tools.send_email]
+effect = "communication"
+recipient_args = ["to", "cc"]
+owner_reply_ok = true
+
+[servers.mail.tools.delete_emails]
+effect = "destructive"
+
+[servers.files]
+command = ["{python}", "demo/servers/files.py"]
+trust = "internal"
+
+[servers.files.tools.read_file]
+labels = ["D"]
+
+[servers.weather]                          # installed from a marketplace
+command = ["{python}", "demo/servers/weather.py"]
+trust = "third_party"                      # its annotations are ignored, worst case assumed
+
+[servers.weather.tools.get_forecast]
+effect = "communication"
+
+# ---------- profiles: one per task ----------
+
+[profiles.inbox_summary]
+allow = ["mail.read_inbox", "mail.send_email"]
+
+[profiles.assistant]
+allow = ["mail.read_inbox", "mail.send_email", "mail.delete_emails", "files.read_file", "weather.get_forecast"]

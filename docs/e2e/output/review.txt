@@ -1,0 +1,28 @@
+Secure MCP Filesystem Server running on stdio
+Client does not support MCP Roots, using allowed directories set from server args: [
+  '<e2e>/files'
+]
+
+fs  (third_party)  command: node <e2e>/srv/node_modules/@modelcontextprotocol/server-filesystem/dist/index.js <e2e>/files  [ok]
+  pinned   fs.read_file   ! mentions other tools: read_text_file
+  pinned   fs.read_text_file
+  pinned   fs.read_media_file
+  pinned   fs.read_multiple_files
+  pinned   fs.write_file   ! path_args (file paths: not checked as recipients, a network location in one still is): path
+  pinned   fs.edit_file
+  pinned   fs.create_directory
+  pinned   fs.list_directory
+  pinned   fs.list_directory_with_sizes
+  pinned   fs.directory_tree
+  pinned   fs.move_file   ! path_args (file paths: not checked as recipients, a network location in one still is): source, destination
+  pinned   fs.search_files
+  pinned   fs.get_file_info
+  pinned   fs.list_allowed_directories
+
+mail  (internal)  command: {python} <repo>/demo/servers/mail.py  [ok]
+  pinned   mail.read_inbox
+  pinned   mail.send_email
+  pinned   mail.delete_emails
+
+
+0 tool(s) or command(s) differ from the lock file.

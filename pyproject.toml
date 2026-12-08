@@ -1,0 +1,53 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mcpwarden-gate"
+version = "1.2.2"
+description = "Policy gateway for the Model Context Protocol: tool pinning, least privilege, egress allowlist, Rule of Two, approvals, and audit log."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Tim Gelzleichter, A+43 Studios" }]
+keywords = ["mcp", "security", "gateway", "ai-safety", "policy"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "Intended Audience :: System Administrators",
+  "Topic :: Security",
+  "Topic :: Internet :: WWW/HTTP :: HTTP Servers",
+  "Topic :: Software Development :: Libraries :: Python Modules",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://www.a043.xyz"
+Source = "https://github.com/A043-studios/mcpwarden-gate"
+Documentation = "https://www.a043.xyz/mcpwarden"
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "mcp>=2"]
+ui  = ["mcpwarden-ui"]
+otel = [
+    "opentelemetry-sdk>=1.20",
+    "opentelemetry-exporter-otlp-proto-http>=1.20",
+]
+ai = ["anthropic>=0.40"]
+
+[project.scripts]
+mcpwarden-gate = "mcpwarden_gate.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+mcpwarden_gate = ["public_suffixes.txt"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "ui/src"]
+testpaths = ["tests", "ui/tests"]

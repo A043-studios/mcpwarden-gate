@@ -1,0 +1,90 @@
+# MCP server catalog — used by `mcpwarden-gate compat <server>`
+# Fields:
+#   package          — npm package name
+#   version          — pinned version string
+#   description      — one-line description
+#   trust            — "official" or "community"
+#   node_min         — minimum Node.js major version (integer)
+#   env_required     — list of required environment variable names
+#   env_optional     — list of optional environment variable names
+#   protocol_version — MCP protocol version string
+
+[servers.filesystem]
+package          = "@modelcontextprotocol/server-filesystem"
+version          = "0.6.2"
+description      = "Local filesystem access"
+trust            = "official"
+node_min         = 18
+env_required     = []
+env_optional     = []
+protocol_version = "2024-11-05"
+
+[servers.git]
+package          = "@modelcontextprotocol/server-git"
+version          = "0.6.2"
+description      = "Git repository operations"
+trust            = "official"
+node_min         = 18
+env_required     = []
+env_optional     = []
+protocol_version = "2024-11-05"
+
+[servers.fetch]
+package          = "@modelcontextprotocol/server-fetch"
+version          = "0.6.2"
+description      = "HTTP fetch and web scraping"
+trust            = "official"
+node_min         = 18
+env_required     = []
+env_optional     = []
+protocol_version = "2024-11-05"
+
+[servers.github]
+package          = "@modelcontextprotocol/server-github"
+version          = "0.6.2"
+description      = "GitHub API integration"
+trust            = "official"
+node_min         = 18
+env_required     = ["GITHUB_PERSONAL_ACCESS_TOKEN"]
+env_optional     = []
+protocol_version = "2024-11-05"
+
+[servers.memory]
+package          = "@modelcontextprotocol/server-memory"
+version          = "0.6.2"
+description      = "Persistent key-value memory"
+trust            = "official"
+node_min         = 18
+env_required     = []
+env_optional     = []
+protocol_version = "2024-11-05"
+
+[servers.postgres]
+package          = "@modelcontextprotocol/server-postgres"
+version          = "0.6.2"
+description      = "PostgreSQL database access"
+trust            = "official"
+node_min         = 18
+env_required     = ["POSTGRES_CONNECTION_STRING"]
+env_optional     = []
+protocol_version = "2024-11-05"
+
+[servers.slack]
+package          = "@modelcontextprotocol/server-slack"
+version          = "0.6.2"
+description      = "Slack workspace integration"
+trust            = "community"
+node_min         = 18
+env_required     = ["SLACK_BOT_TOKEN", "SLACK_TEAM_ID"]
+env_optional     = []
+protocol_version = "2024-11-05"
+
+[servers.brave-search]
+package          = "@modelcontextprotocol/server-brave-search"
+version          = "0.6.2"
+description      = "Web search via Brave Search API"
+trust            = "official"
+node_min         = 18
+env_required     = ["BRAVE_API_KEY"]
+env_optional     = []
+protocol_version = "2024-11-05"

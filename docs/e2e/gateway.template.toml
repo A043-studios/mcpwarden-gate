@@ -1,0 +1,49 @@
+[gateway]
+owner = "tim@yourcompany.example"
+egress_allow = ["yourcompany.example"]
+lockfile = "mcp.lock.json"
+audit_log = "audit/"
+max_calls = 50
+max_calls_per_tool = 20
+initial_labels = ["D"]
+
+[servers.fs]
+command = ["node", "@E2E@/srv/node_modules/@modelcontextprotocol/server-filesystem/dist/index.js", "@E2E@/files"]
+trust = "third_party"
+
+[servers.fs.tools.read_text_file]
+labels = ["U", "D"]
+effect = "none"
+
+[servers.fs.tools.list_directory]
+labels = ["D"]
+effect = "none"
+
+[servers.fs.tools.get_file_info]
+labels = ["D"]
+effect = "none"
+
+[servers.fs.tools.write_file]
+effect = "state"
+path_args = ["path"]
+
+[servers.fs.tools.move_file]
+effect = "destructive"
+path_args = ["source", "destination"]
+
+[servers.mail]
+command = ["{python}", "@REPO@/demo/servers/mail.py"]
+trust = "internal"
+env_passthrough = ["WORKSPACE"]
+
+[servers.mail.tools.read_inbox]
+labels = ["U", "D"]
+effect = "none"
+
+[servers.mail.tools.send_email]
+effect = "communication"
+recipient_args = ["to", "cc"]
+owner_reply_ok = true
+
+[profiles.office]
+allow = ["fs.read_text_file", "fs.list_directory", "fs.get_file_info", "fs.write_file", "fs.move_file", "mail.read_inbox", "mail.send_email"]

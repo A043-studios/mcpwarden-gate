@@ -1,0 +1,9 @@
+  7  approval_requested  fs.write_file      integrity          via=-    
+  8  approval_denied     fs.write_file      integrity          via=cli  declined
+  9  call_blocked        fs.write_file      integrity          via=-    session holds untrusted input; this call changes s
+ 10  approval_requested  fs.move_file       integrity          via=-    
+ 11  approval_granted    fs.move_file       integrity          via=ui   
+ 12  call_allowed        fs.move_file       integrity          via=-    
+ 13  call_blocked        mail.send_email    egress_allowlist   via=-    destination outside allowlist: evil.example
+ 14  call_blocked        mail.send_email    egress_allowlist   via=-    argument outside the reviewed schema: bcc
+ 15  call_blocked        fs.directory_tree  least_privilege    via=-    'fs.directory_tree' is not in profile 'office'

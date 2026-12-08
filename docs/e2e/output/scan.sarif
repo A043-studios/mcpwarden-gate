@@ -1,0 +1,145 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "runs": [
+    {
+      "results": [
+        {
+          "level": "warning",
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "kind": "module",
+                  "name": "filesystem"
+                }
+              ],
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": ".mcp.json"
+                },
+                "region": {
+                  "startLine": 1
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "Package install confirmed automatically: npx -y/--yes"
+          },
+          "ruleId": "P002"
+        },
+        {
+          "level": "note",
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "kind": "module",
+                  "name": "filesystem"
+                }
+              ],
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": ".mcp.json"
+                },
+                "region": {
+                  "startLine": 1
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "Not routed through the gateway: program npx"
+          },
+          "ruleId": "P008"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "kind": "module",
+                  "name": "mail"
+                }
+              ],
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": ".mcp.json"
+                },
+                "region": {
+                  "startLine": 1
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "Plaintext secret in configuration: env API_KEY: value redacted (27 chars)"
+          },
+          "ruleId": "P003"
+        },
+        {
+          "level": "note",
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "kind": "module",
+                  "name": "mail"
+                }
+              ],
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": ".mcp.json"
+                },
+                "region": {
+                  "startLine": 1
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "Not routed through the gateway: program <repo>/.venv/bin/python"
+          },
+          "ruleId": "P008"
+        }
+      ],
+      "tool": {
+        "driver": {
+          "name": "mcpwarden-gate",
+          "rules": [
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "P002",
+              "shortDescription": {
+                "text": "Package install confirmed automatically"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "id": "P003",
+              "shortDescription": {
+                "text": "Plaintext secret in configuration"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "id": "P008",
+              "shortDescription": {
+                "text": "Not routed through the gateway"
+              }
+            }
+          ],
+          "version": "1.1.0.dev0"
+        }
+      }
+    }
+  ],
+  "version": "2.1.0"
+}

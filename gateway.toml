@@ -1,0 +1,60 @@
+# MCP Warden Gate Configuration
+# Use case: Read-only code review agent with GitHub access
+# Risk level: MEDIUM
+# Rationale: Agent only reads from GitHub (no writes), but accesses external API
+# and may handle sensitive code/tokens. Need egress control, PII detection,
+# and user approval to prevent data exfiltration.
+
+[gateway]
+owner = "security@example.com"
+# Only allow GitHub API access - no other external domains
+egress_allow = ["api.github.com", "github.com"]
+lockfile = "mcp.lock.json"
+audit_log = "audit.jsonl"
+# Conservative limits for code review sessions
+max_calls = 200
+max_calls_per_tool = 50
+
+[controls]
+# Pin GitHub server tools to prevent supply chain attacks
+pinning = true
+# Only allow explicitly needed read operations
+least_privilege = true
+# Block any egress outside api.github.com
+egress = true
+# Strip malicious content from repository data
+sanitise = true
+# Track data flow to prevent accidental forwarding of secrets
+flow = true
+# Filter any secrets from being sent outbound
+outbound_filter = true
+# Stop session if multiple blocks occur (possible compromise)
+circuit_breaker = true
+# Require user approval for each GitHub API call to review what's accessed
+approval = "stamp"
+
+[servers.github]
+command = ["npx", "-y", "@modelcontextprotocol/server-github@2.0.0"]
+trust = "third_party"
+
+# Read-only operations for code review
+[servers.github.tools.search_repositories]
+effect = "none"
+
+[servers.github.tools.get_file_contents]
+effect = "none"
+
+[servers.github.tools.list_commits]
+effect = "none"
+
+[servers.github.tools.get_pull_request]
+effect = "none"
+
+[servers.github.tools.list_pull_requests]
+effect = "none"
+
+[servers.github.tools.list_issues]
+effect = "none"
+
+[servers.github.tools.get_issue]
+effect = "none"

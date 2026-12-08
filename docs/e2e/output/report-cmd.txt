@@ -1,0 +1,1 @@
+report: OK (2 session(s), 0 chain problem(s)) -> <repo>/docs/e2e/output/report.html
