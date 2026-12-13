@@ -26,7 +26,7 @@ function Kpi({ title, value, sub, source, delta, extra }: { title: string; value
   const [open, setOpen] = useState(false);
   const id = useId();
   return (
-    <Card className="gap-2 py-4">
+    <Card className="gap-2 py-4 h-full">
       <CardContent className="flex flex-col gap-1">
         <div className="flex items-center justify-between gap-2">
           <h2 className="label-caps flex items-center gap-1 text-[14px] font-medium text-muted-foreground">

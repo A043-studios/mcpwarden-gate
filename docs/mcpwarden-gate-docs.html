@@ -1,0 +1,1227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>mcpwarden-gate — Documentation</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700;800&family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;1,9..40,300&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg:        #0c0c0c;
+      --surface:   #161616;
+      --border:    #242424;
+      --muted:     #555;
+      --muted2:    #888;
+      --text:      #f0f0f0;
+      --dim:       #3a3a3a;
+      --blue:      #0000ff;
+      --blue-dim:  rgba(0,0,255,.1);
+      --blue-mid:  rgba(0,0,255,.25);
+      --fh:        'Syne', sans-serif;
+      --fb:        'DM Sans', sans-serif;
+    }
+    html { scroll-behavior: smooth; }
+    body { background:var(--bg); color:var(--text); font-family:var(--fb); font-size:15px; line-height:1.65; -webkit-font-smoothing:antialiased; }
+
+    /* ─── NAV ─── */
+    nav {
+      position:fixed; top:0; left:0; right:0; z-index:200;
+      height:52px;
+      background:rgba(12,12,12,.9); backdrop-filter:blur(14px);
+      border-bottom:1px solid var(--border);
+      display:flex; align-items:center; justify-content:space-between; padding:0 36px;
+    }
+    .nav-logo { display:flex; align-items:center; gap:10px; text-decoration:none; }
+    .nav-logo-mark {
+      width:20px; height:20px; background:var(--blue);
+      display:flex; align-items:center; justify-content:center;
+      font-family:var(--fh); font-size:9px; font-weight:800; color:#fff; letter-spacing:0;
+    }
+    .nav-logo-text { font-family:var(--fh); font-size:13px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--text); }
+    .nav-links { display:flex; gap:28px; list-style:none; }
+    .nav-links a { font-size:10px; font-weight:500; letter-spacing:.1em; text-transform:uppercase; color:var(--muted2); text-decoration:none; transition:color .15s; }
+    .nav-links a:hover, .nav-links a.on { color:var(--text); }
+    .nav-btn {
+      font-size:10px; font-weight:600; letter-spacing:.1em; text-transform:uppercase;
+      color:var(--bg); background:var(--text); padding:7px 18px; text-decoration:none; transition:opacity .15s;
+    }
+    .nav-btn:hover { opacity:.8; }
+
+    /* ─── PAGE SHELL ─── */
+    .page { max-width:1280px; margin:0 auto; padding:0 36px; }
+
+    /* ══════════════════════════════════════════
+       OPENER — product hero
+    ══════════════════════════════════════════ */
+    #opener {
+      min-height: calc(100vh - 52px);
+      padding-top: 52px;
+      display: flex;
+      align-items: center;
+      border-bottom: 1px solid var(--border);
+    }
+    .opener-inner {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 80px 36px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 80px;
+      align-items: center;
+      width: 100%;
+    }
+    .opener-eyebrow {
+      font-size: 10px; font-weight: 600; letter-spacing: .15em; text-transform: uppercase;
+      color: var(--blue); margin-bottom: 24px; display: block;
+    }
+    .opener-headline {
+      font-family: var(--fh);
+      font-size: clamp(48px, 6.5vw, 92px);
+      font-weight: 800;
+      letter-spacing: -.04em;
+      line-height: 0.93;
+      margin-bottom: 28px;
+      color: var(--text);
+    }
+    .opener-hl { color: var(--blue); }
+    .opener-sub {
+      font-size: 16px; color: var(--muted2); line-height: 1.65;
+      max-width: 420px; margin-bottom: 44px;
+    }
+    .opener-actions { display: flex; align-items: center; gap: 14px; }
+    .opener-gh {
+      display: inline-flex; align-items: center; gap: 10px;
+      font-size: 11px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase;
+      color: var(--text); background: var(--surface);
+      border: 1px solid var(--border); padding: 11px 22px;
+      text-decoration: none; transition: border-color .15s, background .15s;
+    }
+    .opener-gh:hover { border-color: var(--muted2); }
+    .opener-gh svg { flex-shrink: 0; }
+    .opener-link {
+      font-size: 10px; font-weight: 500; letter-spacing: .1em; text-transform: uppercase;
+      color: var(--muted); text-decoration: none; transition: color .15s;
+    }
+    .opener-link:hover { color: var(--text); }
+
+    /* screenshot panel */
+    .opener-screen { position: relative; }
+    .opener-screen-wrap {
+      position: relative;
+      transform: perspective(1400px) rotateY(-6deg) rotateX(2deg);
+      transition: transform .5s cubic-bezier(.4,0,.2,1);
+    }
+    .opener-screen:hover .opener-screen-wrap {
+      transform: perspective(1400px) rotateY(-2deg) rotateX(0.5deg);
+    }
+    .opener-screen-img {
+      width: 100%; display: block;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      box-shadow: 32px 24px 64px rgba(0,0,0,.55), 0 0 80px rgba(0,0,255,.06);
+    }
+    /* corner brackets around the screenshot */
+    .opener-brk { position: absolute; inset: -14px; pointer-events: none; }
+    .opener-brk-c {
+      position: absolute; width: 20px; height: 20px;
+      border-color: var(--dim); border-style: solid; border-width: 0;
+    }
+    .opener-brk-c.tl { top:0; left:0; border-top-width:1px; border-left-width:1px; }
+    .opener-brk-c.tr { top:0; right:0; border-top-width:1px; border-right-width:1px; }
+    .opener-brk-c.bl { bottom:0; left:0; border-bottom-width:1px; border-left-width:1px; }
+    .opener-brk-c.br { bottom:0; right:0; border-bottom-width:1px; border-right-width:1px; }
+
+    @media(max-width:900px){
+      .opener-inner { grid-template-columns: 1fr; }
+      .opener-screen { display: none; }
+    }
+
+    /* ══════════════════════════════════════════
+       GRAPHIFY-STYLE HERO — split layout
+    ══════════════════════════════════════════ */
+    #hero {
+      min-height:100vh;
+      display:grid;
+      grid-template-columns: 1fr 1fr;
+      padding-top:52px;
+    }
+
+    /* left pane */
+    .hero-left {
+      display:flex; flex-direction:column; justify-content:center;
+      padding:80px 64px 80px 36px;
+      border-right:1px solid var(--border);
+    }
+
+    .hero-badge {
+      display:inline-block;
+      font-family:var(--fb); font-size:10px; font-weight:500; letter-spacing:.12em; text-transform:uppercase;
+      color:var(--muted2);
+      border:1px solid var(--border);
+      padding:5px 12px;
+      margin-bottom:52px;
+      width:fit-content;
+    }
+
+    /* feature list */
+    .feat-list { display:flex; flex-direction:column; }
+    .feat-item {
+      cursor:pointer;
+      padding:28px 0;
+      border-bottom:1px solid var(--border);
+      position:relative;
+      overflow:hidden;
+    }
+    .feat-item:first-child { border-top:1px solid var(--border); }
+
+    /* inactive state */
+    .feat-item .feat-label {
+      display:block;
+      font-family:var(--fh); font-size:clamp(22px,2.6vw,36px); font-weight:700;
+      letter-spacing:-.02em; line-height:1.1;
+      color:var(--dim);
+      transition:color .3s;
+      position:relative; z-index:1;
+      user-select:none;
+    }
+
+    /* active state */
+    .feat-item.active .feat-label {
+      color:var(--text);
+    }
+
+    /* blue highlight pill on active */
+    .feat-item .feat-hl {
+      display:inline;
+      background:transparent;
+      transition:background .3s, color .3s, padding .3s;
+      padding:0;
+      color:inherit;
+    }
+    .feat-item.active .feat-hl {
+      background:var(--blue);
+      color:#fff;
+      padding:2px 10px;
+    }
+
+    /* description text — hidden when inactive */
+    .feat-desc {
+      font-size:14px; color:var(--muted2); line-height:1.65;
+      max-height:0; opacity:0;
+      overflow:hidden;
+      transition:max-height .4s cubic-bezier(.4,0,.2,1), opacity .3s .05s, margin .4s;
+      margin-top:0;
+    }
+    .feat-item.active .feat-desc {
+      max-height:120px; opacity:1; margin-top:14px;
+    }
+
+    /* small tag next to label */
+    .feat-tag {
+      font-family:var(--fb); font-size:9px; font-weight:600; letter-spacing:.1em; text-transform:uppercase;
+      color:var(--blue);
+      border:1px solid var(--blue-mid);
+      padding:2px 7px;
+      display:inline-block; margin-left:12px; vertical-align:middle;
+      opacity:0; transition:opacity .3s;
+    }
+    .feat-item.active .feat-tag { opacity:1; }
+
+    /* hero CTA row */
+    .hero-cta {
+      display:flex; align-items:center; gap:20px; margin-top:52px;
+    }
+    .cta-primary {
+      display:inline-flex; align-items:center; gap:8px;
+      font-size:11px; font-weight:600; letter-spacing:.1em; text-transform:uppercase;
+      color:var(--text); text-decoration:none;
+      transition:gap .2s;
+    }
+    .cta-primary:hover { gap:12px; }
+    .cta-primary .arr { color:var(--muted2); }
+    .cta-sep { width:1px; height:16px; background:var(--border); }
+    .cta-secondary {
+      font-size:10px; font-weight:500; letter-spacing:.1em; text-transform:uppercase;
+      color:var(--muted); text-decoration:none; transition:color .15s;
+    }
+    .cta-secondary:hover { color:var(--text); }
+
+    /* right pane — canvas + corner brackets */
+    .hero-right {
+      display:flex; align-items:center; justify-content:center;
+      padding:80px 36px 80px 64px;
+      position:relative;
+    }
+
+    /* corner brackets */
+    .brackets {
+      position:absolute;
+      inset:48px; pointer-events:none;
+    }
+    .brk {
+      position:absolute;
+      width:28px; height:28px;
+      border-color:var(--dim);
+      border-style:solid;
+      border-width:0;
+      transition:border-color .4s;
+    }
+    .brk-tl { top:0; left:0; border-top-width:1px; border-left-width:1px; }
+    .brk-tr { top:0; right:0; border-top-width:1px; border-right-width:1px; }
+    .brk-bl { bottom:0; left:0; border-bottom-width:1px; border-left-width:1px; }
+    .brk-br { bottom:0; right:0; border-bottom-width:1px; border-right-width:1px; }
+
+    .hero-right.glow .brk { border-color:var(--blue); }
+
+    #mesh-canvas {
+      width:100%; max-width:520px;
+      aspect-ratio:4/3;
+      display:block;
+    }
+
+    /* feature indicator inside canvas area */
+    .canvas-label {
+      position:absolute;
+      bottom:60px; left:50%; transform:translateX(-50%);
+      font-family:monospace; font-size:11px; letter-spacing:.06em;
+      color:var(--muted);
+      white-space:nowrap;
+      transition:color .3s;
+    }
+
+    /* ─── INSTALL STRIP ─── */
+    .install-strip {
+      border-top:1px solid var(--border);
+      border-bottom:1px solid var(--border);
+      padding:28px 36px;
+      display:flex; align-items:center; justify-content:space-between; gap:24px; flex-wrap:wrap;
+    }
+    .install-strip-label {
+      font-size:11px; font-weight:500; letter-spacing:.1em; text-transform:uppercase; color:var(--muted);
+    }
+    .install-cmd {
+      font-family:'SF Mono','Fira Code',monospace; font-size:13px;
+      color:var(--text); background:var(--surface); border:1px solid var(--border);
+      padding:9px 20px; display:flex; align-items:center; gap:12px;
+    }
+    .install-cmd span { color:var(--blue); user-select:none; }
+    .install-badges { display:flex; gap:8px; flex-wrap:wrap; }
+    .ibadge {
+      font-family:monospace; font-size:11px;
+      padding:4px 10px; background:var(--surface); border:1px solid var(--border); color:var(--muted2);
+    }
+
+    /* ═══════════════════════
+       DOCS CONTENT BELOW
+    ═══════════════════════ */
+    .docs-wrap { display:grid; grid-template-columns:220px 1fr; gap:0; border-top:1px solid var(--border); }
+
+    /* sticky sidebar */
+    .docs-sidebar {
+      border-right:1px solid var(--border);
+      padding:40px 0;
+      position:sticky; top:52px; height:calc(100vh - 52px); overflow-y:auto;
+    }
+    .sb-section { margin-bottom:28px; }
+    .sb-heading {
+      font-size:9px; font-weight:600; letter-spacing:.12em; text-transform:uppercase;
+      color:var(--muted); padding:0 24px; margin-bottom:8px; display:block;
+    }
+    .sb-link {
+      display:block; padding:7px 24px;
+      font-size:12px; color:var(--muted2); text-decoration:none;
+      border-left:2px solid transparent;
+      transition:color .15s, border-color .15s, background .15s;
+    }
+    .sb-link:hover { color:var(--text); background:rgba(255,255,255,.02); }
+    .sb-link.on { color:var(--text); border-left-color:var(--blue); background:var(--blue-dim); }
+
+    /* docs main */
+    .docs-main { padding:60px 56px 100px; }
+
+    .doc-section { margin-bottom:72px; scroll-margin-top:68px; }
+
+    .doc-section h2 {
+      font-family:var(--fh); font-size:28px; font-weight:700; letter-spacing:-.02em;
+      margin-bottom:6px;
+    }
+    .doc-section .eyebrow {
+      font-size:10px; font-weight:500; letter-spacing:.12em; text-transform:uppercase;
+      color:var(--blue); margin-bottom:10px; display:block;
+    }
+    .doc-section .lead {
+      font-size:15px; color:var(--muted2); line-height:1.7; margin-bottom:28px; max-width:620px;
+    }
+    .doc-section h3 {
+      font-family:var(--fh); font-size:16px; font-weight:600; margin:28px 0 10px;
+    }
+    .doc-section p { font-size:14px; color:#bbb; line-height:1.75; margin-bottom:14px; }
+    .doc-section p:last-child { margin-bottom:0; }
+    .doc-section ul { list-style:none; margin:0 0 16px; display:flex; flex-direction:column; gap:7px; }
+    .doc-section ul li { font-size:13px; color:#bbb; padding-left:16px; position:relative; line-height:1.6; }
+    .doc-section ul li::before { content:'—'; position:absolute; left:0; color:var(--blue); font-weight:700; }
+
+    hr.doc-div { border:none; border-top:1px solid var(--border); margin:40px 0; }
+
+    /* code blocks */
+    .cb {
+      background:var(--surface); border:1px solid var(--border);
+      padding:18px 22px; margin:14px 0; position:relative; overflow:hidden;
+    }
+    .cb-tag {
+      position:absolute; top:-1px; right:-1px;
+      font-size:9px; font-weight:600; letter-spacing:.09em; text-transform:uppercase;
+      background:var(--border); color:var(--muted); padding:4px 10px;
+    }
+    .cb pre {
+      font-family:'SF Mono','Fira Code',monospace; font-size:12px; line-height:1.65;
+      color:#dde; white-space:pre; overflow-x:auto;
+    }
+    .cb pre .c { color:#555; }
+    .cb pre .k { color:#93c5fd; }
+    .cb pre .s { color:#86efac; }
+    .cb pre .v { color:#fca5a5; }
+    .cb pre .h { color:#fbbf24; }
+
+    code { font-family:'SF Mono','Fira Code',monospace; font-size:.83em; background:var(--surface); border:1px solid var(--border); padding:1px 5px; color:#c4b5fd; }
+
+    /* alert */
+    .alert { display:flex; gap:12px; padding:14px 18px; margin:16px 0; background:var(--surface); border-left:2px solid; }
+    .alert.info  { border-color:#3b82f6; }
+    .alert.warn  { border-color:#f59e0b; }
+    .alert.tip   { border-color:var(--blue); }
+    .alert-txt   { font-size:13px; color:#bbb; line-height:1.6; }
+    .alert-txt strong { color:var(--text); }
+
+    /* accordion */
+    .acc { border:1px solid var(--border); overflow:hidden; margin-bottom:2px; }
+    .acc-hd {
+      width:100%; background:var(--surface); border:none; cursor:pointer;
+      padding:16px 20px; display:flex; align-items:center; justify-content:space-between;
+      text-align:left; color:var(--text); transition:background .15s;
+    }
+    .acc-hd:hover { background:rgba(255,255,255,.025); }
+    .acc-hd.on { border-bottom:1px solid var(--border); }
+    .acc-title { font-family:var(--fh); font-size:14px; font-weight:600; display:flex; align-items:center; gap:10px; }
+    .acc-stag { font-family:var(--fb); font-size:9px; font-weight:600; letter-spacing:.09em; text-transform:uppercase; padding:2px 7px; background:var(--blue-dim); color:#93c5fd; border:1px solid var(--blue-mid); }
+    .acc-ico { color:var(--muted); transition:transform .2s; }
+    .acc-hd.on .acc-ico { transform:rotate(45deg); }
+    .acc-body { display:none; padding:20px 22px; background:var(--bg); }
+    .acc-body.on { display:block; }
+    .acc-body p { font-size:13px; color:#bbb; line-height:1.7; margin-bottom:12px; }
+    .acc-body p:last-child { margin-bottom:0; }
+
+    /* spec table */
+    .stbl { width:100%; border-collapse:collapse; font-size:13px; border:1px solid var(--border); }
+    .stbl th { text-align:left; font-size:9px; font-weight:600; letter-spacing:.09em; text-transform:uppercase; color:var(--muted); padding:9px 14px; background:var(--surface); border-bottom:1px solid var(--border); }
+    .stbl td { padding:11px 14px; border-bottom:1px solid var(--border); color:#ccc; vertical-align:top; }
+    .stbl tr:last-child td { border-bottom:none; }
+    .stbl td:first-child { font-family:'SF Mono','Fira Code',monospace; font-size:11px; color:#c4b5fd; white-space:nowrap; }
+    .stbl td:nth-child(2) { font-family:'SF Mono','Fira Code',monospace; font-size:11px; color:#86efac; white-space:nowrap; }
+    .stbl tr:hover td { background:rgba(255,255,255,.013); }
+
+    /* 2-col */
+    .two { display:grid; grid-template-columns:1fr 1fr; gap:40px; align-items:start; }
+    @media(max-width:800px){ .two{ grid-template-columns:1fr; } }
+
+    /* ─── FOOTER ─── */
+    footer { background:var(--surface); border-top:1px solid var(--border); padding:40px 36px; }
+    .foot-inner { max-width:1280px; margin:0 auto; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:16px; }
+    .foot-brand { display:flex; align-items:center; gap:10px; font-family:var(--fh); font-size:12px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; }
+    .foot-mark { width:18px; height:18px; background:var(--blue); display:flex; align-items:center; justify-content:center; font-size:8px; font-weight:800; color:#fff; }
+    .foot-links { display:flex; gap:22px; list-style:none; flex-wrap:wrap; }
+    .foot-links a { font-size:10px; font-weight:500; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); text-decoration:none; transition:color .15s; }
+    .foot-links a:hover { color:var(--text); }
+    .foot-copy { font-size:11px; color:var(--muted); }
+
+    /* scrollbar */
+    ::-webkit-scrollbar { width:4px; height:4px; }
+    ::-webkit-scrollbar-track { background:var(--bg); }
+    ::-webkit-scrollbar-thumb { background:var(--border); }
+
+    @media(max-width:900px){
+      #hero { grid-template-columns:1fr; }
+      .hero-right { display:none; }
+      .docs-wrap { grid-template-columns:1fr; }
+      .docs-sidebar { display:none; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- ─── NAV ─── -->
+<nav>
+  <a href="#" class="nav-logo">
+    <span class="nav-logo-mark">W</span>
+    <span class="nav-logo-text">mcpwarden-gate</span>
+  </a>
+  <ul class="nav-links">
+    <li><a href="#quickstart">Quickstart</a></li>
+    <li><a href="#features">Features</a></li>
+    <li><a href="#config">Config</a></li>
+    <li><a href="#api">API</a></li>
+    <li><a href="https://github.com/a043/mcpwarden-gate" target="_blank">GitHub ↗</a></li>
+  </ul>
+  <a href="https://pypi.org/project/mcpwarden-gate/" class="nav-btn" target="_blank">PyPI</a>
+</nav>
+
+<!-- ═══════════════════════════════════════════
+     OPENER — product hero
+════════════════════════════════════════════ -->
+<section id="opener">
+  <div class="opener-inner">
+
+    <!-- left: headline + actions -->
+    <div class="opener-left">
+      <span class="opener-eyebrow">A+43 · Security Infrastructure</span>
+      <h1 class="opener-headline">mcp<br>warden<span class="opener-hl">-gate</span></h1>
+      <p class="opener-sub">
+        Policy gateway for Model Context Protocol.
+        Intercept, audit, and enforce every tool call before it reaches your AI agent —
+        in one TOML file, zero SDK changes.
+      </p>
+      <div class="opener-actions">
+        <a href="https://github.com/A043-studios/mcpwarden-gate" class="opener-gh" target="_blank">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.477 2 2 6.477 2 12c0 4.418 2.865 8.166 6.839 9.489.5.092.682-.217.682-.482 0-.237-.009-.868-.013-1.703-2.782.604-3.369-1.341-3.369-1.341-.454-1.155-1.11-1.463-1.11-1.463-.908-.62.069-.608.069-.608 1.003.07 1.531 1.03 1.531 1.03.892 1.529 2.341 1.087 2.91.831.091-.646.349-1.086.635-1.336-2.22-.253-4.555-1.11-4.555-4.943 0-1.091.39-1.984 1.029-2.682-.103-.253-.446-1.27.098-2.646 0 0 .84-.269 2.75 1.025A9.578 9.578 0 0 1 12 6.836a9.59 9.59 0 0 1 2.504.337c1.909-1.294 2.747-1.025 2.747-1.025.546 1.376.202 2.394.1 2.646.64.698 1.028 1.591 1.028 2.682 0 3.841-2.337 4.687-4.565 4.935.359.309.678.919.678 1.852 0 1.336-.012 2.415-.012 2.741 0 .267.18.578.688.48C19.138 20.163 22 16.418 22 12c0-5.523-4.477-10-10-10z"/></svg>
+          GitHub
+        </a>
+        <a href="https://pypi.org/project/mcpwarden-gate/" class="opener-link" target="_blank">v1.2.2 on PyPI ↗</a>
+        <a href="#quickstart" class="opener-link">Docs →</a>
+      </div>
+    </div>
+
+    <!-- right: dashboard screenshot -->
+    <div class="opener-screen">
+      <div class="opener-brk">
+        <div class="opener-brk-c tl"></div>
+        <div class="opener-brk-c tr"></div>
+        <div class="opener-brk-c bl"></div>
+        <div class="opener-brk-c br"></div>
+      </div>
+      <div class="opener-screen-wrap">
+        <img src="dashboard.png" alt="mcpwarden dashboard — overview page" class="opener-screen-img" />
+      </div>
+    </div>
+
+  </div>
+</section>
+
+<!-- ═══════════════════════════════════════════
+     GRAPHIFY-STYLE HERO
+════════════════════════════════════════════ -->
+<section id="hero">
+
+  <!-- LEFT: interactive feature list -->
+  <div class="hero-left">
+    <span class="hero-badge">How it works</span>
+
+    <div class="feat-list" id="featList">
+
+      <div class="feat-item" data-idx="0">
+        <div class="feat-label">
+          <span class="feat-hl">Pin every tool</span>
+          <span class="feat-tag">Pinning</span>
+        </div>
+        <div class="feat-desc">
+          Lock MCP servers and tool schemas to cryptographic hashes.
+          Any unexpected change — dependency update, compromised package — is blocked
+          before it reaches the agent.
+        </div>
+      </div>
+
+      <div class="feat-item" data-idx="1">
+        <div class="feat-label">
+          <span class="feat-hl">Break injection paths</span>
+          <span class="feat-tag">Flow Rules</span>
+        </div>
+        <div class="feat-desc">
+          Label tools U (untrusted input) or D (data output).
+          Policy rules like <code>DENY U→D</code> stop prompt injection before
+          it can chain a read into a write.
+        </div>
+      </div>
+
+      <div class="feat-item" data-idx="2">
+        <div class="feat-label">
+          <span class="feat-hl">Hold for human review</span>
+          <span class="feat-tag">Inbox</span>
+        </div>
+        <div class="feat-desc">
+          Mark high-risk tools as inbox-required. The agent blocks
+          until a reviewer approves the call from the web dashboard —
+          with full argument context visible.
+        </div>
+      </div>
+
+      <div class="feat-item" data-idx="3">
+        <div class="feat-label">
+          <span class="feat-hl">Control the network</span>
+          <span class="feat-tag">Egress</span>
+        </div>
+        <div class="feat-desc">
+          Declare an explicit allow-list of outbound domains.
+          Every MCP call that attempts to reach an unlisted host is
+          blocked and logged.
+        </div>
+      </div>
+
+      <div class="feat-item" data-idx="4">
+        <div class="feat-label">
+          <span class="feat-hl">One TOML file</span>
+          <span class="feat-tag">Config</span>
+        </div>
+        <div class="feat-desc">
+          All policy in a single <code>gateway.toml</code>. No SDK,
+          no agent code changes. Drop it between your client and any
+          MCP server and you're done.
+        </div>
+      </div>
+
+    </div>
+
+    <div class="hero-cta">
+      <a href="#quickstart" class="cta-primary">Read the docs <span class="arr">→</span></a>
+      <div class="cta-sep"></div>
+      <a href="https://pypi.org/project/mcpwarden-gate/" class="cta-secondary" target="_blank">v1.2.2 on PyPI</a>
+    </div>
+  </div>
+
+  <!-- RIGHT: corner brackets + canvas -->
+  <div class="hero-right" id="heroRight">
+    <div class="brackets">
+      <div class="brk brk-tl"></div>
+      <div class="brk brk-tr"></div>
+      <div class="brk brk-bl"></div>
+      <div class="brk brk-br"></div>
+    </div>
+
+    <canvas id="mesh-canvas"></canvas>
+
+    <div class="canvas-label" id="canvasLabel">— policy gateway —</div>
+  </div>
+
+</section>
+
+<!-- ─── INSTALL STRIP ─── -->
+<div class="install-strip page">
+  <span class="install-strip-label">Install</span>
+  <div class="install-cmd">
+    <span>$</span>
+    pip install mcpwarden-gate mcpwarden-ui
+  </div>
+  <div class="install-badges">
+    <span class="ibadge">Python 3.9+</span>
+    <span class="ibadge">MCP 2024-11-05</span>
+    <span class="ibadge">MIT</span>
+    <span class="ibadge">v1.2.2</span>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════
+     DOCS — sidebar + content
+════════════════════════════════════════════ -->
+<div class="docs-wrap">
+
+  <!-- sidebar -->
+  <nav class="docs-sidebar" aria-label="Docs navigation">
+    <div class="sb-section">
+      <span class="sb-heading">Getting started</span>
+      <a href="#quickstart" class="sb-link on">Quickstart</a>
+      <a href="#architecture" class="sb-link">Architecture</a>
+    </div>
+    <div class="sb-section">
+      <span class="sb-heading">Features</span>
+      <a href="#f-pinning"  class="sb-link">Tool Pinning</a>
+      <a href="#f-flow"     class="sb-link">Flow Rules</a>
+      <a href="#f-egress"   class="sb-link">Egress Control</a>
+      <a href="#f-inbox"    class="sb-link">Inbox Approval</a>
+      <a href="#f-audit"    class="sb-link">Audit Log</a>
+      <a href="#f-sandbox"  class="sb-link">Sandbox Commands</a>
+    </div>
+    <div class="sb-section">
+      <span class="sb-heading">Reference</span>
+      <a href="#config" class="sb-link">gateway.toml</a>
+      <a href="#api"    class="sb-link">REST API</a>
+      <a href="#cli"    class="sb-link">CLI flags</a>
+    </div>
+  </nav>
+
+  <!-- main content -->
+  <main class="docs-main">
+
+    <!-- QUICKSTART -->
+    <div class="doc-section" id="quickstart">
+      <span class="eyebrow">Getting started</span>
+      <h2>Quickstart</h2>
+      <p class="lead">From zero to a proxied, policy-enforced MCP server in three steps.</p>
+
+      <h3>1 — Install</h3>
+      <div class="cb">
+        <span class="cb-tag">shell</span>
+        <pre>pip install mcpwarden-gate mcpwarden-ui</pre>
+      </div>
+
+      <h3>2 — Write gateway.toml</h3>
+      <div class="cb">
+        <span class="cb-tag">gateway.toml</span>
+        <pre><span class="k">[gateway]</span>
+<span class="v">log_level</span> = <span class="s">"INFO"</span>
+
+<span class="k">[[servers]]</span>
+<span class="v">name</span>    = <span class="s">"github"</span>
+<span class="v">command</span> = <span class="s">"npx"</span>
+<span class="v">args</span>    = [<span class="s">"@modelcontextprotocol/server-github@2.0.0"</span>]
+<span class="v">env</span>     = { GITHUB_PERSONAL_ACCESS_TOKEN = <span class="s">"${GITHUB_TOKEN}"</span> }
+
+<span class="k">[policy]</span>
+<span class="v">egress_allow</span> = [<span class="s">"api.github.com"</span>]
+<span class="v">audit_log</span>    = <span class="s">"audit.jsonl"</span></pre>
+      </div>
+
+      <h3>3 — Run</h3>
+      <div class="cb">
+        <span class="cb-tag">shell</span>
+        <pre><span class="c"># stdio gateway (use as your MCP server command)</span>
+mcpwarden-gate gateway.toml
+
+<span class="c"># web dashboard on :8787</span>
+mcpwarden-ui --policy --inbox</pre>
+      </div>
+
+      <div class="alert tip">
+        <div class="alert-txt">
+          <strong>Claude Desktop</strong> — set the MCP <code>command</code> to
+          <code>mcpwarden-gate /path/to/gateway.toml</code> and remove the original server entry.
+        </div>
+      </div>
+    </div>
+
+    <hr class="doc-div" />
+
+    <!-- ARCHITECTURE -->
+    <div class="doc-section" id="architecture">
+      <span class="eyebrow">Architecture</span>
+      <h2>How the gateway works</h2>
+      <p class="lead">mcpwarden-gate is a transparent MCP proxy. The agent sees a single MCP server; behind it the gateway enforces policy before each call reaches the upstream server.</p>
+
+      <div class="cb">
+        <span class="cb-tag">data flow</span>
+        <pre>  AI Agent
+     │  (MCP stdio / SSE)
+     ▼
+  ┌─────────────────────────────────────────┐
+  │            mcpwarden-gate               │
+  │                                         │
+  │  tools/list → pin check                 │
+  │  tool/call  → flow rule → egress check  │
+  │             → inbox? → suspend          │
+  │             → audit log                 │
+  └─────────────────────────────────────────┘
+     │  (spawned subprocess / remote SSE)
+     ▼
+  MCP Server  (filesystem, github, …)</pre>
+      </div>
+
+      <p>All policy runs synchronously in the request path — the agent never sees a tool response that bypassed a rule.</p>
+    </div>
+
+    <hr class="doc-div" />
+
+    <!-- FEATURES -->
+    <div class="doc-section" id="features">
+      <span class="eyebrow">Features</span>
+      <h2>Policy primitives</h2>
+      <p class="lead">Each primitive maps directly to a stanza in <code>gateway.toml</code>.</p>
+    </div>
+
+    <div class="doc-section" id="f-pinning">
+      <h3>Tool Pinning</h3>
+      <p>Pinning records a SHA-256 fingerprint over the full <code>tools/list</code> response. On every reconnect the fingerprint is recomputed and compared; a mismatch aborts the session and writes a <code>WARN</code> entry to the audit log.</p>
+      <div class="cb">
+        <span class="cb-tag">gateway.toml</span>
+        <pre><span class="k">[[servers]]</span>
+<span class="v">name</span> = <span class="s">"filesystem"</span>
+<span class="c"># …</span>
+
+<span class="k">[servers.pin]</span>
+<span class="v">hash</span>  = <span class="s">"sha256:aabbcc…"</span>          <span class="c"># generated by: mcpwarden-gate pin gateway.toml</span>
+<span class="v">tools</span> = [<span class="s">"read_file"</span>, <span class="s">"write_file"</span>]  <span class="c"># explicit allowlist of tool names</span></pre>
+      </div>
+      <ul>
+        <li>Hash covers tool names, descriptions, and input schemas</li>
+        <li>Tools not in the <code>tools</code> list are blocked even when the hash matches</li>
+        <li>Run <code>mcpwarden-gate pin gateway.toml</code> after any intentional upgrade</li>
+      </ul>
+    </div>
+
+    <div class="doc-section" id="f-flow">
+      <h3>Flow Rules</h3>
+      <p>Flow labels classify each tool call in the session's call graph. <code>U</code> marks untrusted-input tools (web fetch, file read, user messages). <code>D</code> marks data-action tools (write, send, delete).</p>
+      <p>Rules evaluate the label <em>sequence</em> within a single agent run. <code>DENY U→D</code> breaks the classic prompt-injection chain: read external content → agent executes write.</p>
+      <div class="cb">
+        <span class="cb-tag">gateway.toml</span>
+        <pre><span class="k">[policy]</span>
+<span class="v">flow_rules</span> = [
+  <span class="s">"DENY U→D"</span>,   <span class="c"># block read-then-write sequences</span>
+  <span class="s">"ALLOW *"</span>,
+]
+
+<span class="k">[[servers.tools]]</span>
+<span class="v">name</span>  = <span class="s">"fetch_url"</span>
+<span class="v">label</span> = <span class="s">"U"</span>
+
+<span class="k">[[servers.tools]]</span>
+<span class="v">name</span>  = <span class="s">"write_file"</span>
+<span class="v">label</span> = <span class="s">"D"</span></pre>
+      </div>
+    </div>
+
+    <div class="doc-section" id="f-egress">
+      <h3>Egress Control</h3>
+      <p>All outbound network calls from proxied servers are intercepted. Only hostnames in <code>egress_allow</code> may be contacted. Violations are blocked and written to the audit log as <code>egress_blocked</code> events.</p>
+      <div class="cb">
+        <span class="cb-tag">gateway.toml</span>
+        <pre><span class="k">[policy]</span>
+<span class="v">egress_allow</span> = [
+  <span class="s">"api.github.com"</span>,
+  <span class="s">"raw.githubusercontent.com"</span>,
+  <span class="s">"*.npmjs.org"</span>,
+]</pre>
+      </div>
+      <ul>
+        <li><code>*.example.com</code> matches all subdomains, not bare <code>example.com</code></li>
+        <li>Empty list disables egress filtering (all outbound allowed)</li>
+        <li>Localhost is always permitted for MCP IPC</li>
+      </ul>
+    </div>
+
+    <div class="doc-section" id="f-inbox">
+      <h3>Inbox Approval</h3>
+      <p>Mark tools as requiring human approval. The gateway suspends the tool call and creates a pending item visible in the web dashboard. The reviewer sees full argument context and clicks Approve or Reject. The agent resumes immediately on approval.</p>
+      <div class="cb">
+        <span class="cb-tag">gateway.toml</span>
+        <pre><span class="k">[[servers.tools]]</span>
+<span class="v">name</span>    = <span class="s">"delete_repository"</span>
+<span class="v">inbox</span>   = <span class="s">true</span>
+<span class="v">timeout</span> = <span class="s">300</span>   <span class="c"># seconds before auto-reject</span></pre>
+      </div>
+      <div class="cb" style="margin-top:10px;">
+        <span class="cb-tag">shell</span>
+        <pre>mcpwarden-ui --inbox --policy   <span class="c"># enable approval UI</span></pre>
+      </div>
+      <div class="alert info">
+        <div class="alert-txt">
+          <strong>Security note —</strong> use <code>--no-mcp-decide</code> to prevent
+          programmatic approval via the MCP bridge when the same agent context loads both
+          gated servers and <code>mcpwarden-mcp</code>.
+        </div>
+      </div>
+    </div>
+
+    <div class="doc-section" id="f-audit">
+      <h3>Audit Log</h3>
+      <p>Every event is appended to <code>audit.jsonl</code> as newline-delimited JSON. The file is append-only; mcpwarden-gate never modifies or truncates it.</p>
+      <div class="cb">
+        <span class="cb-tag">audit.jsonl — example</span>
+        <pre>{
+  <span class="h">"ts"</span>:      <span class="s">"2026-12-09T14:22:01Z"</span>,
+  <span class="h">"event"</span>:   <span class="s">"tool_call"</span>,
+  <span class="h">"server"</span>:  <span class="s">"github"</span>,
+  <span class="h">"tool"</span>:    <span class="s">"create_issue"</span>,
+  <span class="h">"label"</span>:   <span class="s">"D"</span>,
+  <span class="h">"verdict"</span>: <span class="s">"allow"</span>,
+  <span class="h">"latency"</span>: <span class="s">12</span>
+}</pre>
+      </div>
+      <ul>
+        <li>Query with <code>jq 'select(.verdict=="block")' audit.jsonl</code></li>
+        <li>Dashboard streams events live via SSE</li>
+        <li>Rotate by moving the file; gateway detects the missing path and creates a new one</li>
+      </ul>
+    </div>
+
+    <div class="doc-section" id="f-sandbox">
+      <h3>Sandbox Commands</h3>
+      <p>For shell-executing MCP servers, intercept individual commands with per-command allow-lists. <code>on_fallback</code> controls what happens when no rule matches.</p>
+      <div class="cb">
+        <span class="cb-tag">gateway.toml</span>
+        <pre><span class="k">[[servers.sandbox_commands]]</span>
+<span class="v">pattern</span> = <span class="s">"git *"</span>
+<span class="v">verdict</span> = <span class="s">"allow"</span>
+
+<span class="k">[[servers.sandbox_commands]]</span>
+<span class="v">pattern</span> = <span class="s">"curl *"</span>
+<span class="v">verdict</span> = <span class="s">"inbox"</span>
+
+<span class="k">[servers]</span>
+<span class="v">on_fallback</span> = <span class="s">"deny"</span></pre>
+      </div>
+    </div>
+
+    <hr class="doc-div" />
+
+    <!-- CONFIG REFERENCE -->
+    <div class="doc-section" id="config">
+      <span class="eyebrow">Reference</span>
+      <h2>gateway.toml reference</h2>
+      <p class="lead">All keys and defaults.</p>
+
+      <div style="margin-bottom:6px; font-size:11px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin-top:28px;">[gateway]</div>
+      <div class="acc"><button class="acc-hd" onclick="toggleAcc(this)"><span class="acc-title">log_level <span class="acc-stag">string</span></span><span class="acc-ico">+</span></button><div class="acc-body"><p>Verbosity: <code>DEBUG</code> <code>INFO</code> <code>WARNING</code> <code>ERROR</code>. Default: <code>"INFO"</code></p></div></div>
+      <div class="acc"><button class="acc-hd" onclick="toggleAcc(this)"><span class="acc-title">transport <span class="acc-stag">string</span></span><span class="acc-ico">+</span></button><div class="acc-body"><p><code>"stdio"</code> (default) or <code>"sse"</code> for persistent HTTP process.</p></div></div>
+
+      <div style="margin-bottom:6px; font-size:11px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin-top:24px;">[[servers]]</div>
+      <div class="acc"><button class="acc-hd" onclick="toggleAcc(this)"><span class="acc-title">name <span class="acc-stag">string · required</span></span><span class="acc-ico">+</span></button><div class="acc-body"><p>Identifier used in audit log records and multi-server tool namespacing.</p></div></div>
+      <div class="acc"><button class="acc-hd" onclick="toggleAcc(this)"><span class="acc-title">command / args <span class="acc-stag">string / array</span></span><span class="acc-ico">+</span></button><div class="acc-body"><p>Executable and argument list for subprocess transport. Use <code>url</code> instead to connect to a running SSE server.</p></div></div>
+      <div class="acc"><button class="acc-hd" onclick="toggleAcc(this)"><span class="acc-title">env <span class="acc-stag">table</span></span><span class="acc-ico">+</span></button><div class="acc-body"><p>Environment variables for the subprocess. <code>${VAR}</code> forwards from the gateway's own environment.</p></div></div>
+      <div class="acc"><button class="acc-hd" onclick="toggleAcc(this)"><span class="acc-title">on_fallback <span class="acc-stag">string</span></span><span class="acc-ico">+</span></button><div class="acc-body"><p>Default verdict when no rule matches: <code>"allow"</code> (default) · <code>"deny"</code> · <code>"inbox"</code>.</p></div></div>
+
+      <div style="margin-bottom:6px; font-size:11px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin-top:24px;">[policy]</div>
+      <div class="acc"><button class="acc-hd on" onclick="toggleAcc(this)"><span class="acc-title">egress_allow <span class="acc-stag">array</span></span><span class="acc-ico">+</span></button><div class="acc-body on"><p>Hostname allow-list for outbound calls. Wildcards (<code>*.example.com</code>) match direct subdomains. Empty = filtering disabled.</p></div></div>
+      <div class="acc"><button class="acc-hd" onclick="toggleAcc(this)"><span class="acc-title">audit_log <span class="acc-stag">string</span></span><span class="acc-ico">+</span></button><div class="acc-body"><p>Path to append-only JSONL file. Relative paths resolve from the config file's directory. Default: <code>null</code>.</p></div></div>
+      <div class="acc"><button class="acc-hd" onclick="toggleAcc(this)"><span class="acc-title">flow_rules <span class="acc-stag">array</span></span><span class="acc-ico">+</span></button><div class="acc-body"><p>Ordered directives. First match wins. Syntax: <code>ALLOW|DENY &lt;label&gt;→&lt;label&gt;</code> or <code>ALLOW|DENY *</code>.</p></div></div>
+      <div class="acc"><button class="acc-hd" onclick="toggleAcc(this)"><span class="acc-title">header <span class="acc-stag">table</span></span><span class="acc-ico">+</span></button><div class="acc-body"><p>Extra HTTP headers injected into every outbound MCP request (SSE transport only). Supports <code>${ENV_VAR}</code> substitution.</p></div></div>
+    </div>
+
+    <hr class="doc-div" />
+
+    <!-- API -->
+    <div class="doc-section" id="api">
+      <span class="eyebrow">Reference</span>
+      <h2>REST API</h2>
+      <p class="lead">The <code>mcpwarden-ui</code> dashboard exposes a REST API consumed by the web UI and the <code>mcpwarden-mcp</code> tool server.</p>
+      <table class="stbl">
+        <thead><tr><th>Path</th><th>Method</th><th>Description</th></tr></thead>
+        <tbody>
+          <tr><td>/health</td><td>GET</td><td>Gateway status and feature flags</td></tr>
+          <tr><td>/api/servers</td><td>GET</td><td>List active MCP servers</td></tr>
+          <tr><td>/api/inbox</td><td>GET</td><td>Pending approval items</td></tr>
+          <tr><td>/api/inbox/:id</td><td>POST</td><td>Approve or reject an item (requires <code>--inbox</code>)</td></tr>
+          <tr><td>/api/audit</td><td>GET</td><td>Recent audit log events</td></tr>
+          <tr><td>/api/policy</td><td>GET / PUT</td><td>Read or update gateway.toml (requires <code>--policy</code>)</td></tr>
+          <tr><td>/sse/audit</td><td>SSE</td><td>Live audit event stream</td></tr>
+        </tbody>
+      </table>
+
+      <h3 style="margin-top:28px;">Health response</h3>
+      <div class="cb">
+        <span class="cb-tag">GET /health → 200</span>
+        <pre>{
+  <span class="h">"status"</span>:             <span class="s">"ok"</span>,
+  <span class="h">"version"</span>:            <span class="s">"1.2.2"</span>,
+  <span class="h">"config_editable"</span>:    <span class="s">true</span>,
+  <span class="h">"inbox_enabled"</span>:      <span class="s">true</span>,
+  <span class="h">"mcp_decide_enabled"</span>: <span class="s">true</span>,
+  <span class="h">"servers"</span>: [
+    { <span class="h">"name"</span>: <span class="s">"github"</span>, <span class="h">"status"</span>: <span class="s">"running"</span> }
+  ]
+}</pre>
+      </div>
+    </div>
+
+    <hr class="doc-div" />
+
+    <!-- CLI FLAGS -->
+    <div class="doc-section" id="cli">
+      <span class="eyebrow">Reference</span>
+      <h2>CLI flags — mcpwarden-ui</h2>
+      <table class="stbl">
+        <thead><tr><th>Flag</th><th>Default</th><th>Effect</th></tr></thead>
+        <tbody>
+          <tr><td>--port</td><td>8787</td><td>HTTP listen port</td></tr>
+          <tr><td>--host</td><td>127.0.0.1</td><td>Bind address</td></tr>
+          <tr><td>--policy</td><td>off</td><td>Enable policy write endpoints</td></tr>
+          <tr><td>--inbox</td><td>off</td><td>Enable approval inbox</td></tr>
+          <tr><td>--no-mcp-decide</td><td>off</td><td>Disable programmatic inbox approval via MCP bridge</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+  </main>
+</div>
+
+<!-- ─── FOOTER ─── -->
+<footer>
+  <div class="foot-inner">
+    <div class="foot-brand">
+      <span class="foot-mark">W</span>
+      mcpwarden-gate
+    </div>
+    <ul class="foot-links">
+      <li><a href="https://github.com/a043/mcpwarden-gate" target="_blank">GitHub</a></li>
+      <li><a href="https://pypi.org/project/mcpwarden-gate/" target="_blank">PyPI</a></li>
+      <li><a href="https://pypi.org/project/mcpwarden-ui/" target="_blank">mcpwarden-ui</a></li>
+      <li><a href="https://www.a043.xyz" target="_blank">a043.xyz</a></li>
+    </ul>
+    <span class="foot-copy">©2026 A+43 Berlin — MIT License</span>
+  </div>
+</footer>
+
+<script>
+/* ─── Accordion ─── */
+function toggleAcc(btn) {
+  const body = btn.nextElementSibling;
+  const open = btn.classList.contains('on');
+  btn.classList.toggle('on', !open);
+  body.classList.toggle('on', !open);
+}
+
+/* ══════════════════════════════════════════
+   FEATURE LIST INTERACTION
+══════════════════════════════════════════ */
+const items     = document.querySelectorAll('.feat-item');
+const heroRight = document.getElementById('heroRight');
+const canvasLabel = document.getElementById('canvasLabel');
+
+const LABELS = [
+  '— tool pinning —',
+  '— flow rules —',
+  '— inbox approval —',
+  '— egress control —',
+  '— gateway.toml —',
+];
+
+let currentIdx = 2;
+let fromIdx    = 2;
+let blendT     = 1;
+
+function activate(idx) {
+  if (idx === currentIdx && blendT >= 1) return;
+  fromIdx    = currentIdx;
+  currentIdx = idx;
+  blendT     = 0;
+  items.forEach((el, i) => el.classList.toggle('active', i === idx));
+  canvasLabel.textContent = LABELS[idx];
+  heroRight.classList.add('glow');
+  setTimeout(() => heroRight.classList.remove('glow'), 1200);
+}
+
+items.forEach((el, i) => el.addEventListener('click', () => {
+  clearInterval(autoTimer);
+  activate(i);
+  autoTimer = setInterval(() => activate((currentIdx + 1) % items.length), 4000);
+}));
+
+let autoTimer = setInterval(() => activate((currentIdx + 1) % items.length), 4000);
+items.forEach(el => {
+  el.addEventListener('mouseenter', () => clearInterval(autoTimer));
+  el.addEventListener('mouseleave', () => {
+    clearInterval(autoTimer);
+    autoTimer = setInterval(() => activate((currentIdx + 1) % items.length), 4000);
+  });
+});
+activate(currentIdx);
+
+/* ══════════════════════════════════════════
+   3-D PARAMETRIC WIREFRAME ENGINE
+══════════════════════════════════════════ */
+const canvas = document.getElementById('mesh-canvas');
+const ctx    = canvas.getContext('2d');
+let W = 1, H = 1;
+let meshT = 0;
+
+/* ── 3-D math ── */
+function rot3([x, y, z], rx, ry) {
+  // rotate around Y
+  let tx = x * Math.cos(ry) + z * Math.sin(ry);
+  let tz = -x * Math.sin(ry) + z * Math.cos(ry);
+  x = tx; z = tz;
+  // rotate around X
+  let ty = y * Math.cos(rx) - z * Math.sin(rx);
+  tz     = y * Math.sin(rx) + z * Math.cos(rx);
+  y = ty; z = tz;
+  return [x, y, z];
+}
+
+function project([x, y, z]) {
+  const scale = Math.min(W, H) * 0.36;
+  const fov   = 310;
+  const s     = fov / (fov + z * scale * 0.55);
+  return [W / 2 + x * scale * s, H / 2 + y * scale * s];
+}
+
+/* ── Draw one dashed edge ── */
+function edge(p1, p2, masterA) {
+  const avgZ = (p1[2] + p2[2]) / 2;
+  // depth: z in roughly [-1.2, 1.2] → alpha 0.08 … 0.75
+  const depthA = 0.08 + (avgZ + 1.2) / 2.4 * 0.67;
+  const a = Math.max(0.02, Math.min(0.80, depthA * masterA));
+  ctx.strokeStyle = `rgba(155,155,155,${a.toFixed(3)})`;
+  const [x1, y1] = project(p1);
+  const [x2, y2] = project(p2);
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2, y2);
+  ctx.stroke();
+}
+
+/* ── Render a parametric surface as a grid of dashed lines ── */
+function drawSurface(fn, uN, vN, t, masterA) {
+  if (masterA < 0.015) return;
+  ctx.setLineDash([2.5, 5.5]);
+  ctx.lineWidth = 1;
+
+  // build point grid
+  const grid = [];
+  for (let v = 0; v <= vN; v++) {
+    const row = [];
+    for (let u = 0; u <= uN; u++) {
+      row.push(fn(u / uN, v / vN, t));
+    }
+    grid.push(row);
+  }
+
+  // U-direction lines (constant V)
+  for (let v = 0; v <= vN; v++) {
+    for (let u = 0; u < uN; u++) {
+      edge(grid[v][u], grid[v][u + 1], masterA);
+    }
+  }
+  // V-direction lines (constant U)
+  for (let u = 0; u <= uN; u++) {
+    for (let v = 0; v < vN; v++) {
+      edge(grid[v][u], grid[v + 1][u], masterA);
+    }
+  }
+}
+
+/* ══════════════════════════════════════════
+   5 PARAMETRIC SHAPES — one per feature
+   ─────────────────────────────────────────
+   0  Pinning     → Torus       (closed loop, like a chain link / lock)
+   1  Flow Rules  → Möbius      (twisted path — injection path broken)
+   2  Inbox       → Hyperboloid (pinched waist = approval checkpoint)
+   3  Egress      → Sphere      (globe = network boundary)
+   4  Config      → Flat grid   (clean, organized plane)
+══════════════════════════════════════════ */
+
+// 0 ── TORUS
+function surfTorus(u, v, t) {
+  const R = 0.66, r = 0.29;
+  const theta = u * Math.PI * 2;
+  const phi   = v * Math.PI * 2;
+  const x = (R + r * Math.cos(phi)) * Math.cos(theta);
+  const y =  r * Math.sin(phi);
+  const z = (R + r * Math.cos(phi)) * Math.sin(theta);
+  return rot3([x, y, z], t * 0.21 + 0.38, t * 0.48);
+}
+
+// 1 ── MÖBIUS STRIP
+function surfMobius(u, v, t) {
+  const theta = u * Math.PI * 2;
+  const s = (v - 0.5) * 1.0;      // strip width: -0.5 … +0.5
+  const R = 0.72;
+  const x = (R + s * Math.cos(theta / 2)) * Math.cos(theta);
+  const y = (R + s * Math.cos(theta / 2)) * Math.sin(theta);
+  const z =      s * Math.sin(theta / 2);
+  // remap axes so the strip tilts nicely toward viewer
+  return rot3([x, z, y], t * 0.27 + 0.48, t * 0.38);
+}
+
+// 2 ── HYPERBOLOID  (one-sheet, like graphify image 3)
+function surfHyperboloid(u, v, t) {
+  const theta = u * Math.PI * 2;
+  const h     = (v - 0.5) * 2.5;              // height -1.25 … +1.25
+  const r     = Math.sqrt(0.20 + h * h * 0.28);
+  const x = r * Math.cos(theta);
+  const y = h * 0.64;
+  const z = r * Math.sin(theta);
+  return rot3([x, y, z], 0.10, t * 0.36);
+}
+
+// 3 ── SPHERE
+function surfSphere(u, v, t) {
+  const theta = u * Math.PI * 2;
+  const phi   = v * Math.PI;
+  const x = Math.sin(phi) * Math.cos(theta);
+  const y = Math.cos(phi);
+  const z = Math.sin(phi) * Math.sin(theta);
+  return rot3([x, y, z], 0.32, t * 0.28);
+}
+
+// 4 ── FLAT GRID  (like graphify image 4)
+function surfGrid(u, v, t) {
+  const x  = (u - 0.5) * 2.2;
+  const zv = (v - 0.5) * 2.2;
+  const y  = Math.sin(x * 1.4 + t * 0.38) * 0.07
+            + Math.cos(zv * 1.2 + t * 0.33) * 0.06;
+  return rot3([x, y, zv], 0.50, t * 0.20 + 0.28);
+}
+
+const SCENES = [
+  { fn: surfTorus,       uN: 28, vN: 16 },
+  { fn: surfMobius,      uN: 48, vN: 10 },
+  { fn: surfHyperboloid, uN: 26, vN: 22 },
+  { fn: surfSphere,      uN: 20, vN: 14 },
+  { fn: surfGrid,        uN: 13, vN: 13 },
+];
+
+/* ── Resize ── */
+function resize() {
+  const rect = canvas.parentElement.getBoundingClientRect();
+  const dpr  = window.devicePixelRatio || 1;
+  W = rect.width * 0.76;
+  H = W * 0.78;
+  canvas.width        = W * dpr;
+  canvas.height       = H * dpr;
+  canvas.style.width  = W + 'px';
+  canvas.style.height = H + 'px';
+  ctx.scale(dpr, dpr);
+}
+
+/* ── Main render loop ── */
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+
+  blendT = Math.min(1, blendT + 0.048);
+
+  const sc = SCENES[currentIdx];
+  const sf = SCENES[fromIdx];
+
+  if (blendT < 1 && fromIdx !== currentIdx) {
+    drawSurface(sf.fn, sf.uN, sf.vN, meshT, 1 - blendT);
+  }
+  drawSurface(sc.fn, sc.uN, sc.vN, meshT, Math.min(1, blendT + 0.02));
+
+  meshT += 0.007;
+  requestAnimationFrame(draw);
+}
+
+resize();
+window.addEventListener('resize', resize);
+draw();
+
+/* ─── Sidebar + nav scrollspy ─── */
+const sbLinks  = document.querySelectorAll('.sb-link');
+const docSects = document.querySelectorAll('.doc-section[id], .docs-wrap [id]');
+
+const spyObs = new IntersectionObserver(entries => {
+  entries.forEach(e => {
+    if (e.isIntersecting) {
+      sbLinks.forEach(a => a.classList.remove('on'));
+      const lnk = document.querySelector(`.sb-link[href="#${e.target.id}"]`);
+      if (lnk) lnk.classList.add('on');
+    }
+  });
+}, { rootMargin: '-15% 0px -75% 0px' });
+
+docSects.forEach(s => spyObs.observe(s));
+
+const topLinks = document.querySelectorAll('.nav-links a[href^="#"]');
+const topObs   = new IntersectionObserver(entries => {
+  entries.forEach(e => {
+    if (e.isIntersecting) {
+      topLinks.forEach(a => a.classList.remove('on'));
+      const l = document.querySelector(`.nav-links a[href="#${e.target.id}"]`);
+      if (l) l.classList.add('on');
+    }
+  });
+}, { rootMargin: '-10% 0px -80% 0px' });
+
+document.querySelectorAll('section[id], div[id]').forEach(s => topObs.observe(s));
+</script>
+</body>
+</html>

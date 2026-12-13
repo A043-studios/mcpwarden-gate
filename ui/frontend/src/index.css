@@ -61,17 +61,17 @@
    beige is not a status colour. */
 :root {
   color-scheme: light;
-  --background: #ffffff;
+  --background: #f1ece4;
   --foreground: #0b0b0b;
   --card: #ffffff;
   --card-foreground: #0b0b0b;
-  --muted: #f6f3ed;
+  --muted: #e8e3da;
   --muted-foreground: #5c5752;
   --accent: #d8cbb6;
   --accent-foreground: #0b0b0b;
   --primary: #0b0b0b;
   --primary-foreground: #ffffff;
-  --border: #dedad3;
+  --border: #cdc8c0;
   --input: #8a8580;
   --ring: #0b0b0b;
   --grey: #8a8580;
@@ -104,7 +104,7 @@
   --accent-foreground: #0b0b0b;
   --primary: #ffffff;
   --primary-foreground: #0b0b0b;
-  --border: #2e2c29;
+  --border: #484440;
   --input: #8a8580;
   --ring: #d8cbb6;
   --grey: #8a8580;
@@ -152,10 +152,10 @@
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
   /* small rounding, as on www.a043.xyz (2 to 6 px) */
-  --radius-sm: 2px;
-  --radius-md: 3px;
-  --radius-lg: 4px;
-  --radius-xl: 6px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 16px;
   --font-sans: "Jost Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-label: "Barlow Condensed", "Arial Narrow", ui-sans-serif, system-ui, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;

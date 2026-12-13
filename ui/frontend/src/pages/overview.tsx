@@ -56,17 +56,15 @@ export function OverviewPage({ d }: { d: Dashboard }) {
         <KpiCards stats={stats} model={model} />
         <StatsNotes stats={stats} />
 
-        {servers.length > 0 && (
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3 [&>*]:min-w-0">
-            <Card aria-label={de.overview.flowTitle} className="lg:col-span-2">
-              <CardHeader><CardTitle className="text-sm">{de.overview.flowTitle}</CardTitle></CardHeader>
-              <CardContent className="p-2">
-                <FlowDiagram servers={servers} stats={stats} recentEvent={lastEvent} />
-              </CardContent>
-            </Card>
-            <CostCard sessions={sessions} />
-          </div>
-        )}
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3 [&>*]:min-w-0">
+          <Card aria-label={de.overview.flowTitle} className="lg:col-span-2">
+            <CardHeader><CardTitle className="text-sm">{de.overview.flowTitle}</CardTitle></CardHeader>
+            <CardContent className="p-2">
+              <FlowDiagram servers={servers} stats={stats} recentEvent={lastEvent} />
+            </CardContent>
+          </Card>
+          <CostCard sessions={sessions} />
+        </div>
 
         {loadingFirst ? (
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-3 [&>*]:min-w-0">

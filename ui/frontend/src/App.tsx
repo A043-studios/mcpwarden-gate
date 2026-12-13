@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { AppSidebar } from "@/components/app-sidebar";
 import { LabelPatternDefs } from "@/components/label-strip";
 import { PageHeader } from "@/components/page-header";
@@ -146,7 +147,17 @@ export default function App({ transport, mock }: { transport?: Transport; mock?:
               {d.fatal ? (
                 <p role="alert" className="rounded-xl border border-bad/40 bg-bad-bg px-4 py-3 text-sm text-bad">{d.fatal}</p>
               ) : (
-                <Frame d={d} route={route} />
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.div
+                    key={key}
+                    initial={{ opacity: 0, y: 14 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -8 }}
+                    transition={{ duration: 0.25, ease: [0.4, 0, 0.2, 1] }}
+                  >
+                    <Frame d={d} route={route} />
+                  </motion.div>
+                </AnimatePresence>
               )}
             </div>
           </main>

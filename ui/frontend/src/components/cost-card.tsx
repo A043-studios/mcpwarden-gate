@@ -30,7 +30,7 @@ export function CostCard({ sessions }: Props) {
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-sm">
-          <span aria-hidden="true">💰</span> Cost Estimate
+          Cost Estimate
           <span className="ml-auto text-xs text-muted-foreground font-normal">≈ $0.013 per tool call</span>
         </CardTitle>
       </CardHeader>

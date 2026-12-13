@@ -1,165 +1,206 @@
-import { useEffect, useRef, useCallback } from "react";
+import { useEffect, useRef, useCallback, useMemo } from "react";
 import type { Stats } from "@/lib/types";
 
 interface Props {
   servers: string[];
+  clients?: string[];
   stats: Stats | null;
   recentEvent?: { tool: string; outcome: string } | null;
 }
 
+// Cubic bezier: p0=start, p1=cp1, p2=cp2, p3=end
+type BezierPath = [
+  [number, number],
+  [number, number],
+  [number, number],
+  [number, number],
+];
+
 interface Particle {
   id: number;
-  from: { x: number; y: number };
-  to: { x: number; y: number };
+  path: BezierPath;
   color: string;
+  alpha: number;
+  size: number;
   startTime: number;
   duration: number;
 }
 
-interface Label {
-  id: number;
-  x: number;
-  y: number;
-  text: string;
-  color: string;
-  startTime: number;
-}
-
 let _pid = 0;
 
-export function FlowDiagram({ servers, stats: _stats, recentEvent }: Props) {
+const DEMO_SERVERS = ["github", "filesystem", "browser", "search"];
+const DEMO_CLIENTS = ["Claude Desktop", "Cursor", "VS Code"];
+
+type RRCtx = CanvasRenderingContext2D & { roundRect?: (x: number, y: number, w: number, h: number, r: number) => void };
+
+function getThemeColors() {
+  const dark = document.documentElement.getAttribute("data-theme") === "dark";
+  return {
+    line:         dark ? "rgba(255,255,255,0.09)" : "rgba(0,0,0,0.10)",
+    nodeBg:       dark ? "#1c1b19"                : "#ffffff",
+    nodeBorder:   dark ? "#484440"                : "#cdc8c0",
+    nodeText:     dark ? "#c8c2bb"                : "#2a2825",
+    labelText:    dark ? "rgba(255,255,255,0.28)" : "rgba(0,0,0,0.30)",
+    centerBg:     "#0b0b0b",
+    centerBorder: dark ? "#3a3733"                : "#0b0b0b",
+    idleParticle: dark ? "rgba(255,255,255,0.40)" : "rgba(0,0,0,0.26)",
+  };
+}
+
+function bezierAt(t: number, path: BezierPath): [number, number] {
+  const [p0, p1, p2, p3] = path;
+  const mt = 1 - t;
+  return [
+    mt*mt*mt*p0[0] + 3*mt*mt*t*p1[0] + 3*mt*t*t*p2[0] + t*t*t*p3[0],
+    mt*mt*mt*p0[1] + 3*mt*mt*t*p1[1] + 3*mt*t*t*p2[1] + t*t*t*p3[1],
+  ];
+}
+
+function makePath(x0: number, y0: number, x1: number, y1: number): BezierPath {
+  const pull = Math.abs(x1 - x0) * 0.44;
+  const dir  = x1 > x0 ? 1 : -1;
+  return [
+    [x0, y0],
+    [x0 + dir * pull, y0],
+    [x1 - dir * pull, y1],
+    [x1, y1],
+  ];
+}
+
+export function FlowDiagram({ servers: serversProp, clients: clientsProp, recentEvent }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const particlesRef = useRef<Particle[]>([]);
-  const labelsRef = useRef<Label[]>([]);
   const rafRef = useRef<number>(0);
+
+  const servers = useMemo(
+    () => (serversProp.length > 0 ? serversProp.slice(0, 6) : DEMO_SERVERS),
+    [serversProp],
+  );
+  const clients = useMemo(
+    () => ((clientsProp?.length ?? 0) > 0 ? clientsProp!.slice(0, 4) : DEMO_CLIENTS),
+    [clientsProp],
+  );
+
   const nodesRef = useRef<{
-    claude: { x: number; y: number };
     gate: { x: number; y: number };
-    servers: { x: number; y: number; name: string }[];
-  }>({ claude: { x: 0, y: 0 }, gate: { x: 0, y: 0 }, servers: [] });
+    srvNodes: { x: number; y: number; name: string }[];
+    cliNodes: { x: number; y: number; name: string }[];
+  }>({ gate: { x: 0, y: 0 }, srvNodes: [], cliNodes: [] });
 
   const draw = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext("2d");
+    const ctx = canvas.getContext("2d") as RRCtx | null;
     if (!ctx) return;
-
     const dpr = window.devicePixelRatio || 1;
-    // CSS dimensions (what layout uses)
-    const W = canvas.clientWidth || canvas.width / dpr;
-    const H = canvas.clientHeight || canvas.height / dpr;
+    const W = canvas.clientWidth;
+    const H = canvas.clientHeight;
+    const C = getThemeColors();
 
     ctx.save();
     ctx.scale(dpr, dpr);
     ctx.clearRect(0, 0, W, H);
 
-    const { claude, gate, servers: srvNodes } = nodesRef.current;
+    const { gate, srvNodes, cliNodes } = nodesRef.current;
 
-    // Draw connections
-    ctx.strokeStyle = "rgba(148, 163, 184, 0.4)";
+    /* ── bezier connection paths ── */
+    ctx.strokeStyle = C.line;
     ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(claude.x, claude.y);
-    ctx.lineTo(gate.x, gate.y);
-    ctx.stroke();
-    for (const srv of srvNodes) {
+    for (const n of [...srvNodes, ...cliNodes]) {
+      const [p0, p1, p2, p3] = makePath(n.x, n.y, gate.x, gate.y);
       ctx.beginPath();
-      ctx.moveTo(gate.x, gate.y);
-      ctx.lineTo(srv.x, srv.y);
+      ctx.moveTo(p0[0], p0[1]);
+      ctx.bezierCurveTo(p1[0], p1[1], p2[0], p2[1], p3[0], p3[1]);
       ctx.stroke();
     }
 
-    // Draw Claude node
-    ctx.fillStyle = "#3b82f6";
+    /* ── column labels ── */
+    ctx.font = "500 9px system-ui,-apple-system,sans-serif";
+    ctx.fillStyle = C.labelText;
+    ctx.textBaseline = "top";
+    const cli0 = cliNodes[0];
+    const srv0 = srvNodes[0];
+    if (cli0) { ctx.textAlign = "center"; ctx.fillText("CLIENTS", cli0.x, 6); }
+    if (srv0) { ctx.textAlign = "center"; ctx.fillText("MCP SERVERS", srv0.x, 6); }
+
+    /* ── pill nodes ── */
+    const drawNode = (x: number, y: number, label: string) => {
+      const short = label.length > 14 ? label.slice(0, 13) + "…" : label;
+      ctx.font = "500 11px system-ui,-apple-system,sans-serif";
+      const tw = ctx.measureText(short).width;
+      const pw = Math.max(tw + 26, 76); const ph = 30;
+      ctx.fillStyle = C.nodeBg;
+      ctx.strokeStyle = C.nodeBorder;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(x - pw/2, y - ph/2, pw, ph, 7);
+      else ctx.rect(x - pw/2, y - ph/2, pw, ph);
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = C.nodeText;
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(short, x, y);
+    };
+
+    for (const n of [...srvNodes, ...cliNodes]) drawNode(n.x, n.y, n.name);
+
+    /* ── gateway center ── */
+    const gs = 58; const gr = 10;
+    ctx.fillStyle = C.centerBg;
+    ctx.strokeStyle = C.centerBorder;
+    ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.arc(claude.x, claude.y, 24, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#fff";
-    ctx.font = "bold 11px sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText("Claude", claude.x, claude.y);
+    if (ctx.roundRect) ctx.roundRect(gate.x - gs/2, gate.y - gs/2, gs, gs, gr);
+    else ctx.rect(gate.x - gs/2, gate.y - gs/2, gs, gs);
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 12px system-ui,-apple-system,sans-serif";
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText("A+43", gate.x, gate.y - 8);
+    ctx.fillStyle = "rgba(255,255,255,0.4)";
+    ctx.font = "9px system-ui,-apple-system,sans-serif";
+    ctx.fillText("gateway", gate.x, gate.y + 8);
 
-    // Draw gateway node
-    ctx.fillStyle = "#6366f1";
-    const r = ctx as unknown as { roundRect: (x: number, y: number, w: number, h: number, r: number) => void };
-    if (typeof r.roundRect === "function") {
-      ctx.beginPath();
-      r.roundRect(gate.x - 54, gate.y - 20, 108, 40, 8);
-      ctx.fill();
-    } else {
-      ctx.fillRect(gate.x - 54, gate.y - 20, 108, 40);
-    }
-    ctx.fillStyle = "#fff";
-    ctx.font = "bold 10px sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText("mcpwarden-gate", gate.x, gate.y);
-
-    // Draw server nodes
-    for (const srv of srvNodes) {
-      ctx.fillStyle = "#64748b";
-      ctx.beginPath();
-      ctx.arc(srv.x, srv.y, 20, 0, Math.PI * 2);
-      ctx.fill();
-      const short = srv.name.length > 8 ? srv.name.slice(0, 7) + "…" : srv.name;
-      ctx.fillStyle = "#fff";
-      ctx.font = "10px sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(short, srv.x, srv.y);
-      ctx.fillStyle = "rgba(100,116,139,0.9)";
-      ctx.font = "9px sans-serif";
-      ctx.fillText(srv.name.length > 10 ? srv.name.slice(0, 9) + "…" : srv.name, srv.x, srv.y + 30);
-    }
-
-    // Animate particles
+    /* ── particles along bezier paths ── */
     const now = performance.now();
-    particlesRef.current = particlesRef.current.filter((p) => now - p.startTime < p.duration);
+    particlesRef.current = particlesRef.current.filter(p => now - p.startTime < p.duration + 50);
+    let hasActive = false;
     for (const p of particlesRef.current) {
-      const t = (now - p.startTime) / p.duration;
-      const x = p.from.x + (p.to.x - p.from.x) * t;
-      const y = p.from.y + (p.to.y - p.from.y) * t;
+      const elapsed = now - p.startTime;
+      if (elapsed < 0) { hasActive = true; continue; }
+      const t = Math.min(elapsed / p.duration, 1);
+      const e = t < 0.5 ? 4*t*t*t : 1 - Math.pow(-2*t+2, 3)/2;
+      const [x, y] = bezierAt(e, p.path);
+      const a = t < 0.1 ? t/0.1 : t > 0.85 ? (1-t)/0.15 : 1;
+      ctx.globalAlpha = a * p.alpha;
       ctx.fillStyle = p.color;
-      ctx.globalAlpha = 1 - t * 0.4;
       ctx.beginPath();
-      ctx.arc(x, y, 5, 0, Math.PI * 2);
+      ctx.arc(x, y, p.size, 0, Math.PI * 2);
       ctx.fill();
       ctx.globalAlpha = 1;
-    }
-
-    // Draw event labels (e.g. "blocked · tool_name")
-    labelsRef.current = labelsRef.current.filter((l) => now - l.startTime < 1600);
-    for (const lbl of labelsRef.current) {
-      const age = (now - lbl.startTime) / 1600;
-      const alpha = age < 0.2 ? age / 0.2 : age > 0.7 ? 1 - (age - 0.7) / 0.3 : 1;
-      ctx.globalAlpha = alpha;
-      const pad = 6;
-      ctx.font = "bold 10px sans-serif";
-      ctx.textAlign = "left";
-      ctx.textBaseline = "middle";
-      const tw = ctx.measureText(lbl.text).width;
-      ctx.fillStyle = lbl.color;
-      if (typeof r.roundRect === "function") {
-        ctx.beginPath();
-        r.roundRect(lbl.x - pad, lbl.y - 10, tw + pad * 2, 20, 4);
-        ctx.fill();
-      } else {
-        ctx.fillRect(lbl.x - pad, lbl.y - 10, tw + pad * 2, 20);
-      }
-      ctx.fillStyle = "#fff";
-      ctx.fillText(lbl.text, lbl.x, lbl.y);
-      ctx.globalAlpha = 1;
+      if (t < 1) hasActive = true;
     }
 
     ctx.restore();
-
-    if (particlesRef.current.length > 0 || labelsRef.current.length > 0) {
-      rafRef.current = requestAnimationFrame(draw);
-    }
+    if (hasActive) rafRef.current = requestAnimationFrame(draw);
   }, []);
 
-  // Layout nodes using CSS pixel dimensions (HiDPI-aware)
+  const kick = useCallback(() => {
+    cancelAnimationFrame(rafRef.current);
+    rafRef.current = requestAnimationFrame(draw);
+  }, [draw]);
+
+  const spawnParticle = useCallback(
+    (path: BezierPath, color: string, alpha: number, size: number, delay = 0) => {
+      particlesRef.current.push({
+        id: _pid++, path, color, alpha, size,
+        startTime: performance.now() + delay,
+        duration: 820 + Math.random() * 380,
+      });
+      kick();
+    },
+    [kick],
+  );
+
   const layout = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -167,89 +208,90 @@ export function FlowDiagram({ servers, stats: _stats, recentEvent }: Props) {
     const cssW = canvas.clientWidth;
     const cssH = canvas.clientHeight;
     if (!cssW || !cssH) return;
-    // Update backing store to match physical pixels
     if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
       canvas.width = Math.round(cssW * dpr);
       canvas.height = Math.round(cssH * dpr);
     }
-    const W = cssW;
-    const H = cssH;
-    const cy = H / 2;
-    const srvCount = servers.length || 1;
+    const sc = servers.length; const cc = clients.length;
+    const topPad = 0.14; const botRange = 0.72;
     nodesRef.current = {
-      claude: { x: W * 0.12, y: cy },
-      gate: { x: W / 2, y: cy },
-      servers: servers.map((name, i) => ({
-        x: W * 0.88,
-        y: H * 0.15 + (i / (srvCount - 1 || 1)) * H * 0.70,
+      gate: { x: cssW / 2, y: cssH / 2 },
+      srvNodes: servers.map((name, i) => ({
+        x: cssW * 0.81,
+        y: cssH * topPad + (i / Math.max(sc - 1, 1)) * cssH * botRange,
+        name,
+      })),
+      cliNodes: clients.map((name, i) => ({
+        x: cssW * 0.19,
+        y: cssH * topPad + (i / Math.max(cc - 1, 1)) * cssH * botRange,
         name,
       })),
     };
     draw();
-  }, [servers, draw]);
+  }, [servers, clients, draw]);
 
-  // ResizeObserver: relayout when container size changes (responsive + initial render)
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ro = new ResizeObserver(() => layout());
     ro.observe(canvas);
-    layout(); // immediate
+    layout();
     return () => ro.disconnect();
   }, [layout]);
 
   useEffect(() => {
+    const mo = new MutationObserver(() => { cancelAnimationFrame(rafRef.current); rafRef.current = requestAnimationFrame(draw); });
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => mo.disconnect();
+  }, [draw]);
+
+  /* idle particles */
+  useEffect(() => {
+    const spawn = () => {
+      const { gate, srvNodes, cliNodes } = nodesRef.current;
+      if (!gate.x) return;
+      const toServer = Math.random() > 0.4;
+      const pool = toServer ? srvNodes : cliNodes;
+      if (!pool.length) return;
+      const target = pool[Math.floor(Math.random() * pool.length)];
+      if (!target) return;
+      const C = getThemeColors();
+      const path = toServer
+        ? makePath(gate.x, gate.y, target.x, target.y)
+        : makePath(target.x, target.y, gate.x, gate.y);
+      spawnParticle(path, C.idleParticle, 1, 2.5);
+    };
+    const id = setInterval(spawn, 520);
+    setTimeout(spawn, 60);
+    setTimeout(spawn, 320);
+    setTimeout(spawn, 680);
+    setTimeout(spawn, 980);
+    return () => clearInterval(id);
+  }, [spawnParticle]);
+
+  /* real call events */
+  useEffect(() => {
     if (!recentEvent) return;
-    const { gate, servers: srvNodes, claude } = nodesRef.current;
+    const { gate, srvNodes, cliNodes } = nodesRef.current;
     const color =
       recentEvent.outcome === "call_allowed" ? "#22c55e"
       : recentEvent.outcome === "call_blocked" ? "#ef4444"
-      : recentEvent.outcome === "call_failed" ? "#f97316"
+      : recentEvent.outcome === "call_failed"  ? "#f97316"
       : "#3b82f6";
-    particlesRef.current.push({
-      id: _pid++,
-      from: claude,
-      to: gate,
-      color,
-      startTime: performance.now(),
-      duration: 400,
-    });
-    const target = srvNodes[Math.floor(Math.random() * Math.max(srvNodes.length, 1))];
-    if (target) {
-      particlesRef.current.push({
-        id: _pid++,
-        from: gate,
-        to: target,
-        color,
-        startTime: performance.now() + 200,
-        duration: 400,
-      });
-    }
-    // Show event label on blocked/failed events
-    if (recentEvent.outcome === "call_blocked" || recentEvent.outcome === "call_failed") {
-      const short = recentEvent.tool.length > 20 ? recentEvent.tool.slice(0, 19) + "…" : recentEvent.tool;
-      const label = recentEvent.outcome === "call_blocked" ? `blocked · ${short}` : `failed · ${short}`;
-      labelsRef.current.push({
-        id: _pid++,
-        x: gate.x - 50,
-        y: gate.y - 36,
-        text: label,
-        color,
-        startTime: performance.now() + 300,
-      });
-    }
-    cancelAnimationFrame(rafRef.current);
-    rafRef.current = requestAnimationFrame(draw);
-  }, [recentEvent, draw]);
+    const src = cliNodes[Math.floor(Math.random() * Math.max(cliNodes.length, 1))] ?? { x: gate.x - 80, y: gate.y };
+    spawnParticle(makePath(src.x, src.y, gate.x, gate.y), color, 1, 4);
+    const tgt = srvNodes[Math.floor(Math.random() * Math.max(srvNodes.length, 1))];
+    if (tgt) spawnParticle(makePath(gate.x, gate.y, tgt.x, tgt.y), color, 1, 4, 300);
+  }, [recentEvent, spawnParticle]);
 
   useEffect(() => () => cancelAnimationFrame(rafRef.current), []);
 
-  const canvasHeight = Math.max(180, 60 + servers.length * 50);
+  const h = Math.max(280, Math.max(servers.length, clients.length) * 56 + 80);
 
   return (
     <canvas
       ref={canvasRef}
-      style={{ width: "100%", height: `${canvasHeight}px`, display: "block" }}
+      style={{ width: "100%", height: `${h}px`, display: "block" }}
       aria-hidden="true"
     />
   );
